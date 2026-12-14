@@ -1,0 +1,15 @@
+node_modules
+dist
+dist-ssr
+.wrangler
+*.local
+.DS_Store
+.env
+.env.*
+!.env.example
+!.env.staging
+!.env.production
+*.tsbuildinfo
+demo-video/.hyperframes
+demo-video/renders
+demo-video/node_modules

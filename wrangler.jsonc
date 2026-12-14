@@ -1,0 +1,49 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fashion-talk",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-04-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/", "/llms.txt", "/.well-known/*", "/sw.js", "/manifest.webmanifest", "/look/*", "/piece/*", "/design/*", "/studio/*", "/designer/*", "/u/*", "/embed/*", "/@*", "/api/*"]
+  },
+  "observability": {
+    "enabled": true
+  },
+  "env": {
+    "staging": {
+      "name": "fashion-talk-staging",
+      "routes": [
+        {
+          "pattern": "staging.fashiontalk.app",
+          "custom_domain": true
+        }
+      ],
+      "vars": {
+        "APP_ENV": "staging",
+        "SITE_URL": "https://staging.fashiontalk.app",
+        "CONVEX_SITE_URL": "https://fast-tern-486.convex.site"
+      }
+    },
+    "production": {
+      "name": "fashion-talk-prod",
+      "routes": [
+        {
+          "pattern": "fashiontalk.app",
+          "custom_domain": true
+        },
+        {
+          "pattern": "www.fashiontalk.app",
+          "custom_domain": true
+        }
+      ],
+      "vars": {
+        "APP_ENV": "production",
+        "SITE_URL": "https://fashiontalk.app",
+        "CONVEX_SITE_URL": "https://valiant-gnat-522.convex.site"
+      }
+    }
+  }
+}

@@ -1,0 +1,151 @@
+export type ResolvedAppRoute =
+  | { kind: 'explore' }
+  | { kind: 'studios' }
+  | { kind: 'saved' }
+  | { kind: 'protocol' }
+  | { kind: 'support' }
+  | { kind: 'demo' }
+  | { kind: 'designer-card'; handle: string }
+  | { kind: 'look'; slug: string }
+  | { kind: 'embed'; slug: string }
+  | { kind: 'unknown'; rawPath: string };
+
+/**
+ * Fault-tolerant URL & deep-link router:
+ * Gracefully normalizes uppercase characters, trailing slashes, `@` prefixes,
+ * friendly route aliases (/studios, /saved, /studio/:handle, /piece/:slug),
+ * and malformed paths so shared links from TikTok, X, Instagram, or AI agents NEVER dead-end!
+ */
+export function resolveFaultTolerantRoute(
+  pathname: string,
+  search = '',
+  subdomainHandle?: string | null,
+): ResolvedAppRoute {
+  if (subdomainHandle) {
+    const cleanSub = subdomainHandle
+      .trim()
+      .toLowerCase()
+      .replace(/^@+/, '')
+      .replace(/[^a-z0-9_-]+/g, '');
+    if (cleanSub.length >= 2) {
+      return { kind: 'designer-card', handle: cleanSub.slice(0, 24) };
+    }
+  }
+
+  let decodedPath = pathname || '/';
+  try {
+    decodedPath = decodeURIComponent(pathname || '/');
+  } catch {
+    decodedPath = pathname || '/';
+  }
+  const cleanPath = decodedPath.trim().replace(/\/+$/, '') || '/';
+  const lower = cleanPath.toLowerCase();
+
+  // Query param fallbacks (?view=designers, ?studio=lin_atelier, ?look=ft-001...)
+  const sp = new URLSearchParams(search || '');
+  const qLook = sp.get('look')?.trim();
+  if (qLook && /^[a-zA-Z0-9_-]{2,80}$/.test(qLook)) {
+    return { kind: 'look', slug: qLook.toLowerCase() };
+  }
+  const qStudio = (sp.get('studio') || sp.get('designer') || sp.get('handle'))?.trim();
+  if (qStudio) {
+    const h = qStudio.toLowerCase().replace(/^@+/, '').replace(/[^a-z0-9_-]+/g, '');
+    if (h.length >= 2) return { kind: 'designer-card', handle: h.slice(0, 24) };
+  }
+
+  if (lower === '/' || lower === '/explore' || lower === '/gallery' || lower === '/home') {
+    const qView = sp.get('view')?.toLowerCase();
+    if (qView === 'designers' || qView === 'studios') return { kind: 'studios' };
+    if (qView === 'closet' || qView === 'saved') return { kind: 'saved' };
+    if (qView === 'protocol' || qView === 'mcp') return { kind: 'protocol' };
+    if (qView === 'support' || qView === 'donate') return { kind: 'support' };
+    if (qView === 'demo' || qView === 'tour' || qView === 'video') return { kind: 'demo' };
+    return { kind: 'explore' };
+  }
+
+  if (lower === '/demo' || lower === '/tour' || lower === '/video') {
+    return { kind: 'demo' };
+  }
+
+  if (lower === '/studios' || lower === '/designers' || lower === '/ateliers') {
+    return { kind: 'studios' };
+  }
+  if (lower === '/saved' || lower === '/closet' || lower === '/my-designs' || lower === '/archive') {
+    return { kind: 'saved' };
+  }
+  if (lower === '/protocol' || lower === '/mcp' || lower === '/api-docs' || lower === '/developers') {
+    return { kind: 'protocol' };
+  }
+  if (lower === '/support' || lower === '/donate' || lower === '/patron') {
+    return { kind: 'support' };
+  }
+
+  // Embed route: /embed/look/:slug or /embed/:slug
+  const embedMatch = cleanPath.match(/^\/embed\/(?:look\/)?([a-zA-Z0-9_-]{2,90})$/i);
+  if (embedMatch) {
+    return { kind: 'embed', slug: embedMatch[1].toLowerCase() };
+  }
+
+  // Designer Calling Card aliases: /@handle, /studio/handle, /designer/handle, /u/handle
+  const cardMatch = cleanPath.match(
+    /^\/(?:@|studio\/@?|designer\/@?|atelier\/@?|u\/@?)([a-zA-Z0-9_.-]{2,32})$/i,
+  );
+  if (cardMatch) {
+    const normalizedHandle = cardMatch[1]
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 24);
+    if (normalizedHandle.length >= 2) {
+      return { kind: 'designer-card', handle: normalizedHandle };
+    }
+  }
+
+  // Garment Permalink aliases: /look/:slug, /looks/:slug (excluding .jpg/.png), /design/:slug, /piece/:slug
+  if (!/\.(jpg|jpeg|png|webp|svg|json|txt|js|css|ico)$/i.test(cleanPath)) {
+    const lookMatch = cleanPath.match(
+      /^\/(?:look|looks|design|piece|garment)\/([a-zA-Z0-9_-]{2,96})$/i,
+    );
+    if (lookMatch) {
+      return { kind: 'look', slug: lookMatch[1].toLowerCase() };
+    }
+  }
+
+  return { kind: 'unknown', rawPath: cleanPath };
+}
+
+/**
+ * Sanitizes user-supplied external links on Calling Cards (blocks javascript:/data: XSS,
+ * enforces https://, and cleans social handles).
+ */
+export function sanitizeExternalHref(raw?: string | null, socialBase?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return null;
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.toString();
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  if (socialBase) {
+    const handle = trimmed
+      .replace(/^@+/, '')
+      .replace(/^\/+|\/+$/g, '')
+      .split(/[/?#]/)[0];
+    return handle ? `${socialBase}${encodeURIComponent(handle)}` : null;
+  }
+
+  if (/^[a-zA-Z0-9][a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/.*)?$/.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return null;
+}

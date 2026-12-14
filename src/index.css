@@ -1,0 +1,463 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   FASHION TALK V1.2 — ADAPTIVE MUSEUM CHROMATICS & TACTILE LUXURY RESTRAINT
+   Neutral low-glare museum stone default + Curator Darkroom + Daylight Paper.
+   Designed so UI chrome NEVER steals chromatic thunder from garment colors.
+   ========================================================================== */
+
+@layer base {
+  :root,
+  html[data-backdrop="stone"] {
+    --canvas: #F2F1ED;
+    --header-bg: rgba(242, 241, 237, 0.88);
+    --surface: #FAF9F7;
+    --surface-elevated: #FFFFFF;
+    --surface-wash: #E6E4DE;
+    --surface-deep: #DBD8D0;
+    --ink: #18181A;
+    --ink-secondary: #55534E;
+    --ink-muted: #7E7A72;
+    --whisper-line: rgba(24, 24, 26, 0.08);
+    --btn-primary-bg: #222225;
+    --btn-primary-fg: #FAF9F7;
+    --btn-primary-hover: #35353A;
+    --pill-active-bg: #FFFFFF;
+    --pill-active-fg: #18181A;
+    --pill-active-ring: rgba(24, 24, 26, 0.26);
+    --signal-vermilion: #A64636;
+    --signal-sage: #2D5944;
+    --ft-skeleton: #E2E0D9;
+  }
+
+  html[data-backdrop="darkroom"] {
+    --canvas: #141416;
+    --header-bg: rgba(20, 20, 22, 0.88);
+    --surface: #1D1D21;
+    --surface-elevated: #25252A;
+    --surface-wash: #29292F;
+    --surface-deep: #35353D;
+    --ink: #F4F3EF;
+    --ink-secondary: #C8C5BD;
+    --ink-muted: #9E9A91;
+    --whisper-line: rgba(242, 241, 237, 0.11);
+    --btn-primary-bg: #F2F1ED;
+    --btn-primary-fg: #141416;
+    --btn-primary-hover: #FFFFFF;
+    --pill-active-bg: #32323A;
+    --pill-active-fg: #FFFFFF;
+    --pill-active-ring: rgba(244, 243, 239, 0.42);
+    --signal-vermilion: #E07460;
+    --signal-sage: #63B58E;
+    --ft-skeleton: #26262B;
+    color-scheme: dark;
+  }
+
+  html[data-backdrop="paper"] {
+    --canvas: #FAF8F4;
+    --header-bg: rgba(250, 248, 244, 0.88);
+    --surface: #FFFFFF;
+    --surface-elevated: #FFFFFF;
+    --surface-wash: #EFECE5;
+    --surface-deep: #E4E0D6;
+    --ink: #171615;
+    --ink-secondary: #5B5750;
+    --ink-muted: #868178;
+    --whisper-line: rgba(23, 22, 21, 0.075);
+    --btn-primary-bg: #22211F;
+    --btn-primary-fg: #FAF8F4;
+    --btn-primary-hover: #383633;
+    --pill-active-bg: #FFFFFF;
+    --pill-active-fg: #171615;
+    --pill-active-ring: rgba(23, 22, 21, 0.25);
+    --signal-vermilion: #A64636;
+    --signal-sage: #2D5944;
+    --ft-skeleton: #E8E4DC;
+  }
+
+  html {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', 'Hiragino Sans GB', sans-serif;
+    background-color: var(--canvas);
+    color: var(--ink);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.26s ease, color 0.22s ease;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--canvas);
+    color: var(--ink);
+    overflow-x: hidden;
+  }
+
+  *:focus-visible {
+    outline: 1.5px solid var(--pill-active-ring);
+    outline-offset: 3px;
+  }
+}
+
+.font-editorial,
+.font-couture {
+  font-family: 'Cormorant Garamond', 'Noto Serif SC', Georgia, 'Times New Roman', serif;
+  letter-spacing: -0.022em;
+}
+
+.font-mono-tech {
+  font-family: 'JetBrains Mono', 'Plus Jakarta Sans', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+/* ==========================================================================
+   CHROMATICALLY RESTRAINED SURFACE & TACTILE BUTTON SYSTEM
+   ========================================================================== */
+
+.ft-canvas {
+  background-color: var(--canvas);
+  color: var(--ink);
+}
+
+.ft-header {
+  background-color: var(--header-bg);
+  color: var(--ink);
+  border-bottom: 1px solid var(--whisper-line);
+}
+
+.ft-card {
+  background-color: var(--surface);
+  color: var(--ink);
+  box-shadow:
+    0 14px 38px -24px rgba(15, 15, 16, 0.14),
+    0 0 0 1px var(--whisper-line);
+}
+
+.ft-wash {
+  background-color: var(--surface-wash);
+  color: var(--ink);
+}
+
+.ft-muted {
+  color: var(--ink-muted);
+}
+
+.ft-secondary {
+  color: var(--ink-secondary);
+}
+
+.ft-btn-primary {
+  background-color: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  transition:
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+.ft-btn-primary:hover:not(:disabled) {
+  background-color: var(--btn-primary-hover);
+}
+.ft-btn-primary:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.ft-pill {
+  background-color: var(--surface-wash);
+  color: var(--ink-secondary);
+  box-shadow: 0 0 0 1px transparent;
+  transition:
+    transform 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+.ft-pill:hover {
+  background-color: var(--surface-deep);
+  color: var(--ink);
+}
+.ft-pill:active {
+  transform: scale(0.975);
+}
+
+/* Active pill uses luminous elevation + fine hairline ring instead of heavy pitch-black blocks,
+   preserving 100% color accuracy for dye swatches inside pills! */
+.ft-pill-active {
+  background-color: var(--pill-active-bg);
+  color: var(--pill-active-fg);
+  font-weight: 600;
+  box-shadow:
+    0 2px 10px -3px rgba(15, 15, 16, 0.14),
+    0 0 0 1.5px var(--pill-active-ring);
+  transition:
+    transform 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+.ft-pill-active:active {
+  transform: scale(0.975);
+}
+
+.ft-press {
+  transition:
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease,
+    opacity 0.18s ease;
+}
+.ft-press:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+/* Soft Borderless Gallery Surfaces & Diffused Shadows */
+.editorial-print-shadow {
+  box-shadow:
+    0 26px 60px -26px rgba(16, 16, 18, 0.2),
+    0 6px 18px -10px rgba(16, 16, 18, 0.09);
+}
+
+.floating-island {
+  background: var(--surface-elevated);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  box-shadow:
+    0 20px 48px -18px rgba(16, 16, 18, 0.18),
+    0 0 0 1px var(--whisper-line);
+}
+
+.gallery-surface {
+  background-color: var(--surface);
+  color: var(--ink);
+  border-radius: 20px;
+  box-shadow:
+    0 12px 36px -22px rgba(16, 16, 18, 0.12),
+    0 0 0 1px var(--whisper-line);
+}
+
+.gallery-modal {
+  background-color: var(--surface);
+  color: var(--ink);
+  border-radius: 24px;
+  box-shadow:
+    0 40px 100px -24px rgba(12, 12, 14, 0.34),
+    0 0 0 1px var(--whisper-line);
+}
+
+.atelier-sheet {
+  background: var(--surface);
+  color: var(--ink);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  box-shadow:
+    -24px 0 80px -20px rgba(12, 12, 14, 0.24),
+    0 0 0 1px var(--whisper-line);
+}
+
+/* Custom Bespoke Hardware-Grade Range Slider */
+.atelier-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 2px;
+  background: var(--whisper-line);
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
+
+.atelier-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--ink);
+  border: 2px solid var(--surface);
+  box-shadow: 0 2px 8px rgba(16, 16, 18, 0.26);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
+}
+
+.atelier-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+  background: var(--signal-vermilion);
+}
+
+.atelier-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--ink);
+  border: 2px solid var(--surface);
+  box-shadow: 0 2px 8px rgba(16, 16, 18, 0.26);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
+}
+
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* Silk-Page Motion System */
+@keyframes pageFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-page-enter {
+  animation: pageFadeIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Optical AI Fabric Re-Materialization Pass & Editorial Monograph Polish */
+@keyframes aiOpticalSweep {
+  0% {
+    transform: translateX(-110%) skewX(-14deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateX(220%) skewX(-14deg);
+    opacity: 0;
+  }
+}
+
+.animate-ai-sweep {
+  animation: aiOpticalSweep 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ft-monograph-plate {
+  background-color: var(--surface);
+  box-shadow:
+    0 22px 54px -26px rgba(15, 15, 18, 0.22),
+    0 0 0 1px var(--whisper-line);
+}
+
+.animate-modal-pop {
+  animation: modalPop 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes drawerSlideRight {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-drawer-right {
+  animation: drawerSlideRight 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheetSlideUp 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pulseRing {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.65;
+  }
+  75% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.animate-voice-ring {
+  animation: pulseRing 1.75s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+}
+
+@keyframes pulseRingSlow {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.38;
+  }
+  80% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+.animate-voice-ring-slow {
+  animation: pulseRingSlow 2.3s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+}
+
+@keyframes heartPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.24); }
+  100% { transform: scale(1); }
+}
+
+.animate-heart-pop {
+  animation: heartPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 125, 118, 0.24);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 125, 118, 0.42);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-page-enter,
+  .animate-modal-pop,
+  .animate-drawer-right,
+  .animate-sheet-up,
+  .animate-voice-ring,
+  .animate-voice-ring-slow {
+    animation: none !important;
+  }
+}

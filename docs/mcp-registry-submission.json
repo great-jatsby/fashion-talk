@@ -1,0 +1,45 @@
+{
+  "name": "io.fashiontalk/fashion-talk-mcp",
+  "display_name": "Fashion Talk — Open Garment DNA, Fit Physics & Indie Studio Network",
+  "version": "3.5.0",
+  "description": "Zero-token-burn open fashion design repository, shopper height/build return-risk physics, independent designer calling cards (@handle.fashiontalk.app), XS-XL production cut-sheets, 1:1 cm .DXF CAD starter pattern blocks, zero-inventory Group-Bespoke micro-batch co-runs, low-MOQ (1-30 pcs) global sample-room matching, and multi-model AI design critique.",
+  "homepage": "https://fashiontalk.app",
+  "repository": {
+    "url": "https://github.com/great-jatsby/fashion-talk",
+    "source": "github"
+  },
+  "license": "MIT / CC-BY-4.0 (Open Garment DNA)",
+  "author": {
+    "name": "Jayson Zhou",
+    "handle": "@jayson_de_mars",
+    "url": "https://x.com/jayson_de_mars"
+  },
+  "remotes": [
+    {
+      "transport_type": "streamable-http",
+      "url": "https://fashiontalk.app/api/mcp",
+      "staging_url": "https://staging.fashiontalk.app/api/mcp",
+      "well_known_manifest": "https://fashiontalk.app/.well-known/mcp.json",
+      "llms_txt": "https://fashiontalk.app/llms.txt"
+    }
+  ],
+  "authentication": {
+    "public_read_and_fit_tools": "none",
+    "studio_write_tools": "Bearer ft_live_<token> (free via Email OTP Calling Card)"
+  },
+  "categories": ["design", "fashion", "e-commerce", "creator-tools", "open-protocol"],
+  "tools_summary": [
+    "fashiontalk_list_feed",
+    "fashiontalk_search_garments",
+    "fashiontalk_discover_studios",
+    "fashiontalk_critique_and_iterate",
+    "fashiontalk_check_fit",
+    "fashiontalk_get_cutsheet",
+    "fashiontalk_match_sampleroom",
+    "fashiontalk_microbatch_drops",
+    "fashiontalk_community_feedback",
+    "fashiontalk_get_atelier",
+    "fashiontalk_publish_look",
+    "fashiontalk_remix_look"
+  ]
+}

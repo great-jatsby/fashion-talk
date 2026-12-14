@@ -1,0 +1,41 @@
+{
+  "name": "fashion-talk",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Fashion Talk (声织) — Voice-first open fashion design atelier & public-good editorial showcase.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "build:staging": "tsc -b && vite build --mode staging",
+    "build:prod": "tsc -b && vite build --mode production",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.worker.json --noEmit",
+    "convex:staging": "npx convex dev --once",
+    "convex:prod": "npx convex deploy",
+    "worker:dev": "npx wrangler dev --env staging",
+    "deploy:staging": "npm run build:staging && npx wrangler deploy --env staging",
+    "deploy:prod": "npm run build:prod && npx wrangler deploy --env production",
+    "intake:validate": "node scripts/ingest-intake-card.mjs",
+    "media:r2": "node scripts/upload-demo-to-r2.mjs"
+  },
+  "dependencies": {
+    "convex": "^1.51.1",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.4",
+    "@vitejs/plugin-react": "^4.5.0",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.4",
+    "wrangler": "^4.171.0"
+  }
+}

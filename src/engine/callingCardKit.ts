@@ -1,0 +1,213 @@
+import { pick } from '../data/i18n';
+import { getLocalizedDesignerBio } from '../data/lookLocalization';
+import { CallingCardTheme, DesignerProfile, FashionDesign, Locale } from '../types/fashion';
+
+export interface CallingCardThemeSpec {
+  id: CallingCardTheme;
+  labelEn: string;
+  labelEs: string;
+  labelZh: string;
+  bg: string;
+  surface: string;
+  ink: string;
+  muted: string;
+  border: string;
+  accent: string;
+  swatchBg: string;
+}
+
+export const CALLING_CARD_THEMES: Record<CallingCardTheme, CallingCardThemeSpec> = {
+  ivory: {
+    id: 'ivory',
+    labelEn: 'Gallery Ivory',
+    labelEs: 'Marfil Galería',
+    labelZh: '画廊象牙白',
+    bg: '#FFFFFF',
+    surface: '#F6F4EF',
+    ink: '#111111',
+    muted: '#6B6860',
+    border: 'rgba(17,17,17,0.08)',
+    accent: '#B54332',
+    swatchBg: '#FCFBFA',
+  },
+  noir: {
+    id: 'noir',
+    labelEn: 'Editorial Noir',
+    labelEs: 'Noir Editorial',
+    labelZh: '曜石秀场黑',
+    bg: '#141413',
+    surface: '#1F1E1C',
+    ink: '#FAF9F6',
+    muted: '#B5B0A6',
+    border: 'rgba(250,249,246,0.12)',
+    accent: '#E06D58',
+    swatchBg: '#191816',
+  },
+  linen: {
+    id: 'linen',
+    labelEn: 'Warm Linen',
+    labelEs: 'Lino Cálido',
+    labelZh: '暖绒亚麻',
+    bg: '#F4EFE6',
+    surface: '#EAE3D6',
+    ink: '#1A1815',
+    muted: '#615B51',
+    border: 'rgba(26,24,21,0.09)',
+    accent: '#9E3A2A',
+    swatchBg: '#FAF7F1',
+  },
+};
+
+export interface StudioPaletteDot {
+  hex: string;
+  name: string;
+}
+
+/**
+ * Extracts up to 5 distinct signature color swatches across a studio's portfolio
+ * so every designer calling card carries its own woven color DNA strip ($0 cost).
+ */
+export function extractStudioSignaturePalette(
+  profile: DesignerProfile,
+  looks: FashionDesign[],
+): StudioPaletteDot[] {
+  const seen = new Set<string>();
+  const result: StudioPaletteDot[] = [];
+
+  const pushColor = (hex?: string, name?: string) => {
+    if (!hex) return;
+    const norm = hex.trim().toUpperCase();
+    if (!/^#[0-9A-F]{6}$/.test(norm) || seen.has(norm)) return;
+    seen.add(norm);
+    result.push({ hex: norm, name: name || norm });
+  };
+
+  for (const look of looks) {
+    for (const sw of look.dna.palette) {
+      pushColor(sw.hex, sw.nameEn || sw.name);
+      if (result.length >= 5) return result;
+    }
+  }
+
+  pushColor(profile.avatarHex, profile.displayName);
+  const curatedFallbacks: Array<[string, string]> = [
+    ['#141413', 'Obsidian'],
+    ['#D8CEBE', 'Warm Oat'],
+    ['#555E4A', 'Moss Olive'],
+    ['#B54332', 'Atelier Clay'],
+  ];
+  for (const [hex, name] of curatedFallbacks) {
+    if (result.length >= 4) break;
+    pushColor(hex, name);
+  }
+
+  return result;
+}
+
+function escapeVCardText(raw: string): string {
+  return raw
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;');
+}
+
+/**
+ * Builds a standards-compliant vCard 3.0 (.vcf) contact file so clients, buyers,
+ * and stylists can tap once to save a designer's studio card into iOS/macOS/Android Contacts.
+ */
+export function buildStudioVCard(
+  profile: DesignerProfile,
+  siteUrl = 'https://fashiontalk.app',
+  locale: Locale = 'en',
+): string {
+  const cleanSite = siteUrl.replace(/\/+$/, '');
+  const cardUrl = `${cleanSite}/@${profile.handle}`;
+  const bio = getLocalizedDesignerBio(profile, locale);
+  const noteParts = [
+    `${profile.specialty} · ${profile.location}`,
+    bio,
+    profile.instagram ? `Instagram: ${profile.instagram}` : '',
+    profile.tiktok ? `TikTok: ${profile.tiktok}` : '',
+    profile.xHandle ? `X: ${profile.xHandle}` : '',
+    `Fashion Talk Studio Card: ${cardUrl}`,
+  ].filter(Boolean);
+
+  const lines = [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    `FN:${escapeVCardText(profile.displayName)}`,
+    `N:${escapeVCardText(profile.displayName)};;;;`,
+    `ORG:${escapeVCardText(profile.displayName)}`,
+    `TITLE:${escapeVCardText(profile.specialty)}`,
+    `ADR;TYPE=WORK:;;${escapeVCardText(profile.location)};;;;`,
+    `URL;TYPE=WORK:${cardUrl}`,
+  ];
+
+  if (profile.website && /^https?:\/\//i.test(profile.website.trim())) {
+    lines.push(`URL:${profile.website.trim()}`);
+  }
+  lines.push(`NOTE:${escapeVCardText(noteParts.join(' | '))}`);
+  lines.push('END:VCARD');
+
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+/**
+ * Generates clean, ready-to-paste Instagram / TikTok / X bio text pointing to the studio card.
+ */
+export function buildStudioBioCopy(
+  profile: DesignerProfile,
+  siteUrl = 'https://fashiontalk.app',
+  locale: Locale = 'en',
+): string {
+  const cleanSite = siteUrl.replace(/\/+$/, '');
+  const link = `${cleanSite}/@${profile.handle}`;
+  const availability = profile.availableForWork
+    ? pick(locale, {
+        en: 'Open for custom alterations & commissions',
+        es: 'Disponible para ajustes y encargos a medida',
+        zh: '开放定制改款与品牌合作',
+      })
+    : pick(locale, {
+        en: 'Independent Fashion Studio & Lookbook',
+        es: 'Estudio de Moda Independiente',
+        zh: '独立时装工作室与数字画册',
+      });
+
+  return [
+    `${profile.displayName} — ${profile.specialty} (${profile.location})`,
+    availability,
+    `Lookbook & Fit Studio → ${link}`,
+  ].join('\n');
+}
+
+/**
+ * Generates a 1-line responsive iframe embed snippet so an independent studio
+ * can embed Fashion Talk's zero-cost height-proportion Fit Checker directly into Shopify/Webflow/Squarespace.
+ */
+export function buildStudioStoreEmbedCode(
+  profile: DesignerProfile,
+  featuredLook?: FashionDesign | null,
+  siteUrl = 'https://fashiontalk.app',
+): string {
+  const cleanSite = siteUrl.replace(/\/+$/, '');
+  const slug = featuredLook?.slug || featuredLook?.id || 'ft-001-rain-night-trench';
+  const wlParam = profile.plan === 'pro' ? '?wl=1' : '';
+  return `<iframe src="${cleanSite}/embed/look/${encodeURIComponent(slug)}${wlParam}" width="100%" height="560" style="border:0;border-radius:16px" loading="lazy" title="${profile.displayName} · Fit Checker"></iframe>`;
+}
+
+/**
+ * V2.5 Zero-Code 1-Line Shopify / Webflow / Squarespace <script> SDK Snippet:
+ * Mounts a floating or inline "Check Height Fit" drawer on any product page ($0 token cost).
+ */
+export function buildStudioShopifyScriptTag(
+  profile: DesignerProfile,
+  featuredLook?: FashionDesign | null,
+  siteUrl = 'https://fashiontalk.app',
+): string {
+  const cleanSite = siteUrl.replace(/\/+$/, '');
+  const slug = featuredLook?.slug || featuredLook?.id || 'ft-001-rain-night-trench';
+  const wlAttr = profile.plan === 'pro' ? ' data-white-label="true"' : '';
+  return `<script async src="${cleanSite}/embed/fit-widget.js" data-look="${slug}" data-studio="${profile.handle}" data-label="Check Height Fit"${wlAttr}></script>`;
+}

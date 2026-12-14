@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+# Open AI Agent Discovery
+# https://fashiontalk.app/llms.txt

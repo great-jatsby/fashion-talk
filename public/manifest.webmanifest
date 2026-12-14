@@ -1,0 +1,57 @@
+{
+  "id": "/",
+  "name": "FASHION TALK — Explore, Redesign & Iterate Fashion",
+  "short_name": "Fashion Talk",
+  "description": "See every design detail, redesign fabric or proportions in one click, track your iterations, and connect with independent studios.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#FCFBFA",
+  "theme_color": "#FCFBFA",
+  "categories": ["fashion", "shopping", "lifestyle", "design"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Explore & Redesign",
+      "short_name": "Explore",
+      "description": "Search garments, inspect design points, and iterate",
+      "url": "/?source=pwa-explore",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Indie Studios",
+      "short_name": "Studios",
+      "description": "Browse independent fashion studio calling cards",
+      "url": "/?view=designers&source=pwa-studios",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Check Any Store Size",
+      "short_name": "Fit Check",
+      "description": "Check any store garment length against your real height",
+      "url": "/?tool=fit-calc&source=pwa-calc",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

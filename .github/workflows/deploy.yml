@@ -1,0 +1,43 @@
+name: Manual Environment Deploy (Staging / Production)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: 'Target environment to deploy'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target_env }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck && npm test
+      - name: Build Target Bundle
+        run: |
+          if [ "${{ inputs.target_env }}" = "production" ]; then
+            npm run build:prod
+          else
+            npm run build:staging
+          fi
+      - name: Deploy Cloudflare Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN secret is not configured in GitHub Environment '${{ inputs.target_env }}'."
+            exit 1
+          fi
+          npx wrangler deploy --env "${{ inputs.target_env }}"
