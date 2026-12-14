@@ -1,0 +1,412 @@
+import { RESERVED_HANDLES, validateHandle } from '../../convex/authCrypto';
+import { ENV_CONFIG } from '../config/creator';
+import { pick } from '../data/i18n';
+import { SEED_GALLERY } from '../data/seedGallery';
+import { CallingCardTheme, DesignerProfile, FashionDesign, Locale } from '../types/fashion';
+
+/**
+ * Stateless Shareable Calling Card & Marketing Preview Codec ($0 DB / Storage Cost):
+ * Encodes a complete personalized studio calling card preview into a compact URL query param
+ * (`/preview/@<handle>?c=<base64url>`), enabling:
+ * 1. Zero-signup 5-second Calling Card & 4-channel marketing preview generation
+ * 2. Instant shareable preview links to co-founders, buyers, or prospective indie studios
+ * 3. Cloudflare Worker edge dynamic Open Graph (`og:title`, `og:description`, `og:image`) unfurling
+ */
+export interface StudioCardPreviewDraft {
+  handle: string;
+  displayName: string;
+  specialty: string;
+  location: string;
+  bio: string;
+  cardTheme: CallingCardTheme;
+  avatarHex: string;
+  featuredLookSlug: string;
+  instagram?: string;
+  website?: string;
+  availableForWork: boolean;
+}
+
+interface CompactCardPreviewWire {
+  v: 1;
+  h: string;
+  n: string;
+  sp: string;
+  loc: string;
+  bio: string;
+  th: CallingCardTheme;
+  hex: string;
+  lk: string;
+  ig?: string;
+  web?: string;
+  av: 0 | 1;
+}
+
+export interface StudioArchetypePreset {
+  id: string;
+  badgeEn: string;
+  badgeEs: string;
+  badgeZh: string;
+  draft: StudioCardPreviewDraft;
+}
+
+export const STUDIO_PREVIEW_PRESETS: StudioArchetypePreset[] = [
+  {
+    id: 'neo-eastern-silk',
+    badgeEn: 'Neo-Eastern Silk',
+    badgeEs: 'Seda Oriental',
+    badgeZh: '新东方真丝风衣',
+    draft: {
+      handle: 'atelier_sora',
+      displayName: 'Atelier Sora',
+      specialty: 'Hand-Dyed Mulberry Silk & Petite Outerwear',
+      location: 'Kyoto · Shanghai',
+      bio: 'Architectural Song-collar outerwear and sheer organza layers proportion-graded for 155–178cm frames.',
+      cardTheme: 'linen',
+      avatarHex: '#1F3A3D',
+      featuredLookSlug: 'ft-001-rain-night-trench',
+      instagram: 'atelier_sora',
+      website: 'https://fashiontalk.app',
+      availableForWork: true,
+    },
+  },
+  {
+    id: 'minimal-tailoring',
+    badgeEn: 'Minimal Tailoring',
+    badgeEs: 'Sastrería Minimal',
+    badgeZh: '极简建筑西装',
+    draft: {
+      handle: 'maison_kawa',
+      displayName: 'Maison Kawa',
+      specialty: 'Sculpted Double-Faced Wool & Sharp Tailoring',
+      location: 'Milan · Seoul',
+      bio: 'Zero-shoulder-droop tailored blazers and fluid trousers with transparent GSM specs and custom sleeve alterations.',
+      cardTheme: 'ivory',
+      avatarHex: '#4B5257',
+      featuredLookSlug: 'ft-002-sculpted-oat-blazer',
+      instagram: 'maison_kawa',
+      availableForWork: true,
+    },
+  },
+  {
+    id: 'draped-organza',
+    badgeEn: 'Couture Pleats',
+    badgeEs: 'Plisado Couture',
+    badgeZh: '高定折纸压褶',
+    draft: {
+      handle: 'studio_vermilion',
+      displayName: 'Studio Vermilion',
+      specialty: 'Origami Micro-Pleats & Evening Silhouettes',
+      location: 'Paris · Madrid',
+      bio: 'Sculptural bias-cut evening dresses engineered for effortless movement and bespoke hem calibration.',
+      cardTheme: 'noir',
+      avatarHex: '#8F2429',
+      featuredLookSlug: 'ft-004-refracted-crimson-dress',
+      instagram: 'studio_vermilion',
+      availableForWork: true,
+    },
+  },
+  {
+    id: 'slow-linen-knit',
+    badgeEn: 'Slow Linen & Knit',
+    badgeEs: 'Lino y Punto',
+    badgeZh: '慢时尚亚麻针织',
+    draft: {
+      handle: 'nordic_loom',
+      displayName: 'Nordic Loom Studio',
+      specialty: 'Washed Belgian Linen & Botanical Ribbed Knits',
+      location: 'Copenhagen · Tokyo',
+      bio: 'Small-batch 15-piece seasonal capsules crafted in breathable natural fibers with zero deadstock waste.',
+      cardTheme: 'linen',
+      avatarHex: '#555E4A',
+      featuredLookSlug: 'ft-006-moonlight-linen-shirt',
+      instagram: 'nordic_loom',
+      availableForWork: true,
+    },
+  },
+];
+
+function utf8ToBase64Url(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlToUtf8(b64: string): string {
+  const normalized = b64.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
+  const binary = atob(normalized + pad);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * Derives a clean, valid, non-reserved 3–24 char studio handle from any brand name or `@handle` input.
+ */
+export function derivePreviewHandle(rawInput: string, fallback = 'my_atelier'): string {
+  const ascii = rawInput
+    .trim()
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24)
+    .replace(/^_+|_+$/g, '');
+
+  if (!ascii) return fallback;
+
+  let candidate = ascii;
+  if (candidate.length < 3) {
+    candidate = `${candidate}_atelier`.slice(0, 24);
+  }
+  if (RESERVED_HANDLES.has(candidate)) {
+    candidate = candidate === 'atelier' ? 'my_atelier' : `${candidate.slice(0, 16)}_atelier`;
+  }
+  if (validateHandle(candidate).valid) {
+    return candidate;
+  }
+  return validateHandle(fallback).valid ? fallback : 'my_atelier';
+}
+
+export function sanitizePreviewDraft(input: Partial<StudioCardPreviewDraft>): StudioCardPreviewDraft {
+  const preset = STUDIO_PREVIEW_PRESETS[0].draft;
+  const displayName = (input.displayName || '').trim().slice(0, 48) || preset.displayName;
+  const handle = derivePreviewHandle(input.handle || displayName, preset.handle);
+  const specialty = (input.specialty || '').trim().slice(0, 72) || preset.specialty;
+  const location = (input.location || '').trim().slice(0, 48) || preset.location;
+  const bio = (input.bio || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 600) || preset.bio;
+  const cardTheme: CallingCardTheme =
+    input.cardTheme === 'ivory' || input.cardTheme === 'linen' || input.cardTheme === 'noir'
+      ? input.cardTheme
+      : 'linen';
+  const avatarHex =
+    input.avatarHex && /^#[0-9A-Fa-f]{6}$/.test(input.avatarHex.trim())
+      ? input.avatarHex.trim().toUpperCase()
+      : preset.avatarHex;
+  const knownLook = SEED_GALLERY.find((l) => l.slug === input.featuredLookSlug);
+  const featuredLookSlug = knownLook?.slug || preset.featuredLookSlug;
+  const instagram = input.instagram?.trim().replace(/^@+/, '').slice(0, 36) || undefined;
+  const website =
+    input.website && /^https?:\/\//i.test(input.website.trim())
+      ? input.website.trim().slice(0, 120)
+      : undefined;
+
+  return {
+    handle,
+    displayName,
+    specialty,
+    location,
+    bio,
+    cardTheme,
+    avatarHex,
+    featuredLookSlug,
+    instagram,
+    website,
+    availableForWork: input.availableForWork ?? true,
+  };
+}
+
+export function encodeCardPreviewToken(input: Partial<StudioCardPreviewDraft>): string {
+  const clean = sanitizePreviewDraft(input);
+  const wire: CompactCardPreviewWire = {
+    v: 1,
+    h: clean.handle,
+    n: clean.displayName,
+    sp: clean.specialty,
+    loc: clean.location,
+    bio: clean.bio,
+    th: clean.cardTheme,
+    hex: clean.avatarHex,
+    lk: clean.featuredLookSlug,
+    av: clean.availableForWork ? 1 : 0,
+  };
+  if (clean.instagram) wire.ig = clean.instagram;
+  if (clean.website) wire.web = clean.website;
+  return utf8ToBase64Url(JSON.stringify(wire));
+}
+
+export function decodeCardPreviewToken(token?: string | null): StudioCardPreviewDraft | null {
+  if (!token) return null;
+  const trimmed = token.trim();
+  if (!trimmed || trimmed.length > 2400) return null;
+  try {
+    const raw = base64UrlToUtf8(trimmed);
+    const parsed = JSON.parse(raw) as Partial<CompactCardPreviewWire>;
+    if (!parsed || parsed.v !== 1 || typeof parsed.n !== 'string') return null;
+    return sanitizePreviewDraft({
+      handle: parsed.h,
+      displayName: parsed.n,
+      specialty: parsed.sp,
+      location: parsed.loc,
+      bio: parsed.bio,
+      cardTheme: parsed.th,
+      avatarHex: parsed.hex,
+      featuredLookSlug: parsed.lk,
+      instagram: parsed.ig,
+      website: parsed.web,
+      availableForWork: parsed.av !== 0,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export function buildCardPreviewShareUrl(
+  draftInput: Partial<StudioCardPreviewDraft>,
+  siteOrigin?: string,
+): string {
+  const clean = sanitizePreviewDraft(draftInput);
+  const token = encodeCardPreviewToken(clean);
+  const origin = (
+    siteOrigin ||
+    (typeof window !== 'undefined' && window.location.origin.startsWith('http')
+      ? window.location.origin
+      : ENV_CONFIG.siteUrl)
+  ).replace(/\/+$/, '');
+  return `${origin}/preview/@${encodeURIComponent(clean.handle)}?c=${encodeURIComponent(token)}`;
+}
+
+export function draftToDesignerProfile(draft: StudioCardPreviewDraft): DesignerProfile {
+  const matchedLook =
+    SEED_GALLERY.find((l) => l.slug === draft.featuredLookSlug) ?? SEED_GALLERY[0];
+  return {
+    id: `preview-${draft.handle}`,
+    handle: draft.handle,
+    displayName: draft.displayName,
+    bio: draft.bio,
+    bioEs: draft.bio,
+    bioZh: draft.bio,
+    location: draft.location,
+    specialty: draft.specialty,
+    website: draft.website,
+    instagram: draft.instagram,
+    avatarHex: draft.avatarHex,
+    avatarImageUrl: matchedLook?.customImageUrl,
+    cardTheme: draft.cardTheme,
+    availableForWork: draft.availableForWork,
+    mcpConnected: true,
+    plan: 'free',
+  };
+}
+
+export function resolvePreviewSampleLooks(
+  draft: StudioCardPreviewDraft,
+  catalogLooks: FashionDesign[] = SEED_GALLERY,
+): FashionDesign[] {
+  const pool = catalogLooks.length > 0 ? catalogLooks : SEED_GALLERY;
+  const primary = pool.find((l) => l.slug === draft.featuredLookSlug) ?? pool[0];
+  const companions = pool.filter((l) => l.id !== primary?.id).slice(0, 2);
+  return [primary, ...companions].filter(Boolean).map((look) => ({
+    ...look,
+    authorHandle: `@${draft.handle}`,
+  }));
+}
+
+/**
+ * 1-Click Cursor MCP Deep-Link Builder (`cursor://anysphere.cursor-deeplink/mcp/install`)
+ * Follows Cursor's official inner-server-object Base64 specification.
+ */
+export function buildCursorOneClickMcpDeepLink(
+  mcpEndpoint: string,
+  bearerToken?: string | null,
+): string {
+  const innerConfig: Record<string, unknown> = {
+    url: mcpEndpoint,
+  };
+  if (bearerToken && bearerToken.trim() && !bearerToken.includes('<')) {
+    innerConfig.headers = {
+      Authorization: `Bearer ${bearerToken.trim()}`,
+    };
+  }
+  const encodedConfig = btoa(JSON.stringify(innerConfig));
+  return `cursor://anysphere.cursor-deeplink/mcp/install?name=fashion-talk&config=${encodeURIComponent(encodedConfig)}`;
+}
+
+/**
+ * 1-Click Shopify Custom Liquid Section Block (20-second zero-code paste into Shopify Theme Editor).
+ */
+export function buildShopifyCustomLiquidSnippet(
+  profile: Pick<DesignerProfile, 'handle' | 'displayName' | 'plan'>,
+  lookSlug = 'ft-001-rain-night-trench',
+  siteOrigin = 'https://fashiontalk.app',
+  position: 'floating' | 'inline' = 'floating',
+): string {
+  const cleanSite = siteOrigin.replace(/\/+$/, '');
+  const wlAttr = profile.plan === 'pro' ? ' data-white-label="true"' : '';
+  return [
+    `{% comment %} ${profile.displayName} · 1-Click Height Fit & Return-Prevention Widget (Paste into Shopify Custom Liquid) {% endcomment %}`,
+    `<script async src="${cleanSite}/embed/fit-widget.js" data-look="${lookSlug}" data-studio="${profile.handle}" data-position="${position}" data-label="Check Your Height Fit (150–190cm)"${wlAttr}></script>`,
+  ].join('\n');
+}
+
+/**
+ * Zero-Website Buyer DM & Link-in-Bio Fit-Check Kit (for studios selling via Instagram DM, WhatsApp, WeChat, or TikTok).
+ */
+export function buildDirectBuyerDmFitKit(
+  profile: Pick<DesignerProfile, 'handle' | 'displayName'>,
+  lookSlug = 'ft-001-rain-night-trench',
+  siteOrigin = 'https://fashiontalk.app',
+  locale: Locale = 'en',
+): { fitUrl: string; dmMessage: string } {
+  const cleanSite = siteOrigin.replace(/\/+$/, '');
+  const fitUrl = `${cleanSite}/embed/look/${encodeURIComponent(lookSlug)}`;
+  const dmMessage = pick(locale, {
+    en: `Before ordering from ${profile.displayName}, tap here to preview exact hem drop & proportion fit on your height (150–190cm) in 3 seconds → ${fitUrl}`,
+    es: `Antes de pedir en ${profile.displayName}, verifica en 3 segundos cómo queda el largo en tu estatura (150–190cm) → ${fitUrl}`,
+    zh: `下单 ${profile.displayName} 前，点此输入你的身高（150–190cm），3 秒实测衣长落点与上身比例（支持定制改短）👉 ${fitUrl}`,
+  });
+  return { fitUrl, dmMessage };
+}
+
+/**
+ * Ready-to-post social launch announcement for X / Instagram / TikTok / Xiaohongshu.
+ */
+export function buildStudioMarketingLaunchPost(
+  profile: Pick<DesignerProfile, 'handle' | 'displayName' | 'specialty' | 'location'>,
+  shareUrl: string,
+  locale: Locale = 'en',
+): string {
+  return pick(locale, {
+    en: [
+      `Our interactive digital calling card & height-fit lookbook for ${profile.displayName} is live ✨`,
+      ``,
+      `• Specialty: ${profile.specialty} (${profile.location})`,
+      `• Test how our silhouettes fit your exact height (150–190cm) before ordering`,
+      `• Discoverable by personal AI stylists (Claude, ChatGPT & Cursor) via Open Garment DNA`,
+      ``,
+      `Explore our studio card → ${shareUrl}`,
+      `#IndependentFashion #SlowFashion #FashionTalk`,
+    ].join('\n'),
+    es: [
+      `Nuestra tarjeta digital interactiva y guía de altura para ${profile.displayName} ya está activa ✨`,
+      ``,
+      `• Especialidad: ${profile.specialty} (${profile.location})`,
+      `• Comprueba cómo encaja cada prenda en tu altura real (150–190cm)`,
+      `• Conectado a asistentes IA personales vía Open Garment DNA`,
+      ``,
+      `Explora nuestro estudio → ${shareUrl}`,
+      `#ModaIndependiente #FashionTalk`,
+    ].join('\n'),
+    zh: [
+      `${profile.displayName} 的交互式数字名片与身高实测画册上线了 ✨`,
+      ``,
+      `• 核心方向：${profile.specialty}（${profile.location}）`,
+      `• 输入身高（150–190cm）即可 3 秒实测衣长落点，支持定制改长短`,
+      `• 已接入 Open Garment DNA 协议，支持 Claude / ChatGPT / 个人 AI 自动检索推荐`,
+      ``,
+      `点击体验我们的数字名片 👉 ${shareUrl}`,
+      `#独立设计师 #买手店 #数字名片 #FashionTalk`,
+    ].join('\n'),
+  });
+}

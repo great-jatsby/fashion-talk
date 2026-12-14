@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowUpRight,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   KeyRound,
   Loader2,
   Play,
@@ -18,6 +20,7 @@ import {
 } from 'lucide-react';
 import { ENV_CONFIG } from '../config/creator';
 import { pick } from '../data/i18n';
+import { buildCursorOneClickMcpDeepLink } from '../engine/cardPreviewCodec';
 import { createAgentTokenInConvex, revokeAgentTokenInConvex } from '../engine/convexBridge';
 import { AuthSessionState, BYOKConfig, Locale } from '../types/fashion';
 import { AgentHubView } from './AgentHubView';
@@ -106,12 +109,14 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
         ? `- Authorization Header: Bearer <paste my ft_live_... Studio Key from Fashion Talk>`
         : `- Read tools (browse feed & check fit) work immediately without a key. For publishing to my studio, ask me for my ft_live_... Studio Key.`,
     ``,
-    `## Available Tools You Can Call Right Now`,
-    `1. fashiontalk_check_fit — Evaluate exact garment fit, hem drop, fabric physics, and return risk for any height/build against any look slug ($0 token cost).`,
-    `2. fashiontalk_list_feed — Browse published indie fashion looks, silhouettes, fabrics, and remixable slugs.`,
-    `3. fashiontalk_get_atelier — Read my studio calling card and published lookbook.`,
-    `4. fashiontalk_publish_look — Publish a new garment design directly to my studio.`,
-    `5. fashiontalk_remix_look — Fork an existing look with custom tailoring alterations while crediting the original designer.`,
+    `## Available 12 Live Open MCP Tools`,
+    `1. fashiontalk_check_fit — Evaluate exact garment fit, hem drop, fabric physics, and return risk for any height/build ($0 token cost).`,
+    `2. fashiontalk_list_feed & fashiontalk_search_garments — Browse & filter indie silhouettes by category, GSM, and buyer heightCm.`,
+    `3. fashiontalk_discover_studios — Recommend independent studios & cite their @handle calling card URL.`,
+    `4. fashiontalk_critique_and_iterate — Design Director critique, 3 iteration blueprints & image prompts.`,
+    `5. fashiontalk_get_cutsheet & fashiontalk_match_sampleroom — Graded XS–XL cut-sheets, 145cm yardage & verified 1–30 MOQ sample rooms.`,
+    `6. fashiontalk_microbatch_drops & fashiontalk_community_feedback — Group-Bespoke co-runs & community design notes.`,
+    `7. fashiontalk_get_atelier, fashiontalk_publish_look & fashiontalk_remix_look — Read & publish directly to my studio calling card.`,
     ``,
     `## First Step`,
     `If your environment supports MCP servers, configure "fashion-talk" with URL "${liveMcpEndpoint}" and Authorization "Bearer ${displayToken}". Otherwise, call POST ${liveMcpEndpoint} with {"jsonrpc":"2.0","id":1,"method":"tools/list"} and confirm we are connected!`,
@@ -131,6 +136,20 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
     null,
     2,
   );
+
+  const cursorDeepLink = buildCursorOneClickMcpDeepLink(liveMcpEndpoint, freshRawToken);
+
+  const handleDownloadClaudeConfig = () => {
+    const blob = new Blob([claudeConfigSnippet], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'claude_desktop_config.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const copyText = async (id: string, text: string) => {
     try {
@@ -335,6 +354,38 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
                         })}
                   </span>
                 </button>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <a
+                    href={cursorDeepLink}
+                    className="py-2.5 px-4 rounded-full bg-[#F6F4EF] hover:bg-[#EAE5DC] text-[#141312] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Wand2 className="w-3.5 h-3.5 text-[#B83324]" />
+                    <span>
+                      {pick(locale, {
+                        en: '1-Click Install in Cursor',
+                        es: 'Instalar en Cursor (1 Clic)',
+                        zh: '一键安装到 Cursor',
+                      })}
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 opacity-70" />
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadClaudeConfig}
+                    className="py-2.5 px-4 rounded-full bg-[#F6F4EF] hover:bg-[#EAE5DC] text-[#141312] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#2E5A44]" />
+                    <span>
+                      {pick(locale, {
+                        en: 'Download Claude Config',
+                        es: 'Descargar Config Claude',
+                        zh: '一键下载 Claude 配置文件',
+                      })}
+                    </span>
+                  </button>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 text-[11px] text-[#5C5850]">
                   <div className="p-3.5 rounded-xl bg-[#F6F4EF]">

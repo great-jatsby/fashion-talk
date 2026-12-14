@@ -147,14 +147,6 @@ export interface FashionDesign {
   isCloudSynced?: boolean;
 }
 
-export interface RunwayTheme {
-  issueCode: string;
-  titleZh: string;
-  titleEn: string;
-  promptHintZh: string;
-  promptHintEn: string;
-}
-
 export interface RemixChildSummary {
   slug: string;
   title: string;
@@ -201,6 +193,8 @@ export interface DesignerProfile {
   stripeBillingInterval?: 'month' | 'year';
   stripeCancelAtPeriodEnd?: boolean;
   stripeCurrentPeriodEnd?: number;
+  handleChangeCount?: number;
+  lastHandleChangedAt?: number;
 }
 
 export interface CommerceReadinessStatus {
@@ -225,6 +219,8 @@ export interface HandleAvailabilityResult {
   normalized: string;
   reason?: string;
   expiresAt?: number;
+  ownerDisplayName?: string;
+  suggestions?: string[];
 }
 
 export interface DesignerDirectoryEntry extends DesignerProfile {

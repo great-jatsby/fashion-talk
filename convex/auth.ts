@@ -1,6 +1,7 @@
 import { v } from 'convex/values';
 import { internalMutation, mutation, query, QueryCtx, MutationCtx } from './_generated/server';
 import {
+  buildCandidateHandleSuggestions,
   constantTimeEqual,
   normalizeEmail,
   normalizeHandle,
@@ -16,11 +17,98 @@ import {
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const OTP_COOLDOWN_MS = 45 * 1000; // 45s between resends
 const OTP_MAX_PER_HOUR = 6;
+const OTP_GLOBAL_MAX_PER_HOUR = 60; // Platform-wide hourly circuit breaker against random-email Resend spray
 const OTP_MAX_ATTEMPTS = 5;
 const DEFAULT_SESSION_DAYS = 14;
-const HANDLE_ALIAS_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90-day old-handle redirect & anti-squat lock
+const HANDLE_ALIAS_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90-day old-handle anti-squat exclusivity lock (redirects remain forward-compatible permanently while unclaimed!)
 const HANDLE_CHANGE_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000; // 14-day cooldown after initial 2 renames
+const MAX_STUDIO_BIO_CHARS = 600;
 const AVATAR_SWATCHES = ['#1F3A3D', '#8F2429', '#4B5257', '#233554', '#563D57', '#555E4A', '#3B2F28'];
+
+function sanitizeReadableBio(raw: string): string {
+  return raw
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, MAX_STUDIO_BIO_CHARS);
+}
+
+/**
+ * Forward-compatible canonical studio resolver:
+ * 1. Direct match on `users.by_handle`
+ * 2. Historical alias match on `handleAliases.by_handle` — resolves permanently (even past 90 days)
+ *    as long as no other studio has newly claimed that old handle, ensuring old QR codes, tweets,
+ *    deployed Shopify `<script data-studio="...">` tags, and bookmarks NEVER break!
+ */
+export async function resolveCanonicalStudioHandle(
+  ctx: QueryCtx | MutationCtx,
+  rawHandle: string,
+) {
+  const normalized = normalizeHandle(rawHandle);
+  if (!normalized) {
+    return { normalized: '', canonicalHandle: '', user: null, redirectedFrom: undefined };
+  }
+  const directUser = await ctx.db
+    .query('users')
+    .withIndex('by_handle', (q) => q.eq('handle', normalized))
+    .first();
+  if (directUser) {
+    return {
+      normalized,
+      canonicalHandle: directUser.handle,
+      user: directUser,
+      redirectedFrom: undefined,
+    };
+  }
+
+  const alias = await ctx.db
+    .query('handleAliases')
+    .withIndex('by_handle', (q) => q.eq('handle', normalized))
+    .first();
+  if (alias) {
+    const targetUser = await ctx.db.get(alias.userId);
+    if (targetUser) {
+      return {
+        normalized,
+        canonicalHandle: targetUser.handle,
+        user: targetUser,
+        redirectedFrom: targetUser.handle !== normalized ? normalized : undefined,
+      };
+    }
+  }
+
+  return {
+    normalized,
+    canonicalHandle: normalized,
+    user: null,
+    redirectedFrom: undefined,
+  };
+}
+
+async function findAvailableHandleSuggestions(
+  ctx: QueryCtx | MutationCtx,
+  rawHandle: string,
+  now: number,
+  maxSuggestions = 3,
+): Promise<string[]> {
+  const candidates = buildCandidateHandleSuggestions(rawHandle);
+  const available: string[] = [];
+  for (const cand of candidates) {
+    if (available.length >= maxSuggestions) break;
+    const u = await ctx.db
+      .query('users')
+      .withIndex('by_handle', (q) => q.eq('handle', cand))
+      .first();
+    if (u) continue;
+    const al = await ctx.db
+      .query('handleAliases')
+      .withIndex('by_handle', (q) => q.eq('handle', cand))
+      .first();
+    if (al && al.expiresAt > now) continue;
+    available.push(cand);
+  }
+  return available;
+}
 
 export async function resolveSession(ctx: QueryCtx | MutationCtx, sessionToken: string) {
   const clean = sessionToken.trim();
@@ -64,6 +152,14 @@ export const createOtpChallenge = internalMutation({
       throw new Error('RATE_LIMIT_HOURLY');
     }
 
+    const globalRecent = await ctx.db
+      .query('authChallenges')
+      .withIndex('by_created', (q) => q.gte('createdAt', oneHourAgo))
+      .take(OTP_GLOBAL_MAX_PER_HOUR + 1);
+    if (globalRecent.length >= OTP_GLOBAL_MAX_PER_HOUR) {
+      throw new Error('RATE_LIMIT_GLOBAL_HOURLY');
+    }
+
     const challengeId = randomHex(20);
     const salt = randomHex(16);
     const codeHash = await sha256Hex(`${args.code}:${salt}`);
@@ -90,6 +186,19 @@ export const verifyOtpAndCreateSession = mutation({
     code: v.string(),
     rememberDays: v.optional(v.number()),
     deviceLabel: v.optional(v.string()),
+    claimDraft: v.optional(
+      v.object({
+        handle: v.optional(v.string()),
+        displayName: v.optional(v.string()),
+        bio: v.optional(v.string()),
+        specialty: v.optional(v.string()),
+        location: v.optional(v.string()),
+        cardTheme: v.optional(v.union(v.literal('ivory'), v.literal('noir'), v.literal('linen'))),
+        avatarHex: v.optional(v.string()),
+        instagram: v.optional(v.string()),
+        website: v.optional(v.string()),
+      }),
+    ),
   },
   handler: async (ctx, args) => {
     const email = normalizeEmail(args.email);
@@ -137,9 +246,15 @@ export const verifyOtpAndCreateSession = mutation({
     if (!user) {
       isNewUser = true;
       const prefix = email.split('@')[0] || 'atelier';
-      let baseHandle = normalizeHandle(prefix);
+      const requestedDraftHandle = args.claimDraft?.handle
+        ? normalizeHandle(args.claimDraft.handle)
+        : '';
+      let baseHandle =
+        requestedDraftHandle && validateHandle(requestedDraftHandle).valid
+          ? requestedDraftHandle
+          : normalizeHandle(prefix);
       if (!validateHandle(baseHandle).valid) {
-        baseHandle = `atelier-${randomHex(2)}`;
+        baseHandle = `atelier_${randomHex(2)}`;
       }
       let finalHandle = baseHandle;
       for (let attempt = 0; attempt < 12; attempt++) {
@@ -152,25 +267,39 @@ export const verifyOtpAndCreateSession = mutation({
           .withIndex('by_handle', (q) => q.eq('handle', finalHandle))
           .first();
         if (!collision && (!aliasCollision || aliasCollision.expiresAt <= now)) break;
-        finalHandle = `${baseHandle.slice(0, 18)}-${randomHex(2)}`;
+        finalHandle = `${baseHandle.slice(0, 18)}_${randomHex(2)}`;
       }
 
-      const displayName = prefix
+      const defaultDisplayName = prefix
         .replace(/[._-]+/g, ' ')
         .replace(/\b\w/g, (c) => c.toUpperCase())
         .slice(0, 36);
-      const avatarHex = AVATAR_SWATCHES[Math.floor(Math.random() * AVATAR_SWATCHES.length)];
+      const draftName = args.claimDraft?.displayName?.trim().slice(0, 48);
+      const draftBio = args.claimDraft?.bio ? sanitizeReadableBio(args.claimDraft.bio) : '';
+      const draftLocation = args.claimDraft?.location?.trim().slice(0, 48);
+      const draftSpecialty = args.claimDraft?.specialty?.trim().slice(0, 64);
+      const draftHex =
+        args.claimDraft?.avatarHex && /^#[0-9a-fA-F]{6}$/.test(args.claimDraft.avatarHex)
+          ? args.claimDraft.avatarHex.toUpperCase()
+          : AVATAR_SWATCHES[Math.floor(Math.random() * AVATAR_SWATCHES.length)];
 
       const userId = await ctx.db.insert('users', {
         email,
         handle: finalHandle,
-        displayName: displayName || finalHandle,
-        bio: 'Independent voice-first fashion creator on Fashion Talk.',
-        bioEs: 'Creador independiente de moda por voz en Fashion Talk.',
-        bioZh: 'Fashion Talk 独立语音时尚创作者。',
-        location: 'Global Atelier',
-        specialty: 'Voice Couture & AI Direction',
-        avatarHex,
+        displayName: draftName || defaultDisplayName || finalHandle,
+        bio: draftBio || 'Independent voice-first fashion creator on Fashion Talk.',
+        ...(draftBio
+          ? {}
+          : {
+              bioEs: 'Creador independiente de moda por voz en Fashion Talk.',
+              bioZh: 'Fashion Talk 独立语音时尚创作者。',
+            }),
+        location: draftLocation || 'Global Atelier',
+        specialty: draftSpecialty || 'Voice Couture & AI Direction',
+        avatarHex: draftHex,
+        cardTheme: args.claimDraft?.cardTheme || 'linen',
+        instagram: args.claimDraft?.instagram?.trim().slice(0, 64) || undefined,
+        website: args.claimDraft?.website?.trim().slice(0, 160) || undefined,
         availableForWork: true,
         mcpConnected: false,
         plan: 'free',
@@ -219,6 +348,8 @@ export const verifyOtpAndCreateSession = mutation({
         handle: user.handle,
         displayName: user.displayName,
         bio: user.bio,
+        bioEs: user.bioEs,
+        bioZh: user.bioZh,
         location: user.location,
         specialty: user.specialty,
         avatarHex: user.avatarHex,
@@ -303,6 +434,8 @@ export const getSession = query({
         handle: user.handle,
         displayName: user.displayName,
         bio: user.bio,
+        bioEs: user.bioEs,
+        bioZh: user.bioZh,
         location: user.location,
         specialty: user.specialty,
         avatarHex: user.avatarHex,
@@ -335,16 +468,18 @@ export const checkHandleAvailability = query({
   handler: async (ctx, args) => {
     const normalized = normalizeHandle(args.handle);
     const check = validateHandle(normalized);
+    const now = Date.now();
     if (!check.valid) {
+      const suggestions = await findAvailableHandleSuggestions(ctx, args.handle, now);
       return {
         available: false as const,
         status: 'invalid' as const,
         normalized,
         reason: check.reason || 'Invalid studio handle.',
+        suggestions,
       };
     }
 
-    const now = Date.now();
     const resolved = args.sessionToken ? await resolveSession(ctx, args.sessionToken) : null;
     const currentUserId = resolved?.user._id;
 
@@ -359,13 +494,17 @@ export const checkHandleAvailability = query({
           available: true as const,
           status: 'current' as const,
           normalized,
+          suggestions: [] as string[],
         };
       }
+      const suggestions = await findAvailableHandleSuggestions(ctx, normalized, now);
       return {
         available: false as const,
         status: 'taken' as const,
         normalized,
+        ownerDisplayName: existingUser.displayName,
         reason: 'This studio link is already claimed by another designer.',
+        suggestions,
       };
     }
 
@@ -380,14 +519,17 @@ export const checkHandleAvailability = query({
           available: true as const,
           status: 'reclaimable' as const,
           normalized,
+          suggestions: [] as string[],
         };
       }
+      const suggestions = await findAvailableHandleSuggestions(ctx, normalized, now);
       return {
         available: false as const,
         status: 'protected_alias' as const,
         normalized,
         expiresAt: existingAlias.expiresAt,
         reason: 'Reserved under another studio’s 90-day rename protection.',
+        suggestions,
       };
     }
 
@@ -395,6 +537,7 @@ export const checkHandleAvailability = query({
       available: true as const,
       status: 'available' as const,
       normalized,
+      suggestions: [] as string[],
     };
   },
 });
@@ -436,6 +579,8 @@ export const updateDesignerProfile = mutation({
     handle: v.optional(v.string()),
     displayName: v.optional(v.string()),
     bio: v.optional(v.string()),
+    bioEs: v.optional(v.string()),
+    bioZh: v.optional(v.string()),
     location: v.optional(v.string()),
     specialty: v.optional(v.string()),
     avatarHex: v.optional(v.string()),
@@ -542,10 +687,27 @@ export const updateDesignerProfile = mutation({
               : user.avatarImageUrl
         : user.avatarImageUrl;
 
+    const bioUpdated = args.bio !== undefined;
+    const nextBio = bioUpdated ? sanitizeReadableBio(args.bio!) : user.bio;
+    const nextBioEs =
+      args.bioEs !== undefined
+        ? sanitizeReadableBio(args.bioEs) || undefined
+        : bioUpdated
+          ? undefined
+          : user.bioEs;
+    const nextBioZh =
+      args.bioZh !== undefined
+        ? sanitizeReadableBio(args.bioZh) || undefined
+        : bioUpdated
+          ? undefined
+          : user.bioZh;
+
     await ctx.db.patch(user._id, {
       handle: nextHandle,
       displayName: args.displayName !== undefined ? args.displayName.trim().slice(0, 48) || nextHandle : user.displayName,
-      bio: args.bio !== undefined ? args.bio.trim().slice(0, 240) : user.bio,
+      bio: nextBio,
+      bioEs: nextBioEs,
+      bioZh: nextBioZh,
       location: args.location !== undefined ? args.location.trim().slice(0, 48) : user.location,
       specialty: args.specialty !== undefined ? args.specialty.trim().slice(0, 64) : user.specialty,
       avatarHex:
@@ -607,6 +769,14 @@ export const updateDesignerProfile = mutation({
       for (const inq of ownedInquiries) {
         await ctx.db.patch(inq._id, { studioHandle: nextHandle });
       }
+
+      const ownedFitEvents = await ctx.db
+        .query('fitWidgetEvents')
+        .withIndex('by_studio_handle', (q) => q.eq('studioHandle', previousHandle))
+        .take(200);
+      for (const ev of ownedFitEvents) {
+        await ctx.db.patch(ev._id, { studioHandle: nextHandle });
+      }
     }
 
     const updated = (await ctx.db.get(user._id))!;
@@ -618,9 +788,7 @@ export const updateDesignerProfile = mutation({
         .query('handleAliases')
         .withIndex('by_user', (q) => q.eq('userId', user._id))
         .take(10)
-    )
-      .filter((a) => a.expiresAt > now)
-      .map((a) => ({ handle: a.handle, expiresAt: a.expiresAt }));
+    ).map((a) => ({ handle: a.handle, expiresAt: a.expiresAt }));
 
     return {
       ok: true as const,
@@ -633,6 +801,8 @@ export const updateDesignerProfile = mutation({
         handle: updated.handle,
         displayName: updated.displayName,
         bio: updated.bio,
+        bioEs: updated.bioEs,
+        bioZh: updated.bioZh,
         location: updated.location,
         specialty: updated.specialty,
         avatarHex: updated.avatarHex,
@@ -647,6 +817,13 @@ export const updateDesignerProfile = mutation({
         availableForWork: updated.availableForWork,
         mcpConnected: updated.mcpConnected,
         plan: updated.plan,
+        isFoundingPatron: Boolean(updated.isFoundingPatron),
+        hasStripePortal: Boolean(updated.stripeCustomerId && updated.stripeSubscriptionId),
+        stripeBillingInterval: updated.stripeBillingInterval,
+        stripeCancelAtPeriodEnd: Boolean(updated.stripeCancelAtPeriodEnd),
+        stripeCurrentPeriodEnd: updated.stripeCurrentPeriodEnd,
+        handleChangeCount: updated.handleChangeCount ?? 0,
+        lastHandleChangedAt: updated.lastHandleChangedAt,
       },
     };
   },
@@ -729,6 +906,8 @@ export const verifyAgentTokenInternal = internalMutation({
         handle: user.handle,
         displayName: user.displayName,
         bio: user.bio,
+        bioEs: user.bioEs,
+        bioZh: user.bioZh,
         location: user.location,
         specialty: user.specialty,
       },
@@ -744,12 +923,19 @@ export const listDesigners = query({
     const users = await ctx.db.query('users').withIndex('by_created').order('desc').take(limit);
     const allDesigns = await ctx.db.query('designs').withIndex('by_created').order('desc').take(120);
 
+    // O(U + D) hash-map index instead of O(U * D) nested linear scans
+    const designsByHandle = new Map<string, typeof allDesigns>();
+    for (const d of allDesigns) {
+      const key = d.authorHandle.toLowerCase();
+      const bucket = designsByHandle.get(key);
+      if (bucket) bucket.push(d);
+      else designsByHandle.set(key, [d]);
+    }
+
     const results = await Promise.all(
       users.map(async (u) => {
-        const handleWithAt = `@${u.handle}`;
-        const owned = allDesigns.filter(
-          (d) => d.authorHandle.toLowerCase() === handleWithAt.toLowerCase(),
-        );
+        const handleKey = `@${u.handle}`.toLowerCase();
+        const owned = designsByHandle.get(handleKey) ?? [];
         const [avatarStorageUrl, previews] = await Promise.all([
           u.avatarStorageId ? ctx.storage.getUrl(u.avatarStorageId) : null,
           Promise.all(
@@ -813,29 +999,10 @@ export const listDesigners = query({
 export const getDesignerByHandle = query({
   args: { handle: v.string() },
   handler: async (ctx, args) => {
-    const normalized = normalizeHandle(args.handle);
-    if (!normalized) return null;
+    const resolvedStudio = await resolveCanonicalStudioHandle(ctx, args.handle);
+    if (!resolvedStudio.normalized) return null;
 
-    const now = Date.now();
-    let user = await ctx.db
-      .query('users')
-      .withIndex('by_handle', (q) => q.eq('handle', normalized))
-      .first();
-
-    let redirectedFrom: string | undefined;
-    if (!user) {
-      const alias = await ctx.db
-        .query('handleAliases')
-        .withIndex('by_handle', (q) => q.eq('handle', normalized))
-        .first();
-      if (alias && alias.expiresAt > now) {
-        const target = await ctx.db.get(alias.userId);
-        if (target) {
-          user = target;
-          redirectedFrom = normalized;
-        }
-      }
-    }
+    const { normalized, user, redirectedFrom } = resolvedStudio;
 
     const activeHandle = user ? user.handle : normalized;
     const handleWithAt = `@${activeHandle}`;
@@ -865,9 +1032,10 @@ export const getDesignerByHandle = query({
             .query('handleAliases')
             .withIndex('by_user', (q) => q.eq('userId', user._id))
             .take(10)
-        )
-          .filter((a) => a.expiresAt > now)
-          .map((a) => ({ handle: a.handle, expiresAt: a.expiresAt }))
+        ).map((a) => ({
+          handle: a.handle,
+          expiresAt: a.expiresAt,
+        }))
       : [];
 
     const userAvatarStorageUrl = user?.avatarStorageId

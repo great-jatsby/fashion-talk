@@ -152,7 +152,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index('by_challenge_id', ['challengeId'])
-    .index('by_email', ['email', 'createdAt']),
+    .index('by_email', ['email', 'createdAt'])
+    .index('by_created', ['createdAt']),
 
   // Hashed bearer sessions with explicit multi-day expiration & device revocation
   authSessions: defineTable({

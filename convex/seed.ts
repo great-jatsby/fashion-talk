@@ -1,4 +1,4 @@
-import { mutation } from './_generated/server';
+import { internalMutation } from './_generated/server';
 
 const INITIAL_LOOKS = [
   {
@@ -610,7 +610,7 @@ const INITIAL_DESIGNERS = [
   },
 ];
 
-export const seedInitialShowcase = mutation({
+export const seedInitialShowcase = internalMutation({
   args: {},
   handler: async (ctx) => {
     let insertedLooks = 0;

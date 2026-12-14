@@ -293,7 +293,140 @@
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 
-/* Silk-Page Motion System */
+/* Silk-Page Motion & Choreographed Spatial View Transition System */
+.ft-masthead-layer {
+  view-transition-name: ft-masthead;
+}
+
+.ft-mobile-dock-layer {
+  view-transition-name: ft-mobile-dock;
+}
+
+.ft-spatial-stage {
+  view-transition-name: ft-stage;
+}
+
+.ft-nav-track {
+  background-color: var(--surface-wash);
+  box-shadow: inset 0 0 0 1px var(--whisper-line);
+}
+
+.ft-nav-glider {
+  background-color: var(--btn-primary-bg);
+  box-shadow:
+    0 6px 18px -6px rgba(15, 15, 18, 0.34),
+    0 1px 3px rgba(15, 15, 18, 0.16);
+  transition:
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
+}
+
+@keyframes subspaceEnter {
+  from {
+    opacity: 0;
+    transform: translateX(-8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.ft-subspace-chip {
+  animation: subspaceEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes wayfindingBeamSweep {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(220%);
+    opacity: 0;
+  }
+}
+
+.animate-wayfinding-beam {
+  animation: wayfindingBeamSweep 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Native View Transitions API Choreography (`ft-stage` only; masthead & dock remain rock-steady) */
+@keyframes vtSlideOutLeft {
+  from { opacity: 1; transform: translateX(0); filter: blur(0); }
+  to { opacity: 0; transform: translateX(-20px); filter: blur(2px); }
+}
+@keyframes vtSlideInFromRight {
+  from { opacity: 0; transform: translateX(20px); filter: blur(2px); }
+  to { opacity: 1; transform: translateX(0); filter: blur(0); }
+}
+@keyframes vtSlideOutRight {
+  from { opacity: 1; transform: translateX(0); filter: blur(0); }
+  to { opacity: 0; transform: translateX(20px); filter: blur(2px); }
+}
+@keyframes vtSlideInFromLeft {
+  from { opacity: 0; transform: translateX(-20px); filter: blur(2px); }
+  to { opacity: 1; transform: translateX(0); filter: blur(0); }
+}
+@keyframes vtDrillRecede {
+  from { opacity: 1; transform: scale(1); filter: blur(0); }
+  to { opacity: 0; transform: scale(0.984); filter: blur(2px); }
+}
+@keyframes vtDrillRiseIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.99); filter: blur(1.5px); }
+  to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+}
+@keyframes vtDrillSinkOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(10px) scale(0.988); }
+}
+@keyframes vtDrillRestore {
+  from { opacity: 0; transform: scale(0.988); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+::view-transition-old(ft-masthead),
+::view-transition-old(ft-mobile-dock) {
+  display: none;
+}
+
+::view-transition-new(ft-masthead),
+::view-transition-new(ft-mobile-dock) {
+  animation: none;
+}
+
+html[data-vt-dir="lateral-next"]::view-transition-old(ft-stage) {
+  animation: vtSlideOutLeft 0.24s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+html[data-vt-dir="lateral-next"]::view-transition-new(ft-stage) {
+  animation: vtSlideInFromRight 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-vt-dir="lateral-prev"]::view-transition-old(ft-stage) {
+  animation: vtSlideOutRight 0.24s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+html[data-vt-dir="lateral-prev"]::view-transition-new(ft-stage) {
+  animation: vtSlideInFromLeft 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-vt-dir="drill-in"]::view-transition-old(ft-stage) {
+  animation: vtDrillRecede 0.22s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+html[data-vt-dir="drill-in"]::view-transition-new(ft-stage) {
+  animation: vtDrillRiseIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-vt-dir="drill-out"]::view-transition-old(ft-stage) {
+  animation: vtDrillSinkOut 0.2s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+html[data-vt-dir="drill-out"]::view-transition-new(ft-stage) {
+  animation: vtDrillRestore 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @keyframes pageFadeIn {
   from {
     opacity: 0;

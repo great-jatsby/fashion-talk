@@ -1,11 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { LivingStage } from './components/LivingStage';
-import { MinimalHeader, PrimaryView } from './components/MinimalHeader';
+import { ActiveSubSpaceIndicator, MinimalHeader, PrimaryView } from './components/MinimalHeader';
+import { MobileBottomDock } from './components/MobileBottomDock';
+import {
+  resolvePrimaryNavDirection,
+  runAtelierViewTransition,
+} from './engine/viewTransition';
+import type { SupportModalFocus } from './components/SupportProjectModal';
 import { pick, t } from './data/i18n';
 import { getLocalizedTitle } from './data/lookLocalization';
 import { SEED_GALLERY } from './data/seedGallery';
-import { DEFAULT_BYOK_CONFIG, runFashionDirector } from './engine/byokClient';
 import {
+  deleteDesignInConvex,
   fetchAuthSession,
   fetchDesignBySlug,
   isConvexEnabled,
@@ -16,14 +22,18 @@ import {
   toggleLikeInConvex,
 } from './engine/convexBridge';
 import type { PhotoCreationPayload } from './components/NewDesignModal';
-import { createBlankDNA } from './engine/fashionNlu';
 import { DEFAULT_FIT_PROFILE, evaluateGarmentFit, FitEvaluationResult } from './engine/fitPhysics';
 import {
   buildShareUrl,
   decodeDesignFromInput,
   extractLookSlugFromInput,
 } from './engine/shareCodec';
-import { resolveFaultTolerantRoute } from './engine/routeResolver';
+import {
+  decodeCardPreviewToken,
+  encodeCardPreviewToken,
+  StudioCardPreviewDraft,
+} from './engine/cardPreviewCodec';
+import { QuickstartTab, resolveFaultTolerantRoute } from './engine/routeResolver';
 import { safeSaveDesignsToLocalStorage } from './engine/clientStorageGuard';
 import {
   readSwrDesigners,
@@ -31,7 +41,6 @@ import {
   writeSwrDesigners,
   writeSwrFeed,
 } from './engine/swrCache';
-import { usePwaInstall } from './hooks/usePwaInstall';
 import {
   AuthSessionState,
   BackdropMood,
@@ -71,9 +80,6 @@ const EmbedFitWidgetView = lazy(() =>
 const LookDetailDrawer = lazy(() =>
   import('./components/LookDetailDrawer').then((m) => ({ default: m.LookDetailDrawer })),
 );
-const ManifestoModal = lazy(() =>
-  import('./components/ManifestoModal').then((m) => ({ default: m.ManifestoModal })),
-);
 const PosterModal = lazy(() =>
   import('./components/PosterModal').then((m) => ({ default: m.PosterModal })),
 );
@@ -82,9 +88,6 @@ const ProtocolHubView = lazy(() =>
 );
 const PublishModal = lazy(() =>
   import('./components/PublishModal').then((m) => ({ default: m.PublishModal })),
-);
-const PwaInstallModal = lazy(() =>
-  import('./components/PwaInstallModal').then((m) => ({ default: m.PwaInstallModal })),
 );
 const StudioLookUploadModal = lazy(() =>
   import('./components/StudioLookUploadModal').then((m) => ({ default: m.StudioLookUploadModal })),
@@ -98,6 +101,24 @@ const SupportProjectModal = lazy(() =>
 const DemoReelModal = lazy(() =>
   import('./components/DemoReelModal').then((m) => ({ default: m.DemoReelModal })),
 );
+const FitPassportModal = lazy(() =>
+  import('./components/FitPassportModal').then((m) => ({ default: m.FitPassportModal })),
+);
+const QuickLaunchModal = lazy(() =>
+  import('./components/QuickLaunchModal').then((m) => ({ default: m.QuickLaunchModal })),
+);
+
+const INITIAL_BYOK_CONFIG: BYOKConfig = {
+  provider: 'local',
+  apiKey: '',
+  baseUrl: 'https://api.openai.com/v1',
+  chatModel: 'gpt-4o-mini',
+  imageModel: 'gpt-image-1',
+  enableImageGen: false,
+  customAgentUrl: '',
+  customAgentHeaders: '',
+  authorHandle: '@atelier_guest',
+};
 
 const STORAGE_KEYS = {
   userDesigns: 'fashion-talk:user-designs:v1',
@@ -161,7 +182,6 @@ export function App() {
     const sp = new URLSearchParams(window.location.search);
     return { view: sp.get('view'), tool: sp.get('tool') };
   }, []);
-  const pwa = usePwaInstall();
 
   // Default language: ENGLISH ('en'), with Spanish ('es') and Chinese ('zh')
   const [locale, setLocale] = useState<Locale>(() => {
@@ -176,11 +196,37 @@ export function App() {
   });
   const [preferencesModalOpen, setPreferencesModalOpen] = useState(false);
   const [supportModalOpen, setSupportModalOpen] = useState(initialRoute.kind === 'support');
+  const [supportModalFocus, setSupportModalFocus] = useState<SupportModalFocus>('patron');
+  const [isStudioModeActive, setIsStudioModeActive] = useState(false);
+  const [studioLookSummary, setStudioLookSummary] = useState<{
+    issueCode: string;
+    title: string;
+  } | null>(null);
+  const [mobileCreateNonce, setMobileCreateNonce] = useState(0);
   const [demoModalOpen, setDemoModalOpen] = useState(initialRoute.kind === 'demo');
+  const [fitPassportOpen, setFitPassportOpen] = useState(initialRoute.kind === 'twin');
+  const [incomingTwinFriendSpec, setIncomingTwinFriendSpec] = useState(
+    initialRoute.kind === 'twin' ? initialRoute.friendSpec ?? null : null,
+  );
+  const [quickLaunchOpen, setQuickLaunchOpen] = useState(initialRoute.kind === 'quickstart');
+  const [quickLaunchTab, setQuickLaunchTab] = useState<QuickstartTab>(
+    initialRoute.kind === 'quickstart' ? initialRoute.tab : 'preview',
+  );
+  const [quickLaunchLookSlug, setQuickLaunchLookSlug] = useState<string | undefined>(undefined);
+  const [directoryTabIntent, setDirectoryTabIntent] = useState<'studios' | 'sample-rooms'>('studios');
+  const [activeCardPreviewDraft, setActiveCardPreviewDraft] =
+    useState<StudioCardPreviewDraft | null>(() =>
+      initialRoute.kind === 'designer-card' && initialRoute.previewToken
+        ? decodeCardPreviewToken(initialRoute.previewToken)
+        : null,
+    );
+  const [cardMarketingPreviewIntent, setCardMarketingPreviewIntent] = useState<boolean>(
+    initialRoute.kind === 'designer-card' ? Boolean(initialRoute.marketingPreview) : false,
+  );
   const [cardStoreKitIntent, setCardStoreKitIntent] = useState(false);
   const [studioHookNonce, setStudioHookNonce] = useState<{
     nonce: number;
-    mode: 'inspect' | 'compare' | 'fit';
+    mode: 'inspect' | 'compare' | 'fit' | 'dxf' | 'drag-card';
   } | null>(null);
   const [routeRecoveryNotice, setRouteRecoveryNotice] = useState<string | null>(() =>
     initialRoute.kind === 'unknown'
@@ -210,7 +256,7 @@ export function App() {
   const [cardEditIntent, setCardEditIntent] = useState(false);
 
   const [config, setConfig] = useState<BYOKConfig>(() => ({
-    ...DEFAULT_BYOK_CONFIG,
+    ...INITIAL_BYOK_CONFIG,
     ...loadStoredJson<Partial<BYOKConfig>>(STORAGE_KEYS.config, {}),
   }));
   const [userDesigns, setUserDesigns] = useState<FashionDesign[]>(() =>
@@ -252,7 +298,6 @@ export function App() {
   const [publishTarget, setPublishTarget] = useState<FashionDesign | null>(null);
   const [posterTarget, setPosterTarget] = useState<FashionDesign | null>(null);
   const [agentDrawerOpen, setAgentDrawerOpen] = useState(false);
-  const [manifestoOpen, setManifestoOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -411,8 +456,18 @@ export function App() {
       }
 
       if (route.kind === 'designer-card') {
-        setSelectedDesignerHandle(route.handle);
+        const decodedPreview = route.previewToken
+          ? decodeCardPreviewToken(route.previewToken)
+          : null;
+        setActiveCardPreviewDraft(decodedPreview);
+        setCardMarketingPreviewIntent(Boolean(route.marketingPreview));
+        setSelectedDesignerHandle(decodedPreview?.handle || route.handle);
         setView('designer-card');
+        return;
+      }
+      if (route.kind === 'quickstart') {
+        setQuickLaunchTab(route.tab);
+        setQuickLaunchOpen(true);
         return;
       }
       if (route.kind === 'studios') {
@@ -433,6 +488,11 @@ export function App() {
       }
       if (route.kind === 'demo') {
         setDemoModalOpen(true);
+        return;
+      }
+      if (route.kind === 'twin') {
+        setIncomingTwinFriendSpec(route.friendSpec ?? null);
+        setFitPassportOpen(true);
         return;
       }
       if (route.kind === 'explore') {
@@ -556,9 +616,13 @@ export function App() {
 
   const openDesignerCard = useCallback((handle: string, openStoreKit = false) => {
     const clean = handle.replace(/^@/, '').toLowerCase();
-    setSelectedDesignerHandle(clean);
-    setCardStoreKitIntent(openStoreKit);
-    setView('designer-card');
+    runAtelierViewTransition(() => {
+      setActiveCardPreviewDraft(null);
+      setCardMarketingPreviewIntent(openStoreKit);
+      setSelectedDesignerHandle(clean);
+      setCardStoreKitIntent(openStoreKit);
+      setView('designer-card');
+    }, 'drill-in');
     try {
       window.history.pushState({}, '', `/@${clean}`);
     } catch {
@@ -566,15 +630,51 @@ export function App() {
     }
   }, []);
 
+  const openShareablePreviewCard = useCallback(
+    (draft: StudioCardPreviewDraft, announceCopied = false) => {
+      runAtelierViewTransition(() => {
+        setActiveCardPreviewDraft(draft);
+        setCardMarketingPreviewIntent(true);
+        setCardEditIntent(false);
+        setCardStoreKitIntent(false);
+        setSelectedDesignerHandle(draft.handle);
+        setView('designer-card');
+      }, 'drill-in');
+      try {
+        const token = encodeCardPreviewToken(draft);
+        window.history.pushState(
+          {},
+          '',
+          `/preview/@${encodeURIComponent(draft.handle)}?c=${encodeURIComponent(token)}`,
+        );
+      } catch {
+        // ignore
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (announceCopied) {
+        showToast(
+          pick(locale, {
+            en: `Shareable preview link copied for ${draft.displayName} (@${draft.handle})!`,
+            es: `¡Enlace de vista previa copiado para ${draft.displayName} (@${draft.handle})!`,
+            zh: `已生成并复制「${draft.displayName}」(@${draft.handle}) 的专属名片营销预览链接！`,
+          }),
+        );
+      }
+    },
+    [locale, showToast],
+  );
+
   const openLookInStudio = useCallback(
     (look: FashionDesign, withRemixSource = false) => {
-      setActiveDraft(null);
-      setActiveVersionNum(null);
-      setFocusLookId(look.slug || look.id);
-      setSourceBeforeRemix(withRemixSource ? structuredClone(look) : null);
-      setView('stage');
-      setSelectedDesignerHandle(null);
-      setCardEditIntent(false);
+      runAtelierViewTransition(() => {
+        setActiveDraft(null);
+        setActiveVersionNum(null);
+        setFocusLookId(look.slug || look.id);
+        setSourceBeforeRemix(withRemixSource ? structuredClone(look) : null);
+        setView('stage');
+        setSelectedDesignerHandle(null);
+        setCardEditIntent(false);
+      }, 'drill-in');
       try {
         window.history.pushState({}, '', look.slug ? `/look/${encodeURIComponent(look.slug)}` : '/');
       } catch {
@@ -586,21 +686,40 @@ export function App() {
   );
 
   const handleChangePrimaryView = (next: Exclude<PrimaryView, 'designer-card'>) => {
-    if (next === 'stage') {
-      setActiveDraft(null);
-      setActiveVersionNum(null);
-      setFocusLookId(null);
-      setSourceBeforeRemix(null);
-      setResetExploreNonce((n) => n + 1);
-    }
-    setView(next);
-    setSelectedDesignerHandle(null);
-    if (window.location.pathname.startsWith('/@')) {
-      try {
-        window.history.pushState({}, '', '/');
-      } catch {
-        // ignore
+    const wasInSubSpace =
+      (view === 'stage' && isStudioModeActive) ||
+      view === 'designer-card' ||
+      view === 'protocol';
+    const direction = resolvePrimaryNavDirection(view, next, wasInSubSpace);
+
+    runAtelierViewTransition(() => {
+      if (next === 'stage') {
+        setActiveDraft(null);
+        setActiveVersionNum(null);
+        setFocusLookId(null);
+        setSourceBeforeRemix(null);
+        setResetExploreNonce((n) => n + 1);
       }
+      setActiveCardPreviewDraft(null);
+      setCardMarketingPreviewIntent(false);
+      setView(next);
+      setSelectedDesignerHandle(null);
+    }, direction);
+
+    const targetPath =
+      next === 'designers'
+        ? '/studios'
+        : next === 'closet'
+          ? '/saved'
+          : next === 'protocol'
+            ? '/protocol'
+            : '/';
+    try {
+      if (`${window.location.pathname}${window.location.search}` !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+    } catch {
+      // ignore
     }
   };
 
@@ -614,6 +733,7 @@ export function App() {
       const nextCode = getNextIssueCode(userDesigns);
       if (isFreshBlank) {
         setSourceBeforeRemix(null);
+        const { createBlankDNA } = await import('./engine/fashionNlu');
         working = {
           id: `voice-${Date.now()}`,
           issueCode: nextCode,
@@ -681,6 +801,7 @@ export function App() {
       setIsGenerating(true);
 
       try {
+        const { runFashionDirector } = await import('./engine/byokClient');
         const result = await runFashionDirector(
           utterance,
           isFreshBlank ? null : working.dna,
@@ -744,6 +865,10 @@ export function App() {
     async (payload: PhotoCreationPayload) => {
       setIsGenerating(true);
       try {
+        const [{ createBlankDNA }, { runFashionDirector }] = await Promise.all([
+          import('./engine/fashionNlu'),
+          import('./engine/byokClient'),
+        ]);
         const nowIso = new Date().toISOString();
         const prevIso = new Date(Date.now() - 1000).toISOString();
         const baseDna = createBlankDNA();
@@ -926,6 +1051,7 @@ export function App() {
       const cloudRes = await publishDesignToConvex(baseUpdated, {
         authorHandle: opts.authorHandle,
         moodNote: opts.moodNote,
+        sessionToken,
       });
 
       const finalized: FashionDesign = cloudRes
@@ -1097,32 +1223,63 @@ export function App() {
     );
   }
 
+  const activeSubSpace: ActiveSubSpaceIndicator | null = (() => {
+    if (view === 'stage' && isStudioModeActive) {
+      const atelierWord = pick(locale, { en: 'Atelier', es: 'Taller', zh: '改款台' });
+      return {
+        parentTab: 'stage',
+        badge: studioLookSummary?.issueCode
+          ? `${atelierWord} · ${studioLookSummary.issueCode}`
+          : atelierWord,
+        onExit: () => handleChangePrimaryView('stage'),
+      };
+    }
+    if (view === 'designer-card' && selectedDesignerHandle) {
+      const prefix = activeCardPreviewDraft
+        ? `${pick(locale, { en: 'Preview', es: 'Vista', zh: '预览' })} · `
+        : '';
+      return {
+        parentTab: 'designers',
+        badge: `${prefix}@${selectedDesignerHandle}`,
+        onExit: () => {
+          setCardEditIntent(false);
+          setCardStoreKitIntent(false);
+          setActiveCardPreviewDraft(null);
+          setCardMarketingPreviewIntent(false);
+          handleChangePrimaryView('designers');
+        },
+      };
+    }
+    if (view === 'protocol') {
+      return {
+        parentTab: 'stage',
+        badge: pick(locale, { en: 'Open MCP', es: 'MCP Abierto', zh: 'MCP 协议' }),
+        onExit: () => handleChangePrimaryView('stage'),
+      };
+    }
+    return null;
+  })();
+
   return (
     <div className="min-h-screen flex flex-col ft-canvas">
       <MinimalHeader
         view={view}
+        activeSubSpace={activeSubSpace}
         onChangeView={handleChangePrimaryView}
         locale={locale}
         backdrop={backdrop}
         onOpenPreferencesModal={() => setPreferencesModalOpen(true)}
-        config={config}
+        onOpenSupportModal={(focus = 'patron') => {
+          setSupportModalFocus(focus);
+          setSupportModalOpen(true);
+        }}
+        onOpenQuickLaunch={() => {
+          setQuickLaunchTab('preview');
+          setQuickLaunchLookSlug(undefined);
+          setQuickLaunchOpen(true);
+        }}
         authSession={authSession}
         myCount={userDesigns.length}
-        pwaInstalled={pwa.isInstalled}
-        onTriggerPwaInstall={() => {
-          void pwa.triggerInstall().then((outcome) => {
-            if (outcome === 'accepted') {
-              showToast(
-                pick(locale, {
-                  en: 'Fashion Talk installed to your device!',
-                  es: '¡Fashion Talk instalado en tu dispositivo!',
-                  zh: 'Fashion Talk 已安装到你的桌面 / 主屏幕！',
-                }),
-              );
-            }
-          });
-        }}
-        onOpenAgentDrawer={() => setAgentDrawerOpen(true)}
         onOpenAuthModal={() => setAuthModalOpen(true)}
         onOpenMyCard={(editMode = false) => {
           if (!authSession) return;
@@ -1130,10 +1287,9 @@ export function App() {
           openDesignerCard(authSession.user.handle);
         }}
         onQuickSignOut={() => void handleQuickSignOut()}
-        onOpenManifesto={() => setManifestoOpen(true)}
       />
 
-      <main className="flex-1">
+      <main className="flex-1 ft-spatial-stage">
         {view === 'stage' && (
           <LivingStage
             feedLooks={feedLooks}
@@ -1171,10 +1327,24 @@ export function App() {
             onOpenAgentDrawer={() => setAgentDrawerOpen(true)}
             onOpenAiImportModal={() => setAiImportOpen(true)}
             onOpenProtocolHub={() => handleChangePrimaryView('protocol')}
-            onOpenSupportModal={() => setSupportModalOpen(true)}
+            onOpenSupportModal={(focus = 'patron') => {
+              setSupportModalFocus(focus);
+              setSupportModalOpen(true);
+            }}
             onOpenDemoModal={() => setDemoModalOpen(true)}
+            onOpenFitPassport={() => setFitPassportOpen(true)}
+            onOpenQuickLaunch={(tab = 'preview', lookSlug) => {
+              setQuickLaunchTab(tab);
+              setQuickLaunchLookSlug(lookSlug);
+              setQuickLaunchOpen(true);
+            }}
             onOpenDesignerCard={openDesignerCard}
             studioHookNonce={studioHookNonce}
+            externalCreateNonce={mobileCreateNonce}
+            onStudioActiveChange={(active, summary) => {
+              setIsStudioModeActive(active);
+              setStudioLookSummary(summary ?? null);
+            }}
             onNotify={showToast}
           />
         )}
@@ -1211,6 +1381,12 @@ export function App() {
               onOpenUploadModal={() => setUploadModalOpen(true)}
               onOpenAuthModal={() => setAuthModalOpen(true)}
               onOpenMcpHub={() => setAgentDrawerOpen(true)}
+              onOpenSupportModal={(focus = 'studio_pro') => {
+                setSupportModalFocus(focus);
+                setSupportModalOpen(true);
+              }}
+              onOpenPreviewCard={(draft) => openShareablePreviewCard(draft, false)}
+              initialDirectoryTab={directoryTabIntent}
             />
           </Suspense>
         )}
@@ -1225,9 +1401,13 @@ export function App() {
               fallbackLooks={feedLooks}
               initialEdit={cardEditIntent}
               initialStoreKitOpen={cardStoreKitIntent}
+              initialPreviewDraft={activeCardPreviewDraft}
+              initialMarketingPreviewOpen={cardMarketingPreviewIntent}
               onBack={() => {
                 setCardEditIntent(false);
                 setCardStoreKitIntent(false);
+                setActiveCardPreviewDraft(null);
+                setCardMarketingPreviewIntent(false);
                 handleChangePrimaryView('designers');
               }}
               onInspectLook={(look) => openLookInStudio(look, false)}
@@ -1243,7 +1423,11 @@ export function App() {
               }}
               onOpenPoster={(look) => setPosterTarget(look)}
               onOpenMcpHub={() => setAgentDrawerOpen(true)}
-              onOpenSupportModal={() => setSupportModalOpen(true)}
+              onOpenUploadModal={() => setUploadModalOpen(true)}
+              onOpenSupportModal={(focus = 'studio_pro') => {
+                setSupportModalFocus(focus);
+                setSupportModalOpen(true);
+              }}
               onOpenAuthModal={() => setAuthModalOpen(true)}
               onRequestCustomOrder={(look) =>
                 setBespokeTarget({
@@ -1283,6 +1467,10 @@ export function App() {
               }}
               onOpenPoster={(d) => setPosterTarget(d)}
               onDeleteDesign={(id) => {
+                const target = userDesigns.find((d) => d.id === id);
+                if (sessionToken && target?.isCloudSynced && target.slug) {
+                  void deleteDesignInConvex(sessionToken, target.slug);
+                }
                 setUserDesigns((prev) => prev.filter((d) => d.id !== id));
                 showToast(
                   pick(locale, {
@@ -1296,6 +1484,10 @@ export function App() {
               onImportShareInput={handleImportShareInput}
               onExportBackup={handleExportBackup}
               onImportBackupFile={handleImportBackupFile}
+              onOpenSupportModal={(focus = 'patron') => {
+                setSupportModalFocus(focus);
+                setSupportModalOpen(true);
+              }}
               onGoCreate={() => {
                 setActiveDraft(null);
                 setView('stage');
@@ -1304,6 +1496,20 @@ export function App() {
           </Suspense>
         )}
       </main>
+
+      <MobileBottomDock
+        view={view}
+        isInStudio={isStudioModeActive}
+        myCount={userDesigns.length}
+        locale={locale}
+        onSelectExplore={() => handleChangePrimaryView('stage')}
+        onQuickCreate={() => {
+          handleChangePrimaryView('stage');
+          setMobileCreateNonce((n) => n + 1);
+        }}
+        onSelectStudios={() => handleChangePrimaryView('designers')}
+        onSelectSaved={() => handleChangePrimaryView('closet')}
+      />
 
       {/* Lazy-Loaded V10 Overlays (Zero First-Paint Bundle Bloat!) */}
       <Suspense fallback={null}>
@@ -1324,6 +1530,7 @@ export function App() {
           <SupportProjectModal
             open={supportModalOpen}
             locale={locale}
+            initialFocus={supportModalFocus}
             authSession={authSession}
             sessionToken={sessionToken}
             onRequireAuth={() => {
@@ -1331,6 +1538,101 @@ export function App() {
               setAuthModalOpen(true);
             }}
             onClose={() => setSupportModalOpen(false)}
+          />
+        )}
+
+        {quickLaunchOpen && (
+          <QuickLaunchModal
+            open={quickLaunchOpen}
+            initialTab={quickLaunchTab}
+            initialLookSlug={quickLaunchLookSlug}
+            locale={locale}
+            authSession={authSession}
+            sessionToken={sessionToken}
+            onOpenPreviewCard={(draft, copiedAlready) => {
+              setQuickLaunchOpen(false);
+              openShareablePreviewCard(draft, Boolean(copiedAlready));
+            }}
+            onRunQuickScenario={(scenario) => {
+              const trench =
+                feedLooks.find((l) => l.slug === 'ft-001-rain-night-trench') ?? feedLooks[0];
+              if (scenario === 'sample-room') {
+                setDirectoryTabIntent('sample-rooms');
+                handleChangePrimaryView('designers');
+                return;
+              }
+              if (!trench) return;
+              if (scenario === 'petite-fit') {
+                setFitProfile((prev) => ({ ...prev, heightCm: 158 }));
+                openLookInStudio(trench, false);
+                setStudioHookNonce({ nonce: Date.now(), mode: 'drag-card' });
+                return;
+              }
+              if (scenario === 'dxf-cad') {
+                openLookInStudio(trench, false);
+                setStudioHookNonce({ nonce: Date.now(), mode: 'dxf' });
+                return;
+              }
+              openLookInStudio(trench, true);
+              void handleSpeakEdit(
+                pick(locale, {
+                  en: 'Switch fabric to bone-white washed Belgian linen and shorten to clean midi length',
+                  es: 'Cambiar tejido a lino lavado blanco hueso y largo midi',
+                  zh: '换成月白水洗比利时亚麻面料，衣长改为利落中长款',
+                }),
+                trench,
+                false,
+              ).then(() => {
+                setStudioHookNonce({ nonce: Date.now(), mode: 'compare' });
+              });
+            }}
+            onOpenAgentDrawer={() => setAgentDrawerOpen(true)}
+            onClose={() => {
+              setQuickLaunchOpen(false);
+              try {
+                if (
+                  window.location.pathname === '/start' ||
+                  window.location.pathname === '/quickstart' ||
+                  window.location.pathname === '/launch' ||
+                  window.location.pathname === '/deploy' ||
+                  window.location.pathname === '/preview'
+                ) {
+                  window.history.replaceState({}, '', '/');
+                }
+              } catch {
+                // ignore
+              }
+            }}
+          />
+        )}
+
+        {fitPassportOpen && (
+          <FitPassportModal
+            open={fitPassportOpen}
+            fitProfile={fitProfile}
+            catalogLooks={feedLooks}
+            locale={locale}
+            friendSpec={incomingTwinFriendSpec}
+            defaultDisplayName={authSession?.user.displayName || ''}
+            onUpdateFitProfile={setFitProfile}
+            onOpenLook={(look) => openLookInStudio(look, false)}
+            onOpenStudioCard={(h) => openDesignerCard(h)}
+            onCreateCallingCardFromTaste={(draft) => openShareablePreviewCard(draft, false)}
+            onClose={() => {
+              setFitPassportOpen(false);
+              try {
+                if (
+                  window.location.pathname === '/twin' ||
+                  window.location.pathname === '/passport' ||
+                  window.location.pathname === '/fit-id' ||
+                  window.location.pathname === '/fit-passport'
+                ) {
+                  window.history.replaceState({}, '', '/');
+                }
+              } catch {
+                // ignore
+              }
+            }}
           />
         )}
 
@@ -1389,6 +1691,7 @@ export function App() {
             locale={locale}
             authSession={authSession}
             sessionToken={sessionToken}
+            claimDraft={activeCardPreviewDraft}
             onAuthenticated={(token, sessionState) => {
               setSessionToken(token);
               setAuthSession(sessionState);
@@ -1398,7 +1701,12 @@ export function App() {
               } catch {
                 // ignore
               }
+              const wasClaimingPreview = Boolean(activeCardPreviewDraft);
+              setActiveCardPreviewDraft(null);
               setAuthModalOpen(false);
+              if (wasClaimingPreview) {
+                openDesignerCard(sessionState.user.handle, true);
+              }
               showToast(
                 pick(locale, {
                   en: `Signed in as @${sessionState.user.handle} (${sessionState.session.rememberDays}d session)`,
@@ -1501,23 +1809,6 @@ export function App() {
           />
         )}
 
-        {manifestoOpen && (
-          <ManifestoModal
-            open={manifestoOpen}
-            locale={locale}
-            onClose={() => setManifestoOpen(false)}
-          />
-        )}
-
-        {pwa.showIosGuide && (
-          <PwaInstallModal
-            open={pwa.showIosGuide}
-            isIosSafari={pwa.isIosSafari}
-            locale={locale}
-            onClose={() => pwa.setShowIosGuide(false)}
-          />
-        )}
-
         {bespokeTarget && (
           <BespokeSpecModal
             open={Boolean(bespokeTarget)}
@@ -1574,6 +1865,7 @@ export function App() {
                 try {
                   const cloudRes = await publishDesignToConvex(newLook, {
                     authorHandle: newLook.authorHandle,
+                    sessionToken,
                   });
                   if (cloudRes) {
                     finalized = {

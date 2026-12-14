@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
 import { mutation, query } from './_generated/server';
+import { resolveCanonicalStudioHandle } from './auth';
 
 const MAX_EVENTS_PER_HOUR_PER_SLUG = 120;
 const AVG_INDIE_RETURN_COST_USD = 32;
@@ -17,8 +18,8 @@ export const recordFitWidgetEvent = mutation({
     heightCm: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const cleanStudio =
-      args.studioHandle.trim().replace(/^@+/, '').toLowerCase().slice(0, 32) || 'atelier';
+    const resolvedStudio = await resolveCanonicalStudioHandle(ctx, args.studioHandle);
+    const cleanStudio = resolvedStudio.canonicalHandle || 'atelier';
     const cleanSlug = args.designSlug.trim().toLowerCase().slice(0, 80) || 'look';
     const now = Date.now();
     const oneHourAgo = now - 60 * 60 * 1000;
@@ -50,8 +51,8 @@ export const recordFitWidgetEvent = mutation({
 export const getStudioRoiSummary = query({
   args: { studioHandle: v.string() },
   handler: async (ctx, args) => {
-    const cleanStudio =
-      args.studioHandle.trim().replace(/^@+/, '').toLowerCase().slice(0, 32) || 'atelier';
+    const resolvedStudio = await resolveCanonicalStudioHandle(ctx, args.studioHandle);
+    const cleanStudio = resolvedStudio.canonicalHandle || 'atelier';
     const handleWithAt = `@${cleanStudio}`;
 
     const [events, inquiries, looks] = await Promise.all([

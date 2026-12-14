@@ -20,7 +20,7 @@ function rgbToHex(r: number, g: number, b: number): string {
   );
 }
 
-export function nameHexColor(hex: string): { zh: string; en: string } {
+function nameHexColor(hex: string): { zh: string; en: string } {
   const clean = hex.replace('#', '');
   const r = parseInt(clean.slice(0, 2), 16) || 0;
   const g = parseInt(clean.slice(2, 4), 16) || 0;

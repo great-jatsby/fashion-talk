@@ -10,9 +10,9 @@ const MAX_LOCAL_PAYLOAD_CHARS = 3_400_000; // ~3.4 MB ceiling (safely under Safa
  * - Retains inline `data:image/...` photos on the 6 most recent local drafts and strips
  *   inline base64 blobs on older drafts (or if total serialized size exceeds 3.4 MB).
  */
-export function trimDesignsForLocalStorageBudget(
+function stripBeyondInlinePhotoCap(
   designs: FashionDesign[],
-  maxInlinePhotos = MAX_LOCAL_INLINE_PHOTOS,
+  maxInlinePhotos: number,
 ): FashionDesign[] {
   let inlineCount = 0;
   return designs.map((d) => {
@@ -40,19 +40,38 @@ export function trimDesignsForLocalStorageBudget(
   });
 }
 
+export function trimDesignsForLocalStorageBudget(
+  designs: FashionDesign[],
+  maxInlinePhotos = MAX_LOCAL_INLINE_PHOTOS,
+  maxPayloadChars = MAX_LOCAL_PAYLOAD_CHARS,
+): FashionDesign[] {
+  const cap = Math.max(0, Math.floor(maxInlinePhotos));
+  let candidate = stripBeyondInlinePhotoCap(designs, cap);
+  if (JSON.stringify(candidate).length <= maxPayloadChars || cap === 0) {
+    return candidate;
+  }
+  const stepCandidates = [2, 1, 0].filter((n) => n < cap);
+  for (const nextCap of stepCandidates) {
+    candidate = stripBeyondInlinePhotoCap(designs, nextCap);
+    if (JSON.stringify(candidate).length <= maxPayloadChars || nextCap === 0) {
+      return candidate;
+    }
+  }
+  return stripBeyondInlinePhotoCap(designs, 0);
+}
+
 export function safeSaveDesignsToLocalStorage(key: string, designs: FashionDesign[]): void {
   try {
-    let trimmed = trimDesignsForLocalStorageBudget(designs, MAX_LOCAL_INLINE_PHOTOS);
-    let serialized = JSON.stringify(trimmed);
-    if (serialized.length > MAX_LOCAL_PAYLOAD_CHARS) {
-      trimmed = trimDesignsForLocalStorageBudget(designs, 2);
-      serialized = JSON.stringify(trimmed);
-    }
-    localStorage.setItem(key, serialized);
+    const trimmed = trimDesignsForLocalStorageBudget(
+      designs,
+      MAX_LOCAL_INLINE_PHOTOS,
+      MAX_LOCAL_PAYLOAD_CHARS,
+    );
+    localStorage.setItem(key, JSON.stringify(trimmed));
   } catch {
     // Final emergency fallback: persist pure structured Garment DNA without inline base64 strings
     try {
-      const dnaOnly = trimDesignsForLocalStorageBudget(designs, 0);
+      const dnaOnly = stripBeyondInlinePhotoCap(designs, 0);
       localStorage.setItem(key, JSON.stringify(dnaOnly));
     } catch {
       // ignore private-browsing disabled storage

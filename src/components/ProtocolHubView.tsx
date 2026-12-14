@@ -287,18 +287,18 @@ export const ProtocolHubView: React.FC<ProtocolHubViewProps> = ({
 
   return (
     <div className="max-w-[1380px] mx-auto px-4 sm:px-10 pt-8 pb-28 space-y-14 animate-page-enter">
-      {/* 1. EDITORIAL PROTOCOL HERO — "THE GITHUB OF FASHION" */}
+      {/* 1. EDITORIAL PROTOCOL HERO */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end">
-        <div className="lg:col-span-7 space-y-4">
+        <div className="lg:col-span-7 space-y-3.5">
           <div className="inline-flex flex-wrap items-center gap-2">
-            <span className="px-3 py-1 rounded-full ft-btn-primary font-mono-tech text-[10px] tracking-[0.16em] uppercase">
-              OPEN GARMENT DNA v2 · MCP 2025-03-26
+            <span className="px-3 py-1 rounded-full ft-btn-primary font-mono-tech text-[10px] tracking-[0.14em] uppercase">
+              GARMENT DNA v2 · MCP
             </span>
             <span className="px-3 py-1 rounded-full ft-wash text-[var(--signal-sage)] text-[11px] font-medium">
               {pick(locale, {
-                en: '12 Live MCP Tools · /.well-known/mcp.json · $0 Platform Token Burn',
-                es: '12 Herramientas MCP · /.well-known/mcp.json · $0 Coste de Tokens',
-                zh: '12 个实时 MCP 工具 · 标准自动发现清单 · 零平台算力成本',
+                en: '12 Live Tools · /.well-known/mcp.json',
+                es: '12 Herramientas · /.well-known/mcp.json',
+                zh: '12 个实时工具 · /.well-known/mcp.json',
               })}
             </span>
           </div>
@@ -308,43 +308,36 @@ export const ProtocolHubView: React.FC<ProtocolHubViewProps> = ({
             style={{ fontSize: 'clamp(2.25rem, 3.8vw, 3.5rem)' }}
           >
             {pick(locale, {
-              en: 'Make your own AI truly understand haute couture.',
-              es: 'Haz que tu propia IA entienda la alta costura.',
-              zh: '让你的个人 AI 真正读懂服装剪裁、打版与身形。',
+              en: 'Open Garment DNA for your own AI.',
+              es: 'Garment DNA abierto para tu propia IA.',
+              zh: '让你的个人 AI 直接读懂剪裁、打版与身形。',
             })}
           </h1>
 
-          <p className="text-[14px] ft-secondary leading-[1.7] max-w-[60ch]">
+          <p className="text-[14px] ft-secondary leading-relaxed max-w-[54ch]">
             {pick(locale, {
-              en: 'Pinterest, TikTok, and Xiaohongshu trap fashion inside flat pixels that your AI cannot read. Fashion Talk is the open GitHub for fashion — every garment is a forkable Garment DNA repository with live flat sketches, XS–XL cut-sheets, and fit physics readable by Claude, ChatGPT, and Cursor.',
-              es: 'Pinterest y TikTok atrapan la moda en píxeles planos. Fashion Talk convierte cada prenda en un repositorio abierto legible por Claude, ChatGPT y Cursor.',
-              zh: '小红书、TikTok 和 Pinterest 里只有 AI 读不懂的“死图片”。Fashion Talk 是时尚界的开放协议层与 GitHub——每一件衣服都是可被 Claude、ChatGPT、Cursor 直接读取、Fork、推码打版和试穿校验的开源 Garment DNA。',
+              en: 'Every piece exposes structured fabric specs, XS–XL cut-sheets, and fit physics over JSON-RPC 2.0 for Claude, ChatGPT, and Cursor.',
+              es: 'Cada prenda expone tejidos, medidas XS–XL y física de ajuste vía JSON-RPC 2.0 para Claude, ChatGPT y Cursor.',
+              zh: '每件作品均开放结构化面料参数、XS–XL 推码表与试穿物理，供 Claude、ChatGPT 与 Cursor 直接读取调用。',
             })}
           </p>
         </div>
 
-        {/* Right: Zero-Friction Action Card (Materialize from AI + Studio Key + /llms.txt) */}
+        {/* Right: Zero-Friction Action Card */}
         <div className="lg:col-span-5 rounded-3xl ft-card p-6 space-y-4">
           <div className="space-y-1">
-            <p className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[var(--signal-vermilion)]">
-              {pick(locale, {
-                en: 'ZERO SETUP · TRY IN 3 SECONDS',
-                es: 'SIN CONFIGURACIÓN · PRUEBA EN 3 SEGUNDOS',
-                zh: '无需配置 · 3 秒体验 AI → 实体打版物化',
-              })}
-            </p>
             <p className="font-editorial text-2xl">
               {pick(locale, {
-                en: 'Already designing in ChatGPT or Claude?',
-                es: '¿Ya diseñas en ChatGPT o Claude?',
-                zh: '把你在 ChatGPT / Claude 聊出的衣服直接变成打版图',
+                en: 'Materialize any Claude or ChatGPT brief',
+                es: 'Materializa tu diseño de Claude o ChatGPT',
+                zh: '把 AI 对话直接物化为款式图与推码单',
               })}
             </p>
-            <p className="text-xs ft-secondary leading-relaxed">
+            <p className="text-xs ft-secondary">
               {pick(locale, {
-                en: 'Paste any AI outfit reply or Garment DNA JSON to materialize live flat sketches, XS–XL specs, and a shareable Atelier link.',
-                es: 'Pega cualquier respuesta de IA o JSON para generar planos técnicos y medidas.',
-                zh: '直接粘贴对话文本或 JSON，零成本秒出前/后片平面款式图、推码表与可分享页面。',
+                en: 'Paste any outfit reply or JSON to generate flat sketches & XS–XL specs.',
+                es: 'Pega cualquier respuesta o JSON para generar bocetos y medidas.',
+                zh: '粘贴任意对话或 JSON，秒出平面款式图与尺寸表。',
               })}
             </p>
           </div>

@@ -76,8 +76,11 @@ http.route({
     return jsonResponse(
       {
         handle: res.profile.handle,
+        redirectedFrom: res.redirectedFrom ?? null,
         displayName: res.profile.displayName,
         bio: res.profile.bio,
+        bioEs: res.profile.bioEs ?? null,
+        bioZh: res.profile.bioZh ?? null,
         location: res.profile.location,
         specialty: res.profile.specialty,
         avatarHex: res.profile.avatarHex,
@@ -883,7 +886,7 @@ http.route({
         const category = String(args.category || 'coat');
         const silhouette = String(args.silhouette || 'architectural');
 
-        const published = await ctx.runMutation(api.designs.publishDesign, {
+        const published = await ctx.runMutation(internal.designs.publishDesignInternal, {
           issueCode: 'FT-MCP',
           title: titleZh,
           titleEn,
@@ -992,7 +995,7 @@ http.route({
         }
 
         const titleEn = String(args.newTitleEn || `${source.design.titleEn} (Remix)`).slice(0, 80);
-        const published = await ctx.runMutation(api.designs.publishDesign, {
+        const published = await ctx.runMutation(internal.designs.publishDesignInternal, {
           issueCode: 'FT-RMX',
           title: titleEn,
           titleEn,

@@ -66,13 +66,14 @@ export function writeSwrDesigners(designers: DesignerDirectoryEntry[]): void {
 }
 
 /**
- * Maps local full-res editorial prints (/looks/look-XX.jpg) to fast-decode 640px
- * thumbnails (/looks/thumbs/look-XX.jpg) for 3.6x faster Wall & Studios rendering.
+ * Maps local top-level full-res editorial prints (/looks/look-XX.jpg) to fast-decode 640px
+ * thumbnails (/looks/thumbs/look-XX.jpg) without rewriting nested directories like /looks/ai-lab/*.jpg.
  */
 export function toThumbnailUrl(url: string): string {
   if (!url) return url;
-  if (url.startsWith('/looks/') && !url.startsWith('/looks/thumbs/') && url.endsWith('.jpg')) {
-    return `/looks/thumbs/${url.slice('/looks/'.length)}`;
+  const topLevelMatch = /^\/looks\/([^/]+\.jpg)$/.exec(url);
+  if (topLevelMatch) {
+    return `/looks/thumbs/${topLevelMatch[1]}`;
   }
   return url;
 }

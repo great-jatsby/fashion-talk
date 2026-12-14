@@ -7,6 +7,7 @@ import {
   Download,
   FileCode2,
   FileText,
+  Heart,
   Layers,
   MapPin,
   Printer,
@@ -35,12 +36,14 @@ import { formatHemBlockLabel } from '../engine/microBatchEngine';
 import { buildAgentSpecJson } from '../engine/shareCodec';
 import { FashionDesign, HemBlockCode, Locale } from '../types/fashion';
 import { GarmentIllustration } from './GarmentIllustration';
+import type { SupportModalFocus } from './SupportProjectModal';
 
 interface CutSheetModalProps {
   open: boolean;
   onClose: () => void;
   design: FashionDesign;
   locale: Locale;
+  onOpenSupportModal?: (focus?: SupportModalFocus) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -51,6 +54,7 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
   onClose,
   design,
   locale,
+  onOpenSupportModal,
   onNotify,
 }) => {
   const [unit, setUnit] = useState<'cm' | 'in'>('cm');
@@ -639,6 +643,36 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
               ))}
             </div>
           </section>
+
+          {/* Zero-Paywall Public-Good Gratitude & Studio Pro Strip */}
+          {onOpenSupportModal && (
+            <div className="rounded-2xl ft-wash p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-start gap-2.5">
+                <Heart className="w-4 h-4 text-[var(--signal-vermilion)] fill-current shrink-0 mt-0.5" />
+                <p className="ft-secondary leading-relaxed">
+                  {pick(locale, {
+                    en: '1:1 .DXF pattern blocks & XS–XL grading run 100% free as an open public good ($0 server bytes). Saved patternmaking hours today?',
+                    es: 'Los patrones .DXF 1:1 y escalado XS–XL son 100% gratuitos como bien público. ¿Te ahorró horas de patronaje?',
+                    zh: '1:1 .DXF 纸样与 XS–XL 放码表作为开源公益基础设施永久免费开放。如果今天帮你省下了打版时间：',
+                  })}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSupportModal('patron');
+                }}
+                className="px-3.5 py-2 rounded-full ft-pill-active text-[11.5px] font-medium whitespace-nowrap shrink-0 self-start sm:self-center cursor-pointer"
+              >
+                {pick(locale, {
+                  en: 'Support ($5) or Studio Pro →',
+                  es: 'Apoyar ($5) o Studio Pro →',
+                  zh: '添一卷亚麻布 ($5) 或开通 Pro →',
+                })}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>,

@@ -1,6 +1,6 @@
 // Pure Web Crypto helpers compatible with Convex's default V8 runtime
 
-const RESERVED_HANDLES = new Set([
+export const RESERVED_HANDLES = new Set([
   'www',
   'staging',
   'prod',
@@ -20,19 +20,54 @@ const RESERVED_HANDLES = new Set([
   'docs',
   'help',
   'support',
+  'donate',
+  'patron',
   'status',
   'blog',
   'about',
   'look',
   'looks',
+  'piece',
+  'design',
+  'designs',
+  'garment',
   'designer',
   'designers',
   'atelier',
+  'ateliers',
   'runway',
   'embed',
   'fashiontalk',
   'studio',
   'studios',
+  'card',
+  'cards',
+  'card-preview',
+  'preview',
+  'start',
+  'quickstart',
+  'launch',
+  'deploy',
+  'demo',
+  'tour',
+  'video',
+  'twin',
+  'passport',
+  'fit-id',
+  'fit-passport',
+  'saved',
+  'closet',
+  'archive',
+  'my-designs',
+  'protocol',
+  'developers',
+  'api-docs',
+  'explore',
+  'gallery',
+  'home',
+  'profile',
+  'creator',
+  'brand',
   'fit',
   'compare',
   'shop',
@@ -90,8 +125,9 @@ export function normalizeHandle(raw: string): string {
     .toLowerCase()
     .replace(/^@+/, '')
     .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 24);
+    .replace(/^[-_]+|[-_]+$/g, '')
+    .slice(0, 24)
+    .replace(/^[-_]+|[-_]+$/g, '');
 }
 
 export function validateHandle(handle: string): { valid: boolean; reason?: string } {
@@ -111,4 +147,42 @@ export function validateHandle(handle: string): { valid: boolean; reason?: strin
     return { valid: false, reason: 'This studio handle is reserved.' };
   }
   return { valid: true };
+}
+
+/**
+ * Generates clean, fashion-native candidate studio handles for 1-click deduplication fallback
+ * whenever a requested handle is already claimed, reserved, or too short.
+ */
+export function buildCandidateHandleSuggestions(rawHandle: string): string[] {
+  const cleaned = normalizeHandle(rawHandle)
+    .replace(/[-_]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const stripped =
+    cleaned && !RESERVED_HANDLES.has(cleaned) && cleaned.length >= 2
+      ? cleaned.replace(/_?(studio|atelier|maison|official|lab)$/i, '').replace(/^_+|_+$/g, '')
+      : '';
+  const core = stripped.length >= 2 ? stripped : cleaned.length >= 2 ? cleaned : 'my';
+
+  const trimTo24 = (prefix: string, body: string, suffix: string): string => {
+    const maxBody = Math.max(2, 24 - prefix.length - suffix.length);
+    const slicedBody = body.slice(0, maxBody).replace(/^_+|_+$/g, '') || 'my';
+    return normalizeHandle(`${prefix}${slicedBody}${suffix}`).replace(/-/g, '_');
+  };
+
+  const candidates = [
+    trimTo24('', core, '_atelier'),
+    trimTo24('maison_', core, ''),
+    trimTo24('', core, '_studio'),
+    trimTo24('atelier_', core, ''),
+    trimTo24('', core, '_lab'),
+    trimTo24('', core, '_official'),
+  ];
+
+  const unique: string[] = [];
+  for (const c of candidates) {
+    if (c !== cleaned && !unique.includes(c) && validateHandle(c).valid) {
+      unique.push(c);
+    }
+  }
+  return unique;
 }

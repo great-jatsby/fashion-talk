@@ -32,12 +32,11 @@ interface AiCoutureShowcaseProps {
 }
 
 /**
- * Interactive Pre-Processed AI Couture Showcase ("已经 AI 处理好的真实改款样衣交互台"):
- * - Lets visitors immediately scrub a tactile Split-Curtain (v1 Original <-> v2/v3 Real AI Re-Materialization)
- *   or inspect glowing couture anatomy pins at $0 runtime AI token cost!
- * - Bridges directly to:
- *   1) "Replicate & Market With Your AI" (opens the 3-step Public-Good AI Recipe & Calling-Card Marketing Playbook)
- *   2) "Continue Editing in Atelier" (loads the pre-rendered AI look directly into the interactive Studio)
+ * Interactive Pre-Processed AI Couture Showcase:
+ * - Mobile (< 640px): Fits 100% inside a single phone viewport! Single-row case/mode header,
+ *   in-frame thumb-reachable dye-swatch pills so tapping morphs the photo live without scrolling,
+ *   compact 2-line spoken brief, and a side-by-side 2-button CTA bar.
+ * - Desktop (>= 640px): Spacious 12-column editorial monograph plate.
  */
 export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
   feedLooks,
@@ -49,7 +48,7 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
   const [caseIdx, setCaseIdx] = useState(0);
   const [variantIdx, setVariantIdx] = useState(0);
   const [viewMode, setViewMode] = useState<'split' | 'full'>('split');
-  const [splitPct, setSplitPct] = useState(34);
+  const [splitPct, setSplitPct] = useState(36);
   const [sweepNonce, setSweepNonce] = useState(0);
   const [activePinId, setActivePinId] = useState<string | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -70,7 +69,7 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
     setCaseIdx(nextIdx);
     setVariantIdx(0);
     setActivePinId(null);
-    setSplitPct(34);
+    setSplitPct(36);
     triggerSweep();
   };
 
@@ -90,10 +89,10 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
   };
 
   return (
-    <div className="rounded-[26px] ft-monograph-plate p-4 sm:p-5 space-y-4">
-      {/* Top Bar: Case Study Switcher + Split/Full Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+    <div className="rounded-[22px] sm:rounded-[26px] ft-monograph-plate p-3 sm:p-5 space-y-3 sm:space-y-4">
+      {/* Top Bar: Single-Row Case Study Switcher + Split/Pins Toggle (Never wraps on 390px!) */}
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar min-w-0">
           {AI_SHOWCASE_CASES.map((cs, idx) => {
             const isSelected = idx === caseIdx;
             return (
@@ -101,47 +100,49 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
                 key={cs.id}
                 type="button"
                 onClick={() => handleSelectCase(idx)}
-                className={`px-3 py-1.5 rounded-full text-[11.5px] whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-[11.5px] whitespace-nowrap cursor-pointer ${
                   isSelected ? 'ft-pill-active' : 'ft-pill'
                 }`}
               >
-                {pick(locale, {
-                  en: idx === 0 ? '01 · Song Trench (v1→v3)' : '02 · Sculpted Blazer (v1→v2)',
-                  es: idx === 0 ? '01 · Gabardina Song (v1→v3)' : '02 · Blazer Escultural (v1→v2)',
-                  zh: idx === 0 ? '案例 01 · 宋领风衣 AI 改款' : '案例 02 · 建筑西装 AI 改款',
-                })}
+                <span>
+                  {pick(locale, {
+                    en: idx === 0 ? 'Song Trench' : 'Sculpted Blazer',
+                    es: idx === 0 ? 'Gabardina Song' : 'Blazer Escultural',
+                    zh: idx === 0 ? '宋领风衣' : '建筑西装',
+                  })}
+                </span>
               </button>
             );
           })}
         </div>
 
-        <div className="inline-flex items-center gap-1 p-0.5 rounded-full ft-wash text-[11px]">
+        <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full ft-wash text-[10.5px] sm:text-[11px] shrink-0">
           <button
             type="button"
             onClick={() => setViewMode('split')}
-            className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1 cursor-pointer ${
+            className={`px-2 sm:px-2.5 py-1 rounded-full inline-flex items-center gap-1 cursor-pointer ${
               viewMode === 'split' ? 'ft-pill-active' : 'ft-secondary'
             }`}
           >
             <Columns2 className="w-3 h-3" />
-            <span>{pick(locale, { en: 'Split v1↔AI', es: 'Cortina v1↔IA', zh: '拉帘对比' })}</span>
+            <span>{pick(locale, { en: 'Split', es: 'Cortina', zh: '拉帘' })}</span>
           </button>
           <button
             type="button"
             onClick={() => setViewMode('full')}
-            className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1 cursor-pointer ${
+            className={`px-2 sm:px-2.5 py-1 rounded-full inline-flex items-center gap-1 cursor-pointer ${
               viewMode === 'full' ? 'ft-pill-active' : 'ft-secondary'
             }`}
           >
             <Eye className="w-3 h-3" />
-            <span>{pick(locale, { en: 'AI Detail Pins', es: 'Puntos IA', zh: '细节标注' })}</span>
+            <span>{pick(locale, { en: 'Pins', es: 'Detalles', zh: '标注' })}</span>
           </button>
         </div>
       </div>
 
-      {/* Centerpiece Grid: Interactive 3:4 Couture Optical Stage + Right Specs & Recipe */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
-        {/* Left 7 Cols: Interactive 3:4 Split-Curtain & Optical AI Stage */}
+      {/* Centerpiece Grid: Interactive Couture Stage + Controls */}
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4 items-start">
+        {/* Left 7 Cols: Interactive Optical Split-Curtain Stage (4:5 on Mobile so entire card fits 1 screen; 3:4 on Desktop) */}
         <div className="sm:col-span-7 w-full min-w-0">
           <div
             ref={stageRef}
@@ -161,7 +162,7 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
             onPointerCancel={() => {
               draggingRef.current = false;
             }}
-            className={`relative w-full aspect-[3/4] rounded-2xl overflow-hidden ft-wash select-none ${
+            className={`relative w-full aspect-[4/5] sm:aspect-[3/4] rounded-2xl overflow-hidden ft-wash select-none ${
               viewMode === 'split' ? 'cursor-ew-resize touch-none' : ''
             }`}
           >
@@ -210,12 +211,13 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
               </div>
             )}
 
-            {/* Interactive Couture Anatomy Pins (Visible in Full Mode or on Right AI Side) */}
+            {/* Interactive Couture Anatomy Pins */}
             {activeVariant.pins.map((pin, idx) => {
               const hiddenBehindLeftCurtain =
                 viewMode === 'split' && pin.xPct < splitPct + 4;
               if (hiddenBehindLeftCurtain) return null;
-              const isPinOpen = activePinId === pin.id || (viewMode === 'full' && idx === 0 && !activePinId);
+              const isPinOpen =
+                activePinId === pin.id || (viewMode === 'full' && idx === 0 && !activePinId);
               return (
                 <div
                   key={pin.id}
@@ -248,20 +250,20 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
             })}
 
             {/* Top Badges */}
-            <div className="pointer-events-none absolute top-3 inset-x-3 flex items-center justify-between gap-2 text-[10.5px]">
+            <div className="pointer-events-none absolute top-2.5 sm:top-3 inset-x-2.5 sm:inset-x-3 flex items-center justify-between gap-2 text-[10px] sm:text-[10.5px]">
               {viewMode === 'split' ? (
-                <span className="px-2.5 py-1 rounded-full bg-black/65 backdrop-blur-md text-white/95 font-mono-tech">
+                <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-black/65 backdrop-blur-md text-white/95 font-mono-tech">
                   {pick(locale, { en: 'v1 Original', es: 'v1 Original', zh: 'v1 原版' })}
                 </span>
               ) : (
                 <span />
               )}
-              <span className="px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-md text-[#141416] font-medium inline-flex items-center gap-1.5 shadow-sm">
+              <span className="px-2.5 py-0.5 sm:py-1 rounded-full bg-white/92 backdrop-blur-md text-[#141416] font-medium inline-flex items-center gap-1.5 shadow-sm max-w-[70%] truncate">
                 <span
                   className="w-2 h-2 rounded-full shrink-0 ring-1 ring-black/15"
                   style={{ backgroundColor: activeVariant.swatchHex }}
                 />
-                <span>
+                <span className="truncate">
                   {pick(locale, {
                     en: activeVariant.badgeEn,
                     es: activeVariant.badgeEs,
@@ -271,31 +273,129 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
               </span>
             </div>
 
-            {/* Bottom Fit & GSM Telemetry Strip */}
-            <div className="pointer-events-none absolute bottom-3 inset-x-3 flex items-center justify-between gap-2">
-              <span className="px-2.5 py-1 rounded-full bg-[#141416]/82 backdrop-blur-md text-white text-[10.5px] font-mono-tech truncate">
-                {activeCase.originalGsm}gsm → {activeVariant.gsm}gsm · 158cm Fit {activeVariant.fit158Score}%
+            {/* Bottom Overlay: Fit Telemetry + Mobile In-Frame Thumb Swatch Switcher */}
+            <div className="absolute bottom-2.5 sm:bottom-3 inset-x-2.5 sm:inset-x-3 flex items-center justify-between gap-2 z-20">
+              <span className="pointer-events-none px-2.5 py-1 rounded-full bg-[#141416]/82 backdrop-blur-md text-white text-[10px] sm:text-[10.5px] font-mono-tech truncate">
+                {activeCase.originalGsm}g→{activeVariant.gsm}g · 158cm {activeVariant.fit158Score}%
               </span>
+
+              {/* Mobile-Only In-Frame Dye-Swatch Pills so tapping swaps the photo live without scrolling! */}
+              {activeCase.variants.length > 1 && (
+                <div
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="sm:hidden inline-flex items-center gap-1 p-1 rounded-full bg-white/92 backdrop-blur-md shadow-md"
+                >
+                  {activeCase.variants.map((v, idx) => {
+                    const selected = idx === variantIdx;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelectVariant(idx);
+                        }}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-medium inline-flex items-center gap-1 cursor-pointer ${
+                          selected
+                            ? 'bg-[#141416] text-white'
+                            : 'text-[#141416]/75'
+                        }`}
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full ring-1 ring-black/20 shrink-0"
+                          style={{ backgroundColor: v.swatchHex }}
+                        />
+                        <span>v{idx + 2}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Right 5 Cols: Variant Selector, Spoken Brief & Public-Good "Make With Your AI" CTA */}
-        <div className="sm:col-span-5 w-full min-w-0 flex flex-col justify-between space-y-3.5">
-          {/* Variant Swatch Switcher */}
+        {/* Mobile Compact Footer (< 640px): 2-Line Brief + Side-by-Side 2-Button CTA Bar */}
+        <div className="sm:hidden space-y-2.5">
+          <div className="rounded-xl ft-wash px-3 py-2 flex items-start justify-between gap-2">
+            <p className="font-couture italic text-[13.5px] leading-snug line-clamp-2 flex-1">
+              “
+              {pick(locale, {
+                en: activeVariant.spokenPromptEn,
+                es: activeVariant.spokenPromptEs,
+                zh: activeVariant.spokenPromptZh,
+              })}
+              ”
+            </p>
+            <button
+              type="button"
+              onClick={() => onOpenDesignerCard(activeCase.studioHandle)}
+              className="text-[10.5px] font-mono-tech text-[var(--signal-vermilion)] shrink-0 pt-0.5 cursor-pointer"
+            >
+              @{activeCase.studioHandle}
+            </button>
+          </div>
+
+          {matchedLook && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenAiPlaybook(matchedLook, activeVariant, activeCase)}
+                className="py-2.5 px-3 rounded-full ft-btn-primary text-[11.5px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {pick(locale, {
+                    en: 'Make With My AI',
+                    es: 'Crear con mi IA',
+                    zh: 'AI 复刻与宣发',
+                  })}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenVariantInAtelier(
+                    matchedLook,
+                    pick(locale, {
+                      en: activeVariant.spokenPromptEn,
+                      es: activeVariant.spokenPromptEs,
+                      zh: activeVariant.spokenPromptZh,
+                    }),
+                    activeVariant.imageUrl,
+                  )
+                }
+                className="py-2.5 px-3 rounded-full ft-pill text-[11.5px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Wand2 className="w-3.5 h-3.5 text-[var(--signal-vermilion)] shrink-0" />
+                <span className="truncate">
+                  {pick(locale, {
+                    en: 'Edit in Studio',
+                    es: 'Abrir Estudio',
+                    zh: '进工坊改款',
+                  })}
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Desktop/Tablet Full Monograph Side Column (>= 640px) */}
+        <div className="hidden sm:flex sm:col-span-5 w-full min-w-0 flex-col justify-between space-y-3.5">
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-[10.5px] font-mono-tech uppercase tracking-[0.12em] ft-muted">
+            <div className="flex items-center justify-between text-[11px] ft-muted">
               <span>
                 {pick(locale, {
-                  en: 'PRE-RENDERED AI EDITIONS',
-                  es: 'EDICIONES IA PRE-PROCESADAS',
-                  zh: '已生成的 AI 改款样衣版本',
+                  en: 'Editions',
+                  es: 'Ediciones',
+                  zh: '改款版本',
                 })}
               </span>
               <button
                 type="button"
                 onClick={() => onOpenDesignerCard(activeCase.studioHandle)}
-                className="hover:underline inline-flex items-center gap-1 text-[var(--signal-vermilion)] cursor-pointer"
+                className="hover:underline inline-flex items-center gap-1 font-mono-tech text-[var(--signal-vermilion)] cursor-pointer"
               >
                 <IdCard className="w-3 h-3" />
                 <span>@{activeCase.studioHandle}</span>
@@ -342,16 +442,8 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
             </div>
           </div>
 
-          {/* Spoken Iteration Brief Box */}
-          <div className="rounded-xl ft-wash p-3 space-y-1.5">
-            <p className="text-[10px] font-mono-tech uppercase tracking-[0.12em] ft-muted">
-              {pick(locale, {
-                en: 'SPOKEN BRIEF USED FOR THIS AI CUT',
-                es: 'INSTRUCCIÓN DE VOZ USADA',
-                zh: '生成该版本的口述改款指令',
-              })}
-            </p>
-            <p className="text-[12px] leading-relaxed italic font-couture text-[14px]">
+          <div className="rounded-xl ft-wash px-3.5 py-3">
+            <p className="leading-relaxed italic font-couture text-[14.5px]">
               “
               {pick(locale, {
                 en: activeVariant.spokenPromptEn,
@@ -362,23 +454,22 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
             </p>
           </div>
 
-          {/* Primary Public-Good Education & Atelier Actions */}
           <div className="space-y-2 pt-0.5">
             {matchedLook && (
               <button
                 type="button"
                 onClick={() => onOpenAiPlaybook(matchedLook, activeVariant, activeCase)}
-                className="w-full py-2.5 px-3.5 rounded-full ft-btn-primary text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full py-2.5 px-3.5 rounded-full ft-btn-primary text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {pick(locale, {
-                    en: 'Make & Market With Your AI',
-                    es: 'Crear y Promocionar con tu IA',
-                    zh: '用你的 AI 复刻同款并借名片宣发',
+                    en: 'Replicate With My AI',
+                    es: 'Crear con mi IA',
+                    zh: '用我的 AI 复刻',
                   })}
                 </span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </button>
             )}
 
@@ -396,14 +487,14 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
                     activeVariant.imageUrl,
                   )
                 }
-                className="w-full py-2 px-3.5 rounded-full ft-pill text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full py-2 px-3.5 rounded-full ft-pill text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
-                <Wand2 className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
+                <Wand2 className="w-3.5 h-3.5 text-[var(--signal-vermilion)] shrink-0" />
                 <span>
                   {pick(locale, {
-                    en: 'Open This Cut in Atelier (XS–XL & .DXF)',
-                    es: 'Abrir en Atelier (XS–XL y .DXF)',
-                    zh: '载入工坊继续改款（含放码表与 .DXF）',
+                    en: 'Open in Atelier',
+                    es: 'Abrir en Atelier',
+                    zh: '载入改款台',
                   })}
                 </span>
               </button>

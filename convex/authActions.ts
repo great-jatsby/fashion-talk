@@ -5,6 +5,22 @@ import { generateSixDigitOtp, isValidEmail, normalizeEmail } from './authCrypto'
 
 type EmailLocale = 'en' | 'es' | 'zh';
 
+const RESERVED_DUMMY_EMAIL_DOMAINS = new Set([
+  'example.com',
+  'example.org',
+  'example.net',
+  'test.com',
+  'invalid',
+  'localhost',
+]);
+
+function isBlockedDummyEmailDomain(email: string): boolean {
+  const domain = (email.split('@')[1] || '').toLowerCase().trim();
+  if (!domain) return true;
+  if (RESERVED_DUMMY_EMAIL_DOMAINS.has(domain)) return true;
+  return domain.endsWith('.invalid') || domain.endsWith('.localhost') || domain.endsWith('.example');
+}
+
 function buildOtpEmailHtml(code: string, locale: EmailLocale): { subject: string; html: string } {
   const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
   const fontStack =
@@ -96,7 +112,7 @@ export const requestEmailOtp = action({
     error?: string;
   }> => {
     const email = normalizeEmail(args.email);
-    if (!isValidEmail(email)) {
+    if (!isValidEmail(email) || isBlockedDummyEmailDomain(email)) {
       return { ok: false, error: 'INVALID_EMAIL' };
     }
 

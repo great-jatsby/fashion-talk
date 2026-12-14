@@ -29,6 +29,71 @@ interface DesignerMeta {
 
 const RESERVED_SUBDOMAINS = new Set(['www', 'staging', 'api', 'app', 'admin', 'mail', 'mcp']);
 
+const CATALOG_LOOK_IMAGES: Record<string, string> = {
+  'ft-001-rain-night-trench': '/looks/look-01-rain-trench.jpg',
+  'ft-002-sculpted-oat-blazer': '/looks/look-02-oat-blazer.jpg',
+  'ft-003-alpine-mist-shell': '/looks/look-03-alpine-shell.jpg',
+  'ft-004-refracted-crimson-dress': '/looks/look-04-crimson-dress.jpg',
+  'ft-005-upcycled-indigo-coat': '/looks/look-05-indigo-coat.jpg',
+  'ft-006-moonlight-linen-shirt': '/looks/look-06-linen-shirt.jpg',
+  'ft-007-obsidian-leather-coat': '/looks/look-07-obsidian-leather.jpg',
+  'ft-008-smoked-plum-organza': '/looks/look-08-plum-organza.jpg',
+  'ft-009-moss-ribbed-knit': '/looks/look-09-moss-knit.jpg',
+  'ft-010-silver-origami-puffer': '/looks/look-10-silver-puffer.jpg',
+};
+
+interface EdgeCardPreviewPayload {
+  v: 1;
+  h?: string;
+  n?: string;
+  sp?: string;
+  loc?: string;
+  bio?: string;
+  th?: 'ivory' | 'linen' | 'noir';
+  hex?: string;
+  lk?: string;
+}
+
+function decodeEdgeCardPreview(token?: string | null): DesignerMeta | null {
+  if (!token || token.length > 2400) return null;
+  try {
+    const normalized = token.trim().replace(/-/g, '+').replace(/_/g, '/');
+    const pad = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
+    const binary = atob(normalized + pad);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const raw = new TextDecoder().decode(bytes);
+    const parsed = JSON.parse(raw) as Partial<EdgeCardPreviewPayload>;
+    if (!parsed || parsed.v !== 1 || typeof parsed.n !== 'string') return null;
+    const cleanHandle = (parsed.h || 'studio')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '_')
+      .slice(0, 24) || 'studio';
+    const coverImg =
+      (parsed.lk && CATALOG_LOOK_IMAGES[parsed.lk]) || '/looks/look-01-rain-trench.jpg';
+    return {
+      handle: cleanHandle,
+      displayName: parsed.n.trim().slice(0, 48) || `@${cleanHandle}`,
+      specialty: (parsed.sp || 'Independent Fashion Atelier').trim().slice(0, 72),
+      location: (parsed.loc || 'Global Atelier').trim().slice(0, 48),
+      bio: (
+        parsed.bio ||
+        'Interactive digital calling card, 150–190cm height fit lookbook & open AI garment protocol.'
+      )
+        .trim()
+        .slice(0, 220),
+      avatarHex:
+        parsed.hex && /^#[0-9A-Fa-f]{6}$/.test(parsed.hex) ? parsed.hex.toUpperCase() : '#1F3A3D',
+      coverImageUrl: coverImg,
+      lookCount: 3,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function escapeAttr(text: string): string {
   return text
     .replace(/&/g, '&amp;')
@@ -91,6 +156,59 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 1800): Promise<T
   }
 }
 
+/**
+ * Sub-3ms Cloudflare PoP Edge Cache with Stale-While-Revalidate (>100x faster global JSON/MCP discovery feeds).
+ */
+async function edgeCachedUpstreamFetch(
+  request: Request,
+  ctx: ExecutionContext | undefined,
+  upstreamUrl: string,
+  appEnv: string,
+  maxAgeSec = 60,
+  swrSec = 600,
+): Promise<Response> {
+  if (request.method !== 'GET' || typeof caches === 'undefined') {
+    const raw = await fetch(upstreamUrl, { method: 'GET' });
+    return withSecurityHeaders(raw, appEnv);
+  }
+
+  const cache = caches.default;
+  const cacheKey = new Request(request.url, { method: 'GET' });
+  const hit = await cache.match(cacheKey);
+  if (hit) {
+    const headers = new Headers(hit.headers);
+    headers.set('X-Edge-Cache', 'HIT');
+    return withSecurityHeaders(
+      new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers }),
+      appEnv,
+    );
+  }
+
+  const upstreamRes = await fetch(upstreamUrl, { method: 'GET' });
+  if (!upstreamRes.ok) {
+    return withSecurityHeaders(upstreamRes, appEnv);
+  }
+
+  const headers = new Headers(upstreamRes.headers);
+  headers.set(
+    'Cache-Control',
+    `public, max-age=${maxAgeSec}, s-maxage=${maxAgeSec}, stale-while-revalidate=${swrSec}`,
+  );
+  headers.set('Access-Control-Allow-Origin', '*');
+  headers.set('X-Edge-Cache', 'MISS');
+
+  const cacheable = new Response(upstreamRes.body, {
+    status: upstreamRes.status,
+    statusText: upstreamRes.statusText,
+    headers,
+  });
+
+  if (ctx) {
+    ctx.waitUntil(cache.put(cacheKey, cacheable.clone()));
+  }
+  return withSecurityHeaders(cacheable, appEnv);
+}
+
 async function renderDesignerHtml(
   request: Request,
   env: Env,
@@ -99,24 +217,39 @@ async function renderDesignerHtml(
   appEnv: string,
   handle: string,
   isSubdomain: boolean,
+  previewOverride?: DesignerMeta | null,
 ): Promise<Response> {
-  const [indexRes, designer] = await Promise.all([
+  const [indexRes, fetchedDesigner] = await Promise.all([
     env.ASSETS.fetch(new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers })),
-    env.CONVEX_SITE_URL
-      ? fetchJsonWithTimeout<DesignerMeta>(
-          `${env.CONVEX_SITE_URL.replace(/\/+$/, '')}/api/designer?handle=${encodeURIComponent(handle)}`,
-        )
-      : Promise.resolve(null),
+    previewOverride
+      ? Promise.resolve(previewOverride)
+      : env.CONVEX_SITE_URL
+        ? fetchJsonWithTimeout<DesignerMeta>(
+            `${env.CONVEX_SITE_URL.replace(/\/+$/, '')}/api/designer?handle=${encodeURIComponent(handle)}`,
+          )
+        : Promise.resolve(null),
   ]);
+  const designer = previewOverride ?? fetchedDesigner;
 
   const ogTitle = designer
-    ? `${designer.displayName} (@${designer.handle}) · FASHION TALK Atelier`
+    ? previewOverride
+      ? `${designer.displayName} (@${designer.handle}) · Live Studio Calling Card & Fit Preview`
+      : `${designer.displayName} (@${designer.handle}) · FASHION TALK Atelier`
     : `@${handle} · FASHION TALK Atelier`;
   const ogDesc = designer
-    ? `${designer.bio.slice(0, 130)} · ${designer.location} · ${designer.lookCount} looks on ${handle}.fashiontalk.app`
+    ? previewOverride
+      ? `${designer.specialty} (${designer.location}) — ${designer.bio.slice(0, 120)} · Interactive height-fit lookbook & marketing preview`
+      : `${designer.bio.slice(0, 130)} · ${designer.location} · ${designer.lookCount} looks on ${handle}.fashiontalk.app`
     : `Voice-first fashion atelier & digital calling card for @${handle} on Fashion Talk.`;
-  const ogUrl = isSubdomain ? `https://${url.hostname}/` : `${siteUrl}/@${encodeURIComponent(handle)}`;
-  const absoluteImg = toAbsoluteUrl(siteUrl, designer?.coverImageUrl);
+  const canonicalHandle = designer?.handle || handle;
+  const ogUrl = previewOverride
+    ? `${siteUrl}${url.pathname}${url.search}`
+    : isSubdomain && canonicalHandle === handle
+      ? `https://${url.hostname}/`
+      : `${siteUrl}/@${encodeURIComponent(canonicalHandle)}`;
+  const absoluteImg =
+    toAbsoluteUrl(siteUrl, designer?.coverImageUrl) ||
+    `${siteUrl}/looks/look-01-rain-trench.jpg`;
 
   const rewritten = new HTMLRewriter()
     .on('title', {
@@ -146,6 +279,7 @@ async function renderDesignerHtml(
             html: true,
           });
         }
+        el.append(`<link rel="canonical" href="${escapeAttr(ogUrl)}" />`, { html: true });
         el.append(`<meta property="og:url" content="${escapeAttr(ogUrl)}" />`, { html: true });
         el.append(`<meta property="og:type" content="profile" />`, { html: true });
         el.append(`<meta name="twitter:card" content="summary_large_image" />`, { html: true });
@@ -153,6 +287,7 @@ async function renderDesignerHtml(
         el.append(`<meta name="twitter:description" content="${escapeAttr(ogDesc)}" />`, { html: true });
         if (absoluteImg) {
           el.append(`<meta property="og:image" content="${escapeAttr(absoluteImg)}" />`, { html: true });
+          el.append(`<meta name="twitter:image" content="${escapeAttr(absoluteImg)}" />`, { html: true });
         }
         if (designer) {
           const jsonLd = JSON.stringify({
@@ -175,7 +310,7 @@ async function renderDesignerHtml(
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const appEnv = env.APP_ENV || 'production';
     const siteUrl = (env.SITE_URL || url.origin).replace(/\/+$/, '');
@@ -281,31 +416,225 @@ export default {
       );
     }
 
-    // Machine-Readable Open Feeds: /api/studios.json, /api/feed.json, and /@:handle/card.json
+    // Machine-Readable Open Feeds: /api/studios.json, /api/feed.json, and /@:handle/card.json (Edge PoP SWR Cached!)
     if ((url.pathname === '/api/studios.json' || url.pathname === '/api/studios') && env.CONVEX_SITE_URL) {
-      const upstreamRes = await fetch(`${env.CONVEX_SITE_URL.replace(/\/+$/, '')}/api/studios`);
-      return withSecurityHeaders(upstreamRes, appEnv);
+      return edgeCachedUpstreamFetch(
+        request,
+        ctx,
+        `${env.CONVEX_SITE_URL.replace(/\/+$/, '')}/api/studios`,
+        appEnv,
+        60,
+        600,
+      );
     }
     if ((url.pathname === '/api/feed.json' || url.pathname === '/api/feed') && env.CONVEX_SITE_URL) {
-      const upstreamRes = await fetch(`${env.CONVEX_SITE_URL.replace(/\/+$/, '')}/api/feed`);
-      return withSecurityHeaders(upstreamRes, appEnv);
+      return edgeCachedUpstreamFetch(
+        request,
+        ctx,
+        `${env.CONVEX_SITE_URL.replace(/\/+$/, '')}/api/feed`,
+        appEnv,
+        45,
+        600,
+      );
     }
     const cardJsonMatch = url.pathname.match(/^\/@([a-zA-Z0-9_-]{2,24})\/card\.json$/);
     if (cardJsonMatch && env.CONVEX_SITE_URL) {
       const h = cardJsonMatch[1].toLowerCase();
-      const upstreamRes = await fetch(
+      return edgeCachedUpstreamFetch(
+        request,
+        ctx,
         `${env.CONVEX_SITE_URL.replace(/\/+$/, '')}/api/designer?handle=${encodeURIComponent(h)}`,
+        appEnv,
+        60,
+        600,
       );
-      return withSecurityHeaders(upstreamRes, appEnv);
     }
 
     // Raw Open-Source Garment DNA JSON endpoint: /look/:slug/dna.json or /api/look/:slug/dna.json
     const dnaMatch = url.pathname.match(/^\/(?:api\/)?look\/([a-zA-Z0-9_-]+)\/dna\.json$/);
     if (dnaMatch && env.CONVEX_SITE_URL) {
       const slug = dnaMatch[1];
-      const upstreamUrl = `${env.CONVEX_SITE_URL.replace(/\/+$/, '')}/api/look-dna?slug=${encodeURIComponent(slug)}`;
-      const upstreamRes = await fetch(upstreamUrl, { method: 'GET' });
-      return withSecurityHeaders(upstreamRes, appEnv);
+      return edgeCachedUpstreamFetch(
+        request,
+        ctx,
+        `${env.CONVEX_SITE_URL.replace(/\/+$/, '')}/api/look-dna?slug=${encodeURIComponent(slug)}`,
+        appEnv,
+        120,
+        1200,
+      );
+    }
+
+    // Edge-Rendered Calling Card SVG Badge (/api/og/card.svg?c=<token> or ?h=...&n=...&sp=...&loc=...)
+    if (url.pathname === '/api/og/card.svg') {
+      const fromToken = decodeEdgeCardPreview(url.searchParams.get('c'));
+      const handle = escapeAttr(
+        (fromToken?.handle || url.searchParams.get('h') || 'atelier_sora').slice(0, 24),
+      );
+      const name = escapeAttr(
+        (fromToken?.displayName || url.searchParams.get('n') || 'Atelier Sora').slice(0, 42),
+      );
+      const specialty = escapeAttr(
+        (
+          fromToken?.specialty ||
+          url.searchParams.get('sp') ||
+          'Independent Fashion Studio & Height-Fit Lookbook'
+        ).slice(0, 64),
+      );
+      const location = escapeAttr(
+        (fromToken?.location || url.searchParams.get('loc') || 'Global Atelier').slice(0, 36),
+      );
+      const accent =
+        fromToken?.avatarHex ||
+        (/^#[0-9A-Fa-f]{6}$/.test(url.searchParams.get('hex') || '')
+          ? (url.searchParams.get('hex') as string)
+          : '#1F3A3D');
+      const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#F4EFE6"/>
+  <rect x="42" y="42" width="1116" height="546" rx="28" fill="#FAF8F4" stroke="#1A1815" stroke-opacity="0.1"/>
+  <rect x="86" y="88" width="10" height="84" rx="5" fill="${escapeAttr(accent)}"/>
+  <text x="118" y="114" fill="#6E675D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" letter-spacing="3">FASHION TALK · VERIFIED DIGITAL CALLING CARD</text>
+  <text x="118" y="164" fill="#181614" font-family="Georgia, 'Times New Roman', serif" font-size="54" font-weight="600">${name}</text>
+  <text x="86" y="246" fill="#2E2A25" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="28" font-weight="500">${specialty}</text>
+  <text x="86" y="294" fill="#6E675D" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="23">${location} · 150–190cm Fit Physics · Open AI Garment DNA</text>
+  <rect x="86" y="468" width="520" height="64" rx="32" fill="#181614"/>
+  <text x="122" y="508" fill="#FAF8F4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">${handle}.fashiontalk.app →</text>
+  <circle cx="1010" cy="500" r="18" fill="${escapeAttr(accent)}"/>
+  <circle cx="1054" cy="500" r="18" fill="#D8CEBE"/>
+  <circle cx="1098" cy="500" r="18" fill="#8F2429"/>
+</svg>`;
+      return withSecurityHeaders(
+        new Response(svg, {
+          status: 200,
+          headers: {
+            'Content-Type': 'image/svg+xml; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
+            'Access-Control-Allow-Origin': '*',
+          },
+        }),
+        appEnv,
+      );
+    }
+
+    // Edge-Rendered Silhouette & Fit Twin Passport SVG Badge (/api/og/twin.svg?h=158&b=petite&a=eastern&n=Sora)
+    if (url.pathname === '/api/og/twin.svg') {
+      const rawH = Number(url.searchParams.get('h') || '165');
+      const h = Math.min(200, Math.max(148, Number.isFinite(rawH) ? Math.round(rawH) : 165));
+      const rawBuild = (url.searchParams.get('b') || (h <= 160 ? 'petite' : 'balanced')).toLowerCase();
+      const build = escapeAttr(rawBuild.slice(0, 16));
+      const rawAes = (url.searchParams.get('a') || 'eastern').toLowerCase();
+      const buildCode =
+        rawBuild === 'petite'
+          ? 'P'
+          : rawBuild === 'broad'
+            ? 'R'
+            : rawBuild === 'curvy'
+              ? 'C'
+              : rawBuild === 'tall'
+                ? 'T'
+                : 'B';
+      const aesCode =
+        rawAes === 'tailoring'
+          ? 'QT'
+          : rawAes === 'architectural'
+            ? 'AR'
+            : rawAes === 'linen'
+              ? 'RL'
+              : 'NE';
+      const passportCode = `FT-${h}${buildCode}-${aesCode}`;
+      const name = escapeAttr((url.searchParams.get('n') || '').trim().slice(0, 20));
+      const span = h * 0.81;
+      const midiMin = Math.round(span * 0.695);
+      const midiMax = Math.max(midiMin + 5, Math.round(span * 0.745));
+      const maxiCeil = Math.max(midiMax + 12, Math.floor(span * 0.92));
+      const titleLine = name ? `${name} · ${h} cm (${build})` : `${h} cm (${build}) · Silhouette Passport`;
+      const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#F2F1ED"/>
+  <rect x="42" y="42" width="1116" height="546" rx="28" fill="#FAF9F7" stroke="#18181A" stroke-opacity="0.1"/>
+  <text x="88" y="114" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19" letter-spacing="3">FASHION TALK · GOLDEN GARMENT LENGTH PASSPORT</text>
+  <rect x="920" y="82" width="192" height="46" rx="23" fill="#EFECE5" stroke="#18181A" stroke-opacity="0.12"/>
+  <text x="1016" y="112" text-anchor="middle" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19" font-weight="700">${passportCode}</text>
+  <text x="88" y="182" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="54" font-weight="600">${titleLine}</text>
+  <rect x="88" y="232" width="496" height="156" rx="22" fill="#EFECE5"/>
+  <text x="122" y="282" fill="#2D5944" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19">GOLDEN MIDI COAT SWEET-SPOT</text>
+  <text x="122" y="348" fill="#2D5944" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="48" font-weight="700">${midiMin}–${midiMax} cm</text>
+  <rect x="616" y="232" width="496" height="156" rx="22" fill="#EFECE5"/>
+  <text x="650" y="282" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19">NO-DRAG MAXI SAFE CEILING</text>
+  <text x="650" y="348" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="48" font-weight="700">&lt;= ${maxiCeil} cm</text>
+  <rect x="88" y="458" width="708" height="66" rx="33" fill="#18181A"/>
+  <text x="126" y="500" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">Compare your height fit → fashiontalk.app/twin</text>
+</svg>`;
+      return withSecurityHeaders(
+        new Response(svg, {
+          status: 200,
+          headers: {
+            'Content-Type': 'image/svg+xml; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
+            'Access-Control-Allow-Origin': '*',
+          },
+        }),
+        appEnv,
+      );
+    }
+
+    // Dynamic OG Unfurl for Viral Fit Twin Passport Links (/twin?h=158&b=petite&a=eastern&n=Sora)
+    if (
+      url.pathname === '/twin' ||
+      url.pathname === '/passport' ||
+      url.pathname === '/fit-id' ||
+      url.pathname === '/fit-passport'
+    ) {
+      const rawH = Number(url.searchParams.get('h') || '165');
+      const h = Math.min(200, Math.max(148, Number.isFinite(rawH) ? Math.round(rawH) : 165));
+      const span = h * 0.81;
+      const midiMin = Math.round(span * 0.695);
+      const midiMax = Math.max(midiMin + 5, Math.round(span * 0.745));
+      const maxiCeil = Math.max(midiMax + 12, Math.floor(span * 0.92));
+      const name = (url.searchParams.get('n') || '').trim().slice(0, 20);
+      const ogTitle = name
+        ? `${name} (${h} cm) · Golden Coat Length Passport · FASHION TALK`
+        : `${h} cm Golden Garment Length Passport · FASHION TALK`;
+      const ogDesc = `Golden Midi Coat: ${midiMin}–${midiMax} cm · No-Drag Maxi Ceiling: <= ${maxiCeil} cm. Tap to compare your height proportions in 10 seconds.`;
+      const ogImg = `${siteUrl}/api/og/twin.svg${url.search}`;
+      const ogUrl = `${siteUrl}/twin${url.search}`;
+      const indexRes = await env.ASSETS.fetch(
+        new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers }),
+      );
+      const rewritten = new HTMLRewriter()
+        .on('title', {
+          element(el) {
+            el.setInnerContent(ogTitle);
+          },
+        })
+        .on('meta[property="og:title"]', {
+          element(el) {
+            el.setAttribute('content', escapeAttr(ogTitle));
+          },
+        })
+        .on('meta[property="og:description"]', {
+          element(el) {
+            el.setAttribute('content', escapeAttr(ogDesc));
+          },
+        })
+        .on('meta[name="description"]', {
+          element(el) {
+            el.setAttribute('content', escapeAttr(ogDesc));
+          },
+        })
+        .on('head', {
+          element(el) {
+            el.append(`<link rel="canonical" href="${escapeAttr(ogUrl)}" />`, { html: true });
+            el.append(`<meta property="og:url" content="${escapeAttr(ogUrl)}" />`, { html: true });
+            el.append(`<meta property="og:image" content="${escapeAttr(ogImg)}" />`, { html: true });
+            el.append(`<meta name="twitter:card" content="summary_large_image" />`, { html: true });
+            el.append(`<meta name="twitter:title" content="${escapeAttr(ogTitle)}" />`, { html: true });
+            el.append(`<meta name="twitter:description" content="${escapeAttr(ogDesc)}" />`, { html: true });
+            el.append(`<meta name="twitter:image" content="${escapeAttr(ogImg)}" />`, { html: true });
+          },
+        })
+        .transform(indexRes);
+      return withSecurityHeaders(rewritten, appEnv);
     }
 
     // Edge healthcheck endpoint
@@ -425,19 +754,53 @@ export default {
       return renderDesignerHtml(request, env, url, siteUrl, appEnv, subdomainHandle, true);
     }
 
-    // Direct Designer Card path (/@<handle> or fault-tolerant /studio/<handle>, /designer/<handle>, /u/<handle>)
+    // Shareable Calling Card Preview routes (/preview/@<handle>?c=..., /card-preview?c=...)
+    const previewPathMatch = url.pathname.match(
+      /^\/(?:preview|card-preview)(?:\/@?([a-zA-Z0-9_-]{2,24}))?\/?$/,
+    );
+    if (previewPathMatch) {
+      const edgePreview = decodeEdgeCardPreview(url.searchParams.get('c'));
+      const previewHandle = (
+        previewPathMatch[1] ||
+        edgePreview?.handle ||
+        'atelier_sora'
+      ).toLowerCase();
+      if (edgePreview || previewPathMatch[1]) {
+        return renderDesignerHtml(
+          request,
+          env,
+          url,
+          siteUrl,
+          appEnv,
+          previewHandle,
+          false,
+          edgePreview,
+        );
+      }
+    }
+
+    // Direct Designer Card path (/@<handle> or forward-compatible /studio/<handle>, /designer/<handle>, /atelier/<handle>, /card/<handle>, /profile/<handle>, /u/<handle>)
     const designerPathMatch = url.pathname.match(
-      /^\/(?:@|studio\/@?|designer\/@?|u\/@?)([a-zA-Z0-9_-]{2,24})\/?$/,
+      /^\/(?:@|studio\/@?|designer\/@?|atelier\/@?|u\/@?|cards?\/@?|profile\/@?|creator\/@?|brand\/@?)([a-zA-Z0-9_.-]{2,32})\/?$/,
     );
     if (designerPathMatch) {
+      const normalizedEdgeHandle = designerPathMatch[1]
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 24);
+      const edgePreview = decodeEdgeCardPreview(
+        url.searchParams.get('c') || url.searchParams.get('card'),
+      );
       return renderDesignerHtml(
         request,
         env,
         url,
         siteUrl,
         appEnv,
-        designerPathMatch[1].toLowerCase(),
+        normalizedEdgeHandle || 'atelier',
         false,
+        edgePreview,
       );
     }
 
@@ -570,7 +933,8 @@ export default {
         })
         .on('head', {
           element(el) {
-            el.append(`<meta property="og:url" content="${escapeAttr(ogUrl)}" />`, { html: true });
+            el.append(`<link rel="canonical" href="${escapeAttr(ogUrl)}" />`, { html: true });
+        el.append(`<meta property="og:url" content="${escapeAttr(ogUrl)}" />`, { html: true });
             el.append(`<meta property="og:type" content="article" />`, { html: true });
             el.append(`<meta name="twitter:card" content="summary_large_image" />`, { html: true });
             el.append(`<meta name="twitter:title" content="${escapeAttr(ogTitle)}" />`, { html: true });

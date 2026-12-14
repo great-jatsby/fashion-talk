@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
   ArrowLeft,
   ArrowUpRight,
+  Award,
   Camera,
   Check,
   CheckCircle2,
@@ -28,6 +28,7 @@ import {
 import { ENV_CONFIG } from '../config/creator';
 import { pick } from '../data/i18n';
 import {
+  buildReadableBioTemplates,
   getLocalizedDesignerBio,
   getLocalizedTitle,
   getLocalizedVoiceQuote,
@@ -41,7 +42,14 @@ import {
   extractStudioSignaturePalette,
 } from '../engine/callingCardKit';
 import {
-  checkHandleAvailabilityInConvex,
+  buildCardPreviewShareUrl,
+  draftToDesignerProfile,
+  encodeCardPreviewToken,
+  resolvePreviewSampleLooks,
+  STUDIO_PREVIEW_PRESETS,
+  StudioCardPreviewDraft,
+} from '../engine/cardPreviewCodec';
+import {
   computeFallbackStudioRoiSummary,
   fetchDesignerByHandle,
   subscribeStudioInquiries,
@@ -54,6 +62,10 @@ import { CallingCardFormat, renderDesignerCallingCard } from '../engine/posterRe
 import { sanitizeExternalHref } from '../engine/routeResolver';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { GarmentImage } from './GarmentImage';
+import { HandleAvailabilityBar } from './HandleAvailabilityBar';
+import { ReadableStudioBio } from './ReadableStudioBio';
+import { StudioMarketingPreviewPanel } from './StudioMarketingPreviewPanel';
+import type { SupportModalFocus } from './SupportProjectModal';
 import {
   AuthSessionState,
   BodyBuild,
@@ -75,12 +87,15 @@ interface DesignerCardViewProps {
   fallbackLooks: FashionDesign[];
   initialEdit?: boolean;
   initialStoreKitOpen?: boolean;
+  initialPreviewDraft?: StudioCardPreviewDraft | null;
+  initialMarketingPreviewOpen?: boolean;
   onBack: () => void;
   onInspectLook: (look: FashionDesign) => void;
   onRemixLook: (look: FashionDesign) => void;
   onOpenPoster: (look: FashionDesign) => void;
   onOpenMcpHub: () => void;
-  onOpenSupportModal?: () => void;
+  onOpenUploadModal?: () => void;
+  onOpenSupportModal?: (focus?: SupportModalFocus) => void;
   onOpenAuthModal?: () => void;
   onRequestCustomOrder?: (look: FashionDesign) => void;
   onProfileUpdated: (updated: DesignerProfile) => void;
@@ -116,11 +131,14 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   fallbackLooks,
   initialEdit = false,
   initialStoreKitOpen = false,
+  initialPreviewDraft = null,
+  initialMarketingPreviewOpen = false,
   onBack,
   onInspectLook,
   onRemixLook,
   onOpenPoster,
   onOpenMcpHub,
+  onOpenUploadModal,
   onOpenSupportModal,
   onOpenAuthModal,
   onRequestCustomOrder,
@@ -128,6 +146,12 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
 }) => {
   const [profile, setProfile] = useState<DesignerProfile | null>(null);
   const [isUnclaimedHandle, setIsUnclaimedHandle] = useState(false);
+  const [livePreviewDraft, setLivePreviewDraft] = useState<StudioCardPreviewDraft | null>(
+    initialPreviewDraft,
+  );
+  const [marketingPreviewOpen, setMarketingPreviewOpen] = useState<boolean>(
+    Boolean(initialPreviewDraft) || initialMarketingPreviewOpen,
+  );
   const [looks, setLooks] = useState<FashionDesign[]>([]);
   const [aliases, setAliases] = useState<HandleAliasSummary[]>([]);
   const [redirectedFrom, setRedirectedFrom] = useState<string | undefined>(undefined);
@@ -143,8 +167,20 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [downloadingCard, setDownloadingCard] = useState(false);
 
-  // Owner inline editor state
+  // Owner inline editor & 1-click quick link rename state
   const [editing, setEditing] = useState(false);
+  const [quickRenameOpen, setQuickRenameOpen] = useState(false);
+  const [quickHandleInput, setQuickHandleInput] = useState('');
+  const [quickHandleResult, setQuickHandleResult] = useState<HandleAvailabilityResult | null>(null);
+  const [quickHandleChecking, setQuickHandleChecking] = useState(false);
+  const [claimedLiveStudio, setClaimedLiveStudio] = useState<{
+    handle: string;
+    displayName: string;
+    redirectedFrom?: string;
+    profile: DesignerProfile;
+    looks: FashionDesign[];
+    aliases: HandleAliasSummary[];
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -180,7 +216,47 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   );
 
   useEffect(() => {
+    setLivePreviewDraft(initialPreviewDraft);
+    if (initialPreviewDraft || initialMarketingPreviewOpen) {
+      setMarketingPreviewOpen(true);
+    }
+  }, [initialPreviewDraft, initialMarketingPreviewOpen, cleanHandle]);
+
+  useEffect(() => {
     let active = true;
+    setClaimedLiveStudio(null);
+    setQuickRenameOpen(false);
+    if (initialPreviewDraft) {
+      const synthesized = draftToDesignerProfile(initialPreviewDraft);
+      setIsUnclaimedHandle(true);
+      setProfile(synthesized);
+      setActiveTheme(synthesized.cardTheme || 'linen');
+      setLooks(resolvePreviewSampleLooks(initialPreviewDraft, fallbackLooks));
+      setAliases([]);
+      setLoading(false);
+
+      // Forward-compatibility check: if this preview handle was subsequently claimed (or renamed!) in Convex, offer 1-tap switch to official live card!
+      fetchDesignerByHandle(cleanHandle)
+        .then((liveRes) => {
+          if (!active || !liveRes) return;
+          setClaimedLiveStudio({
+            handle: liveRes.profile.handle,
+            displayName: liveRes.profile.displayName,
+            redirectedFrom: liveRes.redirectedFrom,
+            profile: liveRes.profile,
+            looks: liveRes.looks,
+            aliases: liveRes.aliases || [],
+          });
+        })
+        .catch(() => {
+          // ignore offline
+        });
+
+      return () => {
+        active = false;
+      };
+    }
+
     setLoading(true);
     setRedirectedFrom(undefined);
     initialEditAppliedRef.current = false;
@@ -189,14 +265,21 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
         if (!active) return;
         if (res) {
           setIsUnclaimedHandle(false);
+          setLivePreviewDraft(null);
           setProfile(res.profile);
           setActiveTheme(res.profile.cardTheme || 'ivory');
           setLooks(res.looks);
           setAliases(res.aliases || []);
           setRedirectedFrom(res.redirectedFrom);
-          if (res.redirectedFrom && res.profile.handle !== cleanHandle) {
+          const canonicalPath = `/@${encodeURIComponent(res.profile.handle)}`;
+          if (
+            typeof window !== 'undefined' &&
+            !window.location.hostname.endsWith(`.${res.profile.handle}.fashiontalk.app`) &&
+            window.location.pathname !== canonicalPath &&
+            !window.location.pathname.startsWith('/preview/')
+          ) {
             try {
-              window.history.replaceState({}, '', `/@${encodeURIComponent(res.profile.handle)}`);
+              window.history.replaceState({}, '', `${canonicalPath}${window.location.search}`);
             } catch {
               // ignore
             }
@@ -206,25 +289,45 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
             (l) => l.authorHandle.replace(/^@/, '').toLowerCase() === cleanHandle,
           );
           const ownerFallback = isOwner && authSession ? authSession.user : null;
-          setIsUnclaimedHandle(!ownerFallback && matchedLooks.length === 0);
-          const fallbackProfile: DesignerProfile =
-            ownerFallback ?? {
-              id: `local-${cleanHandle}`,
+          const unclaimed = !ownerFallback && matchedLooks.length === 0;
+          setIsUnclaimedHandle(unclaimed);
+          if (unclaimed) {
+            const prettyName = cleanHandle
+              .split(/[_-]+/)
+              .filter(Boolean)
+              .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+              .join(' ');
+            const autoDraft: StudioCardPreviewDraft = {
+              ...STUDIO_PREVIEW_PRESETS[0].draft,
               handle: cleanHandle,
-              displayName: `@${cleanHandle}`,
-              bio: 'Independent fashion creator on Fashion Talk.',
-              location: 'Global Atelier',
-              specialty: 'Contemporary Design',
-              avatarHex: matchedLooks[0]?.dna.palette[0]?.hex ?? '#1F3A3D',
-              avatarImageUrl: matchedLooks[0]?.customImageUrl,
-              cardTheme: 'ivory',
-              availableForWork: true,
-              mcpConnected: false,
-              plan: 'free',
+              displayName: prettyName || `@${cleanHandle}`,
             };
-          setProfile(fallbackProfile);
-          setActiveTheme(fallbackProfile.cardTheme || 'ivory');
-          setLooks(matchedLooks);
+            const draftProfile = draftToDesignerProfile(autoDraft);
+            setLivePreviewDraft(autoDraft);
+            setMarketingPreviewOpen(true);
+            setProfile(draftProfile);
+            setActiveTheme(draftProfile.cardTheme || 'linen');
+            setLooks(resolvePreviewSampleLooks(autoDraft, fallbackLooks));
+          } else {
+            const fallbackProfile: DesignerProfile =
+              ownerFallback ?? {
+                id: `local-${cleanHandle}`,
+                handle: cleanHandle,
+                displayName: `@${cleanHandle}`,
+                bio: 'Independent fashion creator on Fashion Talk.',
+                location: 'Global Atelier',
+                specialty: 'Contemporary Design',
+                avatarHex: matchedLooks[0]?.dna.palette[0]?.hex ?? '#1F3A3D',
+                avatarImageUrl: matchedLooks[0]?.customImageUrl,
+                cardTheme: 'ivory',
+                availableForWork: true,
+                mcpConnected: false,
+                plan: 'free',
+              };
+            setProfile(fallbackProfile);
+            setActiveTheme(fallbackProfile.cardTheme || 'ivory');
+            setLooks(matchedLooks);
+          }
           setAliases([]);
         }
       })
@@ -234,13 +337,39 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     return () => {
       active = false;
     };
-  }, [cleanHandle, fallbackLooks, isOwner, authSession]);
+  }, [cleanHandle, fallbackLooks, isOwner, authSession, initialPreviewDraft]);
+
+  const handleUpdateLivePreviewDraft = (next: StudioCardPreviewDraft) => {
+    setLivePreviewDraft(next);
+    const nextProfile = draftToDesignerProfile(next);
+    setProfile(nextProfile);
+    setActiveTheme(nextProfile.cardTheme || 'linen');
+    setLooks(resolvePreviewSampleLooks(next, fallbackLooks));
+    try {
+      const token = encodeCardPreviewToken(next);
+      window.history.replaceState(
+        {},
+        '',
+        `/preview/@${encodeURIComponent(next.handle)}?c=${encodeURIComponent(token)}`,
+      );
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
-    return subscribeStudioInquiries(activeHandle, (rows) => {
-      setInquiries(rows);
-    });
-  }, [activeHandle]);
+    if (!isOwner || !sessionToken) {
+      setInquiries([]);
+      return;
+    }
+    return subscribeStudioInquiries(
+      activeHandle,
+      (rows) => {
+        setInquiries(rows);
+      },
+      sessionToken,
+    );
+  }, [activeHandle, isOwner, sessionToken]);
 
   useEffect(() => {
     setRoiSummary(null);
@@ -263,35 +392,6 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialEdit, isOwner, profile, loading]);
 
-  useEffect(() => {
-    if (!editing) return;
-    const raw = formHandle.trim();
-    if (!raw) {
-      setHandleCheck(null);
-      setCheckingHandle(false);
-      return;
-    }
-    let cancelled = false;
-    setCheckingHandle(true);
-    const timer = window.setTimeout(() => {
-      checkHandleAvailabilityInConvex(raw, sessionToken)
-        .then((res) => {
-          if (!cancelled) setHandleCheck(res);
-        })
-        .catch(() => {
-          if (!cancelled) setHandleCheck(null);
-        })
-        .finally(() => {
-          if (!cancelled) setCheckingHandle(false);
-        });
-    }, 320);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [editing, formHandle, sessionToken]);
-
   const signaturePalette = useMemo(
     () => (profile ? extractStudioSignaturePalette(profile, looks) : []),
     [profile, looks],
@@ -301,7 +401,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     if (!profile) return;
     setFormHandle(profile.handle);
     setFormName(profile.displayName);
-    setFormBio(profile.bio);
+    setFormBio(getLocalizedDesignerBio(profile, locale));
     setFormLocation(profile.location);
     setFormSpecialty(profile.specialty);
     setFormWebsite(profile.website || '');
@@ -432,6 +532,54 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     }
   };
 
+  const handleQuickRenameSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sessionToken || !profile) return;
+    if (quickHandleResult && !quickHandleResult.available) {
+      setEditError(quickHandleResult.reason || 'Handle unavailable');
+      return;
+    }
+    setSaving(true);
+    setEditError(null);
+    try {
+      const res = await updateDesignerProfileInConvex(sessionToken, {
+        handle: quickHandleInput.trim(),
+      });
+      if (!res.ok) {
+        setEditError(
+          res.error === 'HANDLE_COOLDOWN'
+            ? pick(locale, {
+                en: 'Handle rename is in 14-day anti-squatting cooldown after two changes.',
+                es: 'El cambio de enlace está en pausa de 14 días tras dos cambios.',
+                zh: '连续修改 2 次链接后进入 14 天防抢注冷却期。',
+              })
+            : res.error,
+        );
+        return;
+      }
+      setProfile(res.user);
+      if (res.aliases) setAliases(res.aliases);
+      if (res.handleChanged && res.previousHandle) {
+        setRenameSuccessMsg(
+          pick(locale, {
+            en: `Link updated to @${res.user.handle}! Old link @${res.previousHandle} stays forward-compatible & redirects here automatically.`,
+            es: `¡Enlace actualizado a @${res.user.handle}! Tu enlace anterior @${res.previousHandle} sigue redirigiendo aquí.`,
+            zh: `名片链接已更新为 @${res.user.handle}！旧链接 @${res.previousHandle} 已开启向前兼容自动跳转与 90 天防抢注保护。`,
+          }),
+        );
+        try {
+          window.history.replaceState({}, '', `/@${encodeURIComponent(res.user.handle)}`);
+        } catch {
+          // ignore
+        }
+      }
+      onProfileUpdated(res.user);
+      setQuickRenameOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const copyWithFeedback = async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -495,10 +643,12 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
 
   const theme = CALLING_CARD_THEMES[editing ? formTheme : activeTheme];
   const isDarkCard = (editing ? formTheme : activeTheme) === 'noir';
-  const bioText = getLocalizedDesignerBio(profile, locale);
   const origin =
     typeof window !== 'undefined' ? window.location.origin : ENV_CONFIG.siteUrl;
-  const directCardUrl = `${origin}/@${profile.handle}`;
+  const isPreviewMode = Boolean(livePreviewDraft);
+  const directCardUrl = isPreviewMode && livePreviewDraft
+    ? buildCardPreviewShareUrl(livePreviewDraft, origin)
+    : `${origin}/@${profile.handle}`;
   const vanityHost = `${profile.handle}.fashiontalk.app`;
   const totalLikes = looks.reduce((sum, l) => sum + l.likes, 0);
   const portraitUrl =
@@ -547,7 +697,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   ].filter(Boolean) as Array<{ label: string; href: string }>;
 
   return (
-    <div className="max-w-[1260px] mx-auto px-4 sm:px-10 pt-6 pb-24 space-y-12 animate-page-enter">
+    <div className="max-w-[1260px] mx-auto px-4 sm:px-10 pt-5 sm:pt-6 pb-28 sm:pb-24 space-y-9 sm:space-y-12 animate-page-enter">
       {/* Quiet Top Breadcrumb + Live Card Finish Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
@@ -603,11 +753,56 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
           <ShieldCheck className="w-4 h-4 text-[var(--signal-sage)] shrink-0" />
           <span>
             {pick(locale, {
-              en: `Redirected from former studio link @${redirectedFrom} (90-day rename protection active).`,
-              es: `Redirigido desde el enlace anterior @${redirectedFrom} (protección de 90 días activa).`,
-              zh: `已从旧链接 @${redirectedFrom} 自动跳转至此最新名片（90 天防抢注保护生效中）。`,
+              en: `Forward-compatible redirect from former link @${redirectedFrom} → @${profile.handle} (all old links & embeds remain valid).`,
+              es: `Redirección compatible activa desde @${redirectedFrom} → @${profile.handle}.`,
+              zh: `向前兼容跳转生效：已从历史旧链接 @${redirectedFrom} 自动无缝跳转至最新名片 @${profile.handle}。`,
             })}
           </span>
+        </div>
+      )}
+
+      {/* Forward-Compatible Preview -> Official Claimed Live Studio Banner */}
+      {claimedLiveStudio && isPreviewMode && (
+        <div className="px-5 py-3.5 rounded-2xl ft-card border border-[var(--signal-sage)]/35 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-4 h-4 text-[var(--signal-sage)] shrink-0" />
+            <span>
+              {pick(locale, {
+                en: `This handle is officially claimed and live as ${claimedLiveStudio.displayName} (@${claimedLiveStudio.handle}).`,
+                es: `Este estudio ya está activo oficialmente como ${claimedLiveStudio.displayName} (@${claimedLiveStudio.handle}).`,
+                zh: `该名片已正式认领上线：${claimedLiveStudio.displayName} (@${claimedLiveStudio.handle})。`,
+              })}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setLivePreviewDraft(null);
+              setIsUnclaimedHandle(false);
+              setProfile(claimedLiveStudio.profile);
+              setActiveTheme(claimedLiveStudio.profile.cardTheme || 'ivory');
+              setLooks(claimedLiveStudio.looks);
+              setAliases(claimedLiveStudio.aliases);
+              setRedirectedFrom(claimedLiveStudio.redirectedFrom);
+              setClaimedLiveStudio(null);
+              try {
+                window.history.replaceState(
+                  {},
+                  '',
+                  `/@${encodeURIComponent(claimedLiveStudio.handle)}`,
+                );
+              } catch {
+                // ignore
+              }
+            }}
+            className="px-3.5 py-1.5 rounded-full ft-btn-primary text-[11px] font-medium cursor-pointer"
+          >
+            {pick(locale, {
+              en: `View Official Live Card (@${claimedLiveStudio.handle}) →`,
+              es: `Ver Tarjeta Oficial (@${claimedLiveStudio.handle}) →`,
+              zh: `切换到正式上线名片 (@${claimedLiveStudio.handle}) →`,
+            })}
+          </button>
         </div>
       )}
 
@@ -653,9 +848,103 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
           border: `1px solid ${theme.border}`,
         }}
       >
-        <div className="p-6 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-          {/* LEFT: 3:4 Editorial Portrait Avatar + Quick Metrics Strip */}
-          <div className="lg:col-span-4 space-y-3.5">
+        <div className="p-5 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 lg:gap-12 items-center">
+          {/* MOBILE COMPACT CALLING CARD HEADER (< 640px): Side-by-Side Portrait + Title so Bio & Actions fit above the fold! */}
+          <div className="sm:hidden flex items-start gap-3.5">
+            <div className="relative w-24 aspect-[3/4] rounded-xl overflow-hidden shrink-0 shadow-md">
+              {portraitUrl ? (
+                <GarmentImage
+                  src={portraitUrl}
+                  alt={profile.displayName}
+                  label={profile.displayName}
+                  primaryHex={profile.avatarHex}
+                  eager={true}
+                />
+              ) : (
+                <div
+                  className="w-full h-full flex items-center justify-center text-white text-3xl font-semibold"
+                  style={{ backgroundColor: profile.avatarHex || '#1F3A3D' }}
+                >
+                  {profile.displayName.slice(0, 1).toUpperCase()}
+                </div>
+              )}
+            </div>
+
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {profile.plan === 'pro' && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                    style={{
+                      backgroundColor: isDarkCard ? 'rgba(99,181,142,0.18)' : 'rgba(46,90,68,0.11)',
+                      color: isDarkCard ? '#7BD3A4' : '#2E5A44',
+                    }}
+                  >
+                    <ShieldCheck className="w-3 h-3" />
+                    <span>Studio Pro</span>
+                  </span>
+                )}
+                {profile.isFoundingPatron && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium"
+                    style={{
+                      backgroundColor: isDarkCard ? 'rgba(218,185,120,0.16)' : 'rgba(154,107,63,0.11)',
+                      color: isDarkCard ? '#E8C889' : '#7C5329',
+                    }}
+                  >
+                    <Heart className="w-2.5 h-2.5 fill-current" />
+                    <span>Patron</span>
+                  </span>
+                )}
+              </div>
+
+              <h1 className="font-couture text-[28px] font-medium tracking-[-0.02em] leading-[1.05]">
+                {profile.displayName}
+              </h1>
+
+              <p className="text-xs truncate" style={{ color: theme.muted }}>
+                <span style={{ color: theme.ink }} className="font-medium">
+                  @{profile.handle}
+                </span>{' '}
+                · {profile.location}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void copyWithFeedback('vanity', directCardUrl)}
+                  className="px-2.5 py-1 rounded-full text-[10.5px] font-mono-tech inline-flex items-center gap-1.5 cursor-pointer max-w-full"
+                  style={{ backgroundColor: theme.surface, color: theme.ink }}
+                >
+                  <Globe className="w-3 h-3 shrink-0" style={{ color: theme.accent }} />
+                  <span className="truncate">{vanityHost}</span>
+                  <span className="opacity-70 shrink-0">
+                    {copiedId === 'vanity'
+                      ? '✓'
+                      : pick(locale, { en: 'Copy', es: 'Copiar', zh: '复制' })}
+                  </span>
+                </button>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickHandleInput(profile.handle);
+                      setEditError(null);
+                      setQuickRenameOpen((v) => !v);
+                    }}
+                    className="px-2.5 py-1 rounded-full text-[10.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                    style={{ backgroundColor: theme.surface, color: theme.accent }}
+                  >
+                    <Edit3 className="w-2.5 h-2.5" />
+                    <span>{pick(locale, { en: 'Rename', es: 'Cambiar', zh: '改链接' })}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* DESKTOP / TABLET LEFT: 3:4 Editorial Portrait Avatar */}
+          <div className="hidden sm:block lg:col-span-4 space-y-3.5">
             <div className="relative aspect-[3/4] max-w-[320px] lg:max-w-none mx-auto rounded-2xl overflow-hidden shadow-[0_18px_48px_-20px_rgba(17,17,17,0.28)]">
               {portraitUrl ? (
                 <GarmentImage
@@ -694,15 +983,40 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
           </div>
 
           {/* RIGHT: Studio Identity, Signature Palette, Actions & Growth Toolkit */}
-          <div className="lg:col-span-8 space-y-6">
-            {/* Status Row */}
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="lg:col-span-8 space-y-4 sm:space-y-6">
+            {/* Status Row (Desktop/Tablet) */}
+            <div className="hidden sm:flex flex-wrap items-center gap-2">
               <span
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium"
                 style={{ backgroundColor: theme.surface, color: theme.ink }}
               >
                 <span>fashiontalk.app/@{profile.handle}</span>
               </span>
+
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickHandleInput(profile.handle);
+                    setEditError(null);
+                    setQuickRenameOpen((v) => !v);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-opacity hover:opacity-85"
+                  style={{
+                    backgroundColor: quickRenameOpen ? theme.accent : theme.surface,
+                    color: quickRenameOpen ? '#FFFFFF' : theme.accent,
+                  }}
+                >
+                  <Edit3 className="w-3 h-3" />
+                  <span>
+                    {pick(locale, {
+                      en: quickRenameOpen ? 'Close Link Check' : 'Change / Check Link',
+                      es: quickRenameOpen ? 'Cerrar' : 'Cambiar Enlace',
+                      zh: quickRenameOpen ? '收起链接修改' : '修改 / 查重链接',
+                    })}
+                  </span>
+                </button>
+              )}
 
               {profile.plan === 'pro' && (
                 <span
@@ -785,8 +1099,8 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
               </span>
             </div>
 
-            {/* Studio Name & Craft Metadata */}
-            <div className="space-y-2">
+            {/* Studio Name & Craft Metadata (Hidden on <640px since rendered beside portrait above) */}
+            <div className="hidden sm:block space-y-2">
               <h1 className="font-couture text-4xl sm:text-6xl font-medium tracking-[-0.025em] leading-[1.03]">
                 {profile.displayName}
               </h1>
@@ -807,13 +1121,112 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
               </div>
             </div>
 
-            {/* Editorial Bio */}
-            <p
-              className="text-[14.5px] sm:text-[15.5px] leading-relaxed max-w-2xl"
-              style={{ color: isDarkCard ? '#D6D1C7' : '#4A4740' }}
-            >
-              {bioText}
-            </p>
+            {/* 1-Click Focused Link Rename, Deduplication & Forward-Compatible Redirect Bar */}
+            {quickRenameOpen && isOwner && (
+              <form
+                onSubmit={handleQuickRenameSubmit}
+                className="p-4 rounded-2xl bg-[#FAF9F6] text-[#111111] ring-1 ring-[#111111]/10 space-y-3 animate-page-enter"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#111111]">
+                    {pick(locale, {
+                      en: 'Rename Studio Link',
+                      es: 'Cambiar Enlace',
+                      zh: '修改名片链接',
+                    })}
+                  </span>
+                  <span className="text-[11px] text-[#2E6A4F] font-medium">
+                    {pick(locale, {
+                      en: '90d protection · Old links redirect automatically',
+                      es: 'Protección 90d · Redirección automática',
+                      zh: '90 天防抢注 · 旧链永久自动跳转',
+                    })}
+                  </span>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <div className="flex-1 flex items-center rounded-full bg-white ring-1 ring-[#111111]/12 px-3.5 py-2">
+                    <span className="font-mono-tech text-xs text-[#6B6860] mr-0.5">
+                      fashiontalk.app/@
+                    </span>
+                    <input
+                      type="text"
+                      value={quickHandleInput}
+                      onChange={(e) => setQuickHandleInput(e.target.value)}
+                      placeholder="your_new_handle"
+                      className="flex-1 bg-transparent font-mono-tech text-xs font-medium text-[#111111] focus:outline-none min-w-0"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={
+                      saving ||
+                      quickHandleChecking ||
+                      !quickHandleInput.trim() ||
+                      quickHandleResult?.status === 'current' ||
+                      Boolean(quickHandleResult && !quickHandleResult.available)
+                    }
+                    className="px-4 py-2 rounded-full bg-[#111111] hover:bg-[#B54332] disabled:opacity-35 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                  >
+                    {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                    <span>
+                      {pick(locale, {
+                        en: 'Update Link',
+                        es: 'Actualizar Enlace',
+                        zh: '确认更换链接',
+                      })}
+                    </span>
+                  </button>
+                </div>
+
+                <HandleAvailabilityBar
+                  handle={quickHandleInput}
+                  sessionToken={sessionToken}
+                  locale={locale}
+                  onSelectSuggestion={(sug) => setQuickHandleInput(sug)}
+                  onResultChange={(res, checking) => {
+                    setQuickHandleResult(res);
+                    setQuickHandleChecking(checking);
+                  }}
+                />
+
+                {editError && <p className="text-xs text-[#B54332]">{editError}</p>}
+
+                {aliases.length > 0 && (
+                  <div className="pt-2 border-t border-[#111111]/8 flex flex-wrap items-center gap-2 text-[11px] text-[#5C5954]">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#2E6A4F] shrink-0" />
+                    <span>
+                      {pick(locale, {
+                        en: 'Forward-compatible previous links (click to copy & test redirect):',
+                        es: 'Enlaces anteriores compatibles (clic para copiar):',
+                        zh: '向前兼容的历史旧链接（点击可复制测试自动跳转）：',
+                      })}
+                    </span>
+                    {aliases.map((a) => (
+                      <button
+                        key={a.handle}
+                        type="button"
+                        onClick={() => void copyWithFeedback(`alias-${a.handle}`, `${origin}/@${a.handle}`)}
+                        className="px-2.5 py-0.5 rounded-full bg-[#EFECE5] hover:bg-[#E4DFD4] text-[#111111] font-mono-tech text-[10.5px] cursor-pointer"
+                      >
+                        @{a.handle} → @{profile.handle}{' '}
+                        {copiedId === `alias-${a.handle}` ? '✓' : ''}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </form>
+            )}
+
+            {/* Magazine-Grade Readable & Audible Studio Bio */}
+            <ReadableStudioBio
+              profile={profile}
+              locale={locale}
+              variant="card"
+              isDarkSurface={isDarkCard}
+              accentColor={theme.accent}
+            />
 
             {/* Woven Signature Palette DNA Strip */}
             {signaturePalette.length > 0 && (
@@ -946,6 +1359,25 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
 
               <button
                 type="button"
+                onClick={() => setMarketingPreviewOpen((v) => !v)}
+                className="px-4 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: marketingPreviewOpen ? theme.accent : theme.surface,
+                  color: marketingPreviewOpen ? '#FFFFFF' : theme.ink,
+                }}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>
+                  {pick(locale, {
+                    en: marketingPreviewOpen ? 'Marketing Preview ✓' : 'Marketing & 1-Click Deploy',
+                    es: marketingPreviewOpen ? 'Vista Marketing ✓' : 'Vista Marketing y 1-Clic',
+                    zh: marketingPreviewOpen ? '营销与一键部署预览 ✓' : '看名片营销效果 & 一键部署',
+                  })}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setStoreKitOpen((v) => !v)}
                 className="px-4 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 style={{
@@ -998,6 +1430,39 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                       es: 'Editar Tarjeta',
                       zh: '编辑名片与链接',
                     })}
+                  </span>
+                </button>
+              )}
+
+              {onOpenSupportModal && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSupportModal(isOwner ? 'studio_pro' : 'patron')}
+                  className="px-4 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-opacity hover:opacity-90 cursor-pointer"
+                  style={{
+                    backgroundColor: isDarkCard ? 'rgba(224,116,96,0.16)' : 'rgba(166,70,54,0.1)',
+                    color: theme.accent,
+                  }}
+                >
+                  {isOwner ? <Award className="w-3.5 h-3.5" /> : <Heart className="w-3.5 h-3.5 fill-current" />}
+                  <span>
+                    {isOwner
+                      ? profile.plan === 'pro'
+                        ? pick(locale, {
+                            en: 'Manage Studio Pro ✓',
+                            es: 'Gestionar Pro ✓',
+                            zh: '管理 Studio Pro ✓',
+                          })
+                        : pick(locale, {
+                            en: 'Upgrade to Pro ($5/mo)',
+                            es: 'Studio Pro ($5/mes)',
+                            zh: '升级 Studio Pro ($5/月)',
+                          })
+                      : pick(locale, {
+                          en: 'Support Open Fashion',
+                          es: 'Apoyar Proyecto',
+                          zh: '支持开源公益 / Pro',
+                        })}
                   </span>
                 </button>
               )}
@@ -1198,6 +1663,29 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
               >
                 {storeEmbedCode}
               </pre>
+
+              {profile.plan === 'free' && onOpenSupportModal && (
+                <div
+                  className="px-3 py-2 rounded-xl text-[11px] flex flex-wrap items-center justify-between gap-2"
+                  style={{ backgroundColor: theme.surface, color: theme.muted }}
+                >
+                  <span>
+                    {pick(locale, {
+                      en: 'Free SDK shows subtle attribution. Unlock white-label (?wl=1) & AI Agent MCP boost:',
+                      es: 'Desbloquea widget marca blanca (?wl=1) y prioridad en agentes IA MCP:',
+                      zh: '免费版含轻量来源标注；去水印白标版 (?wl=1) 与 AI 优先推荐权重：',
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenSupportModal('studio_pro')}
+                    className="font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    style={{ color: theme.accent }}
+                  >
+                    <span>Studio Pro ($5/mo) →</span>
+                  </button>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-2">
                 <a
                   href={`/embed/look/${encodeURIComponent(featuredSlug)}`}
@@ -1238,7 +1726,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                     {onOpenSupportModal && (
                       <button
                         type="button"
-                        onClick={onOpenSupportModal}
+                        onClick={() => onOpenSupportModal('studio_pro')}
                         className="text-[11.5px] font-medium hover:underline inline-flex items-center gap-1 cursor-pointer"
                         style={{ color: theme.accent }}
                       >
@@ -1415,72 +1903,24 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                   />
                 </div>
 
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-                  <div className="flex items-center gap-1.5">
-                    {checkingHandle ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8A867E]" />
-                        <span className="text-[#8A867E]">
-                          {pick(locale, {
-                            en: 'Checking studio link availability…',
-                            es: 'Comprobando disponibilidad…',
-                            zh: '正在实时查重…',
-                          })}
-                        </span>
-                      </>
-                    ) : handleCheck ? (
-                      handleCheck.available ? (
-                        <>
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#2E5A44]" />
-                          <span className="text-[#2E5A44]">
-                            {handleCheck.status === 'current'
-                              ? pick(locale, {
-                                  en: `Current link: fashiontalk.app/@${handleCheck.normalized}`,
-                                  es: `Enlace actual: fashiontalk.app/@${handleCheck.normalized}`,
-                                  zh: `当前正在使用的链接：fashiontalk.app/@${handleCheck.normalized}`,
-                                })
-                              : handleCheck.status === 'reclaimable'
-                                ? pick(locale, {
-                                    en: `Your protected previous link — reclaim @${handleCheck.normalized} anytime.`,
-                                    es: `Tu enlace anterior protegido: puedes reclamar @${handleCheck.normalized}.`,
-                                    zh: `这是你受保护的旧链接，可随时免费切回 @${handleCheck.normalized}。`,
-                                  })
-                                : pick(locale, {
-                                    en: `Available — @${handleCheck.normalized} is ready to claim.`,
-                                    es: `Disponible: @${handleCheck.normalized} está libre.`,
-                                    zh: `可用 — @${handleCheck.normalized} 尚未被占用。`,
-                                  })}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <AlertCircle className="w-3.5 h-3.5 text-[#B54332]" />
-                          <span className="text-[#B54332]">
-                            {handleCheck.status === 'taken'
-                              ? pick(locale, {
-                                  en: `@${handleCheck.normalized} is already taken by another studio.`,
-                                  es: `@${handleCheck.normalized} ya está ocupado por otro estudio.`,
-                                  zh: `@${handleCheck.normalized} 已被其他工作室占用。`,
-                                })
-                              : handleCheck.status === 'protected_alias'
-                                ? pick(locale, {
-                                    en: `@${handleCheck.normalized} is locked under another studio’s 90-day rename protection.`,
-                                    es: `@${handleCheck.normalized} está bajo protección de 90 días de otro estudio.`,
-                                    zh: `@${handleCheck.normalized} 正处于其他工作室的 90 天防抢注保护期内。`,
-                                  })
-                                : handleCheck.reason}
-                          </span>
-                        </>
-                      )
-                    ) : null}
-                  </div>
-                  <span className="text-[11px] text-[#8A867E]">
+                <div className="mt-2 space-y-2">
+                  <HandleAvailabilityBar
+                    handle={formHandle}
+                    sessionToken={sessionToken}
+                    locale={locale}
+                    onSelectSuggestion={(sug) => setFormHandle(sug)}
+                    onResultChange={(res, checking) => {
+                      setHandleCheck(res);
+                      setCheckingHandle(checking);
+                    }}
+                  />
+                  <p className="text-[11px] text-[#8A867E]">
                     {pick(locale, {
-                      en: 'Old link redirects safely for 90 days · All looks auto-update',
-                      es: 'El enlace anterior redirige 90 días · Tus looks se actualizan solos',
-                      zh: '改名后旧链接自动跳转保护 90 天 · 已发作品自动同步署名',
+                      en: 'Forward-compatible: old links, QR codes & deployed store embeds automatically redirect to your new handle · 90-day anti-squat lock.',
+                      es: 'Compatible hacia adelante: tus enlaces antiguos y widgets redirigen automáticamente · Protección de 90 días.',
+                      zh: '向前兼容保障：改名后所有历史分享旧链、二维码与已部署的店铺测码脚本均自动无缝跳转至新域名，并享 90 天防抢注锁定。',
                     })}
-                  </span>
+                  </p>
                 </div>
 
                 {aliases.length > 0 && (
@@ -1606,15 +2046,46 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
               </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-medium uppercase tracking-wider text-[#6B6860] mb-1.5">
-                {pick(locale, { en: 'Studio Bio', es: 'Biografía del Estudio', zh: '工作室简介' })}
-              </label>
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-[11px] font-medium uppercase tracking-wider text-[#6B6860]">
+                  {pick(locale, {
+                    en: `Studio Bio (${formBio.length}/600 · Paragraph breaks preserved)`,
+                    es: `Biografía del Estudio (${formBio.length}/600)`,
+                    zh: `工作室可阅读简介（${formBio.length}/600 字 · 支持换行分段）`,
+                  })}
+                </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {buildReadableBioTemplates(
+                    {
+                      displayName: formName || profile.displayName,
+                      specialty: formSpecialty || profile.specialty,
+                      location: formLocation || profile.location,
+                    },
+                    locale,
+                  ).map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => setFormBio(tpl.text)}
+                      className="px-2.5 py-0.5 rounded-full bg-[#EFECE5] hover:bg-[#E4DFD4] text-[10.5px] font-medium text-[#3A3630] cursor-pointer"
+                    >
+                      + {tpl.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <textarea
-                rows={2}
+                rows={4}
+                maxLength={600}
                 value={formBio}
                 onChange={(e) => setFormBio(e.target.value)}
-                className="w-full px-4 py-3 rounded-2xl bg-white ring-1 ring-[#111111]/[0.08] text-sm text-[#111111] focus:outline-none"
+                placeholder={pick(locale, {
+                  en: 'Write 1–2 short paragraphs about your studio craft, materials, and sizing philosophy…',
+                  es: 'Escribe 1–2 párrafos sobre tu artesanía, materiales y filosofía de ajuste…',
+                  zh: '建议分 1–2 段介绍工作室的主打面料、版型特色与身高定制服务，访客可展开全文并一键语音收听…',
+                })}
+                className="w-full px-4 py-3 rounded-2xl bg-white ring-1 ring-[#111111]/[0.08] text-sm leading-relaxed text-[#111111] focus:outline-none"
               />
             </div>
 
@@ -1679,6 +2150,33 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
           </form>
         )}
       </section>
+
+      {/* 4-CHANNEL STUDIO MARKETING & 1-CLICK DEPLOY PREVIEW SHOWCASE */}
+      {marketingPreviewOpen && (
+        <StudioMarketingPreviewPanel
+          profile={profile}
+          looks={looks}
+          locale={locale}
+          sessionToken={sessionToken}
+          isPreviewDraft={isPreviewMode}
+          previewDraft={livePreviewDraft}
+          onUpdatePreviewDraft={
+            isPreviewMode
+              ? handleUpdateLivePreviewDraft
+              : (next) => {
+                  setIsUnclaimedHandle(true);
+                  handleUpdateLivePreviewDraft(next);
+                }
+          }
+          onClaimHandle={onOpenAuthModal}
+          onDownloadStoryCard={() => void handleDownloadCallingCard('portrait')}
+          onInspectLook={onInspectLook}
+          onOpenMcpHub={onOpenMcpHub}
+          onOpenUploadModal={onOpenUploadModal}
+          onOpenStudiosSampleRooms={onBack}
+          onOpenSupportModal={onOpenSupportModal}
+        />
+      )}
 
       {/* INCOMING BESPOKE FIT TICKETS */}
       {inquiries.length > 0 && (

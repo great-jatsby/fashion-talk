@@ -1,6 +1,6 @@
-import { v } from 'convex/values';
-import { mutation, query } from './_generated/server';
-import { resolveSession } from './auth';
+import { v, Infer } from 'convex/values';
+import { internalMutation, mutation, MutationCtx, query } from './_generated/server';
+import { resolveCanonicalStudioHandle, resolveSession } from './auth';
 import { garmentDnaValidator } from './schema';
 import {
   assertGlobalStorageWithinFreeTier,
@@ -10,6 +10,8 @@ import {
 
 const FREE_MAX_LOOKS_PER_STUDIO = 12;
 const PRO_FAIR_USE_MAX_LOOKS = 120;
+const GUEST_GLOBAL_MAX_PUBLISH_PER_HOUR = 20;
+const COMMENT_MAX_PER_HOUR_PER_LOOK = 30;
 const INQUIRY_MAX_PER_HOUR_PER_STUDIO = 8;
 
 function makeSlug(issueCode: string): string {
@@ -105,26 +107,32 @@ export const generateUploadUrl = mutation({
     purpose: v.optional(v.union(v.literal('design'), v.literal('avatar'))),
   },
   handler: async (ctx, args) => {
-    // 1. Hard 680MB free-tier safety ceiling + hourly upload burst circuit breaker
+    // 1. Require a valid authenticated studio session before issuing cloud `_storage` upload URLs
+    if (!args.sessionToken) {
+      throw new Error('AUTH_REQUIRED_FOR_UPLOAD: Sign in to upload studio photography to cloud storage.');
+    }
+    const resolved = await resolveSession(ctx, args.sessionToken);
+    if (!resolved) {
+      throw new Error('AUTH_REQUIRED_FOR_UPLOAD: Studio session expired. Please sign in again.');
+    }
+
+    // 2. Hard 680MB free-tier safety ceiling + hourly upload burst circuit breaker
     await assertGlobalStorageWithinFreeTier(ctx);
 
-    // 2. If authenticated, check studio look quota BEFORE issuing an upload URL
-    if (args.sessionToken && args.purpose !== 'avatar') {
-      const resolved = await resolveSession(ctx, args.sessionToken);
-      if (resolved) {
-        const cap =
-          resolved.user.plan === 'pro' ? PRO_FAIR_USE_MAX_LOOKS : FREE_MAX_LOOKS_PER_STUDIO;
-        const owned = await ctx.db
-          .query('designs')
-          .withIndex('by_author_handle', (q) =>
-            q.eq('authorHandle', `@${resolved.user.handle}`),
-          )
-          .take(cap + 1);
-        if (owned.length >= cap) {
-          throw new Error(
-            `STUDIO_LOOK_QUOTA: Studio @${resolved.user.handle} has reached its ${cap}-look cloud storage limit.`,
-          );
-        }
+    // 3. Check studio look quota BEFORE issuing a design upload URL
+    if (args.purpose !== 'avatar') {
+      const cap =
+        resolved.user.plan === 'pro' ? PRO_FAIR_USE_MAX_LOOKS : FREE_MAX_LOOKS_PER_STUDIO;
+      const owned = await ctx.db
+        .query('designs')
+        .withIndex('by_author_handle', (q) =>
+          q.eq('authorHandle', `@${resolved.user.handle}`),
+        )
+        .take(cap + 1);
+      if (owned.length >= cap) {
+        throw new Error(
+          `STUDIO_LOOK_QUOTA: Studio @${resolved.user.handle} has reached its ${cap}-look cloud storage limit.`,
+        );
       }
     }
 
@@ -132,113 +140,166 @@ export const generateUploadUrl = mutation({
   },
 });
 
+const publishDesignBaseArgs = {
+  issueCode: v.string(),
+  title: v.string(),
+  titleEn: v.string(),
+  voiceQuote: v.string(),
+  authorHandle: v.string(),
+  moodNote: v.optional(v.string()),
+  backdropMood: v.optional(v.string()),
+  remixedFromId: v.optional(v.string()),
+  remixedFromSlug: v.optional(v.string()),
+  remixedFromTitle: v.optional(v.string()),
+  remixedFromHandle: v.optional(v.string()),
+  dna: garmentDnaValidator,
+  customImageUrl: v.optional(v.string()),
+  customImageStorageId: v.optional(v.id('_storage')),
+  backImageUrl: v.optional(v.string()),
+  backImageStorageId: v.optional(v.id('_storage')),
+  detailImageUrl: v.optional(v.string()),
+  detailImageStorageId: v.optional(v.id('_storage')),
+  editorialIssue: v.optional(v.string()),
+  cutoutApplied: v.optional(v.boolean()),
+};
+
+const publishDesignPayloadValidator = v.object(publishDesignBaseArgs);
+
+async function insertValidatedDesign(
+  ctx: MutationCtx,
+  args: Infer<typeof publishDesignPayloadValidator>,
+  verifiedAuthorHandle: string,
+  authorPlan: 'free' | 'pro',
+) {
+  const normalizedAuthor = verifiedAuthorHandle.startsWith('@')
+    ? verifiedAuthorHandle
+    : `@${verifiedAuthorHandle}`;
+  const cleanTitle = args.title.trim().slice(0, 64) || 'Voice Couture Piece';
+  const cleanQuote = args.voiceQuote.trim().slice(0, 420);
+
+  const maxAllowedLooks =
+    authorPlan === 'pro' ? PRO_FAIR_USE_MAX_LOOKS : FREE_MAX_LOOKS_PER_STUDIO;
+  const existingByAuthor = await ctx.db
+    .query('designs')
+    .withIndex('by_author_handle', (q) => q.eq('authorHandle', normalizedAuthor))
+    .take(maxAllowedLooks + 1);
+  if (existingByAuthor.length >= maxAllowedLooks) {
+    throw new Error(
+      `FREE_TIER_LOOK_LIMIT: Studios on the ${authorPlan} tier include up to ${maxAllowedLooks} published looks to keep hosting $0-overage.`,
+    );
+  }
+
+  // Hard server-side byte & MIME validation (<= 360KB/image; auto-deletes oversized uploads!)
+  await Promise.all([
+    validateAndEnforceStorageBlob(ctx, args.customImageStorageId, MAX_DESIGN_IMAGE_BYTES),
+    validateAndEnforceStorageBlob(ctx, args.backImageStorageId, MAX_DESIGN_IMAGE_BYTES),
+    validateAndEnforceStorageBlob(ctx, args.detailImageStorageId, MAX_DESIGN_IMAGE_BYTES),
+  ]);
+
+  const allCount = (await ctx.db.query('designs').take(500)).length;
+  const nextCode = `FT-${String(allCount + 1).padStart(3, '0')}`;
+  const slug = makeSlug(nextCode);
+
+  if (args.remixedFromSlug) {
+    const parent = await ctx.db
+      .query('designs')
+      .withIndex('by_slug', (q) => q.eq('slug', args.remixedFromSlug!))
+      .first();
+    if (parent) {
+      await ctx.db.patch(parent._id, { remixes: parent.remixes + 1 });
+    }
+  }
+
+  const sanitizeHttpUrl = (u?: string) =>
+    u && !u.startsWith('data:') && u.length < 2048 ? u : undefined;
+
+  const id = await ctx.db.insert('designs', {
+    slug,
+    issueCode: nextCode,
+    title: cleanTitle,
+    titleEn: args.titleEn.trim().slice(0, 80) || cleanTitle,
+    voiceQuote: cleanQuote,
+    authorHandle: normalizedAuthor,
+    moodNote: args.moodNote?.trim().slice(0, 180) || undefined,
+    backdropMood: args.backdropMood ?? 'paper',
+    remixedFromId: args.remixedFromId,
+    remixedFromSlug: args.remixedFromSlug,
+    remixedFromTitle: args.remixedFromTitle,
+    remixedFromHandle: args.remixedFromHandle,
+    dna: args.dna,
+    customImageUrl: sanitizeHttpUrl(args.customImageUrl),
+    customImageStorageId: args.customImageStorageId,
+    backImageUrl: sanitizeHttpUrl(args.backImageUrl),
+    backImageStorageId: args.backImageStorageId,
+    detailImageUrl: sanitizeHttpUrl(args.detailImageUrl),
+    detailImageStorageId: args.detailImageStorageId,
+    editorialIssue: args.editorialIssue?.trim().slice(0, 32) || undefined,
+    cutoutApplied: args.cutoutApplied,
+    likes: 1,
+    remixes: 0,
+    featured: false,
+    createdAt: Date.now(),
+  });
+
+  return { id, slug, issueCode: nextCode };
+}
+
+export const publishDesignInternal = internalMutation({
+  args: publishDesignBaseArgs,
+  handler: async (ctx, args) => {
+    const cleanHandle = args.authorHandle.trim().replace(/^@+/, '').toLowerCase() || 'atelier_guest';
+    const owner = await ctx.db
+      .query('users')
+      .withIndex('by_handle', (q) => q.eq('handle', cleanHandle))
+      .first();
+    return await insertValidatedDesign(ctx, args, `@${cleanHandle}`, owner?.plan ?? 'free');
+  },
+});
+
 export const publishDesign = mutation({
   args: {
-    issueCode: v.string(),
-    title: v.string(),
-    titleEn: v.string(),
-    voiceQuote: v.string(),
-    authorHandle: v.string(),
-    moodNote: v.optional(v.string()),
-    backdropMood: v.optional(v.string()),
-    remixedFromId: v.optional(v.string()),
-    remixedFromSlug: v.optional(v.string()),
-    remixedFromTitle: v.optional(v.string()),
-    remixedFromHandle: v.optional(v.string()),
-    dna: garmentDnaValidator,
-    customImageUrl: v.optional(v.string()),
-    customImageStorageId: v.optional(v.id('_storage')),
-    backImageUrl: v.optional(v.string()),
-    backImageStorageId: v.optional(v.id('_storage')),
-    detailImageUrl: v.optional(v.string()),
-    detailImageStorageId: v.optional(v.id('_storage')),
-    editorialIssue: v.optional(v.string()),
-    cutoutApplied: v.optional(v.boolean()),
+    ...publishDesignBaseArgs,
+    sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const cleanHandle = args.authorHandle.trim().slice(0, 32) || '@atelier_guest';
-    const normalizedAuthor = cleanHandle.startsWith('@') ? cleanHandle : `@${cleanHandle}`;
-    const cleanTitle = args.title.trim().slice(0, 64) || 'Voice Couture Piece';
-    const cleanQuote = args.voiceQuote.trim().slice(0, 420);
+    const resolved = args.sessionToken ? await resolveSession(ctx, args.sessionToken) : null;
 
-    // Zero-burn public-good guardrail: cap free-tier published looks per studio to prevent storage spam
-    const bareHandle = normalizedAuthor.replace(/^@/, '').toLowerCase();
-    const authorUser = await ctx.db
-      .query('users')
-      .withIndex('by_handle', (q) => q.eq('handle', bareHandle))
-      .first();
-    const maxAllowedLooks =
-      authorUser?.plan === 'pro' ? PRO_FAIR_USE_MAX_LOOKS : FREE_MAX_LOOKS_PER_STUDIO;
-    const existingByAuthor = await ctx.db
-      .query('designs')
-      .withIndex('by_author_handle', (q) => q.eq('authorHandle', normalizedAuthor))
-      .take(maxAllowedLooks + 1);
-    if (existingByAuthor.length >= maxAllowedLooks) {
-      throw new Error(
-        `FREE_TIER_LOOK_LIMIT: Studios on the ${authorUser?.plan ?? 'free'} tier include up to ${maxAllowedLooks} published looks to keep hosting $0-overage.`,
+    if (resolved) {
+      // Authenticated studio: always attribute cleanly to the verified session owner's handle
+      const { sessionToken: _ignored, ...payload } = args;
+      return await insertValidatedDesign(
+        ctx,
+        payload,
+        `@${resolved.user.handle}`,
+        resolved.user.plan,
       );
     }
 
-    // Hard server-side byte & MIME validation (<= 360KB/image; auto-deletes oversized uploads!)
-    await Promise.all([
-      validateAndEnforceStorageBlob(ctx, args.customImageStorageId, MAX_DESIGN_IMAGE_BYTES),
-      validateAndEnforceStorageBlob(ctx, args.backImageStorageId, MAX_DESIGN_IMAGE_BYTES),
-      validateAndEnforceStorageBlob(ctx, args.detailImageStorageId, MAX_DESIGN_IMAGE_BYTES),
-    ]);
-
-    // Count existing designs for sequential public issue code
-    const allCount = (await ctx.db.query('designs').take(500)).length;
-    const nextCode = `FT-${String(allCount + 1).padStart(3, '0')}`;
-    const slug = makeSlug(nextCode);
-
-    // If remixed from an existing community design, bump its remix counter
-    if (args.remixedFromSlug) {
-      const parent = await ctx.db
-        .query('designs')
-        .withIndex('by_slug', (q) => q.eq('slug', args.remixedFromSlug!))
-        .first();
-      if (parent) {
-        await ctx.db.patch(parent._id, { remixes: parent.remixes + 1 });
-      }
+    // Unauthenticated guest publish: prevent registered studio handle impersonation & enforce hourly cap
+    const rawRequested = args.authorHandle.trim().slice(0, 32) || '@atelier_guest';
+    const resolvedStudio = await resolveCanonicalStudioHandle(ctx, rawRequested);
+    if (resolvedStudio.user) {
+      throw new Error(
+        `HANDLE_OWNERSHIP_REQUIRED: Sign in as @${resolvedStudio.user.handle} to publish under this registered studio handle.`,
+      );
     }
 
-    // Avoid storing massive base64 payloads directly in DB document; prefer storageId or https URL
-    const sanitizeHttpUrl = (u?: string) =>
-      u && !u.startsWith('data:') && u.length < 2048 ? u : undefined;
+    const oneHourAgo = Date.now() - 60 * 60 * 1000;
+    const recentDesigns = await ctx.db
+      .query('designs')
+      .withIndex('by_created', (q) => q.gte('createdAt', oneHourAgo))
+      .take(GUEST_GLOBAL_MAX_PUBLISH_PER_HOUR + 1);
+    if (recentDesigns.length >= GUEST_GLOBAL_MAX_PUBLISH_PER_HOUR) {
+      throw new Error('RATE_LIMIT_GUEST_PUBLISH: Hourly community guest publish cap reached. Sign in to publish directly.');
+    }
 
-    const safeImageUrl = sanitizeHttpUrl(args.customImageUrl);
-    const safeBackImageUrl = sanitizeHttpUrl(args.backImageUrl);
-    const safeDetailImageUrl = sanitizeHttpUrl(args.detailImageUrl);
+    const safeGuestHandle =
+      resolvedStudio.normalized && resolvedStudio.normalized !== 'atelier_guest'
+        ? `@${resolvedStudio.normalized}`
+        : '@atelier_guest';
 
-    const id = await ctx.db.insert('designs', {
-      slug,
-      issueCode: nextCode,
-      title: cleanTitle,
-      titleEn: args.titleEn.trim().slice(0, 80) || cleanTitle,
-      voiceQuote: cleanQuote,
-      authorHandle: cleanHandle.startsWith('@') ? cleanHandle : `@${cleanHandle}`,
-      moodNote: args.moodNote?.trim().slice(0, 180) || undefined,
-      backdropMood: args.backdropMood ?? 'paper',
-      remixedFromId: args.remixedFromId,
-      remixedFromSlug: args.remixedFromSlug,
-      remixedFromTitle: args.remixedFromTitle,
-      remixedFromHandle: args.remixedFromHandle,
-      dna: args.dna,
-      customImageUrl: safeImageUrl,
-      customImageStorageId: args.customImageStorageId,
-      backImageUrl: safeBackImageUrl,
-      backImageStorageId: args.backImageStorageId,
-      detailImageUrl: safeDetailImageUrl,
-      detailImageStorageId: args.detailImageStorageId,
-      editorialIssue: args.editorialIssue?.trim().slice(0, 32) || undefined,
-      cutoutApplied: args.cutoutApplied,
-      likes: 1,
-      remixes: 0,
-      featured: false,
-      createdAt: Date.now(),
-    });
-
-    return { id, slug, issueCode: nextCode };
+    const { sessionToken: _ignored, ...payload } = args;
+    return await insertValidatedDesign(ctx, payload, safeGuestHandle, 'free');
   },
 });
 
@@ -307,17 +368,42 @@ export const addComment = mutation({
     designSlug: v.string(),
     authorHandle: v.string(),
     body: v.string(),
+    sessionToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const cleanBody = args.body.trim().slice(0, 220);
     if (!cleanBody) return null;
-    const rawHandle = args.authorHandle.trim().slice(0, 28) || '@atelier_guest';
-    const handle = rawHandle.startsWith('@') ? rawHandle : `@${rawHandle}`;
+
+    const now = Date.now();
+    const oneHourAgo = now - 60 * 60 * 1000;
+    const recent = await ctx.db
+      .query('comments')
+      .withIndex('by_design_slug', (q) =>
+        q.eq('designSlug', args.designSlug).gte('createdAt', oneHourAgo),
+      )
+      .take(COMMENT_MAX_PER_HOUR_PER_LOOK + 1);
+    if (recent.length >= COMMENT_MAX_PER_HOUR_PER_LOOK) {
+      throw new Error('RATE_LIMIT_COMMENT: Too many comments on this look in the last hour.');
+    }
+
+    let handle = '@atelier_guest';
+    const resolved = args.sessionToken ? await resolveSession(ctx, args.sessionToken) : null;
+    if (resolved) {
+      handle = `@${resolved.user.handle}`;
+    } else {
+      const rawHandle = args.authorHandle.trim().slice(0, 28) || '@atelier_guest';
+      const resolvedStudio = await resolveCanonicalStudioHandle(ctx, rawHandle);
+      // Prevent unauthenticated comment spoofing of registered studios
+      if (!resolvedStudio.user && resolvedStudio.normalized) {
+        handle = `@${resolvedStudio.normalized}`;
+      }
+    }
+
     const id = await ctx.db.insert('comments', {
       designSlug: args.designSlug,
       authorHandle: handle,
       body: cleanBody,
-      createdAt: Date.now(),
+      createdAt: now,
     });
     return { id };
   },
@@ -337,7 +423,8 @@ export const submitStudioInquiry = mutation({
     fitScoreBefore: v.number(),
   },
   handler: async (ctx, args) => {
-    const cleanStudio = args.studioHandle.trim().replace(/^@/, '').toLowerCase().slice(0, 32) || 'atelier';
+    const resolvedStudio = await resolveCanonicalStudioHandle(ctx, args.studioHandle);
+    const cleanStudio = resolvedStudio.canonicalHandle || 'atelier';
     const now = Date.now();
     const oneHourAgo = now - 60 * 60 * 1000;
     const recent = await ctx.db
@@ -366,9 +453,22 @@ export const submitStudioInquiry = mutation({
 });
 
 export const listStudioInquiries = query({
-  args: { studioHandle: v.string() },
+  args: {
+    studioHandle: v.string(),
+    sessionToken: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
-    const cleanStudio = args.studioHandle.trim().replace(/^@/, '').toLowerCase();
+    // Buyer email & bespoke fit tickets contain PII — strictly require studio owner authentication!
+    if (!args.sessionToken) return [];
+    const resolved = await resolveSession(ctx, args.sessionToken);
+    if (!resolved) return [];
+
+    const resolvedStudio = await resolveCanonicalStudioHandle(ctx, args.studioHandle);
+    const cleanStudio = resolvedStudio.canonicalHandle;
+    if (!cleanStudio || resolved.user.handle !== cleanStudio) {
+      return [];
+    }
+
     return await ctx.db
       .query('studioInquiries')
       .withIndex('by_studio', (q) => q.eq('studioHandle', cleanStudio))

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Heart,
   Loader2,
   Ruler,
   Scissors,
@@ -19,6 +20,7 @@ import { renderWillItDragCard } from '../engine/posterRenderer';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { FashionDesign, Locale } from '../types/fashion';
 import { GarmentImage } from './GarmentImage';
+import type { SupportModalFocus } from './SupportProjectModal';
 
 interface WillItDragModalProps {
   open: boolean;
@@ -26,6 +28,7 @@ interface WillItDragModalProps {
   defaultHeightCm?: number;
   locale: Locale;
   onAutoTailorHem?: (prompt: string) => void;
+  onOpenSupportModal?: (focus?: SupportModalFocus) => void;
   onNotify: (msg: string) => void;
   onClose: () => void;
 }
@@ -41,6 +44,7 @@ export const WillItDragModal: React.FC<WillItDragModalProps> = ({
   defaultHeightCm = 158,
   locale,
   onAutoTailorHem,
+  onOpenSupportModal,
   onNotify,
   onClose,
 }) => {
@@ -427,6 +431,29 @@ export const WillItDragModal: React.FC<WillItDragModalProps> = ({
             </span>
           </button>
         </div>
+
+        {onOpenSupportModal && (
+          <div className="pt-2 border-t border-[var(--whisper-line)] flex items-center justify-between gap-2 text-[11.5px] ft-muted">
+            <span className="truncate">
+              {pick(locale, {
+                en: 'Free tracker-free fit physics — sustained by community patrons.',
+                es: 'Física de tallas 100% gratuita sostenida por la comunidad.',
+                zh: '零广告追踪的开源身形引擎，由社区赞助与独立工作室共同维持。',
+              })}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenSupportModal('patron');
+              }}
+              className="text-[var(--signal-vermilion)] font-medium hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <Heart className="w-3 h-3 fill-current" />
+              <span>{pick(locale, { en: 'Support · Pro', es: 'Apoyar · Pro', zh: '支持 / Pro' })}</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>,
     document.body,

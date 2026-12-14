@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Sparkles,
   Store,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import { CREATOR_CONFIG, ENV_CONFIG, IS_STAGING, SUPPORT_CONFIG } from '../config/creator';
@@ -23,9 +24,12 @@ import {
 } from '../engine/convexBridge';
 import { AuthSessionState, CommerceReadinessStatus, Locale } from '../types/fashion';
 
+export type SupportModalFocus = 'patron' | 'studio_pro' | 'sponsor';
+
 interface SupportProjectModalProps {
   open: boolean;
   locale: Locale;
+  initialFocus?: SupportModalFocus;
   authSession?: AuthSessionState | null;
   sessionToken?: string | null;
   onRequireAuth?: () => void;
@@ -35,13 +39,14 @@ interface SupportProjectModalProps {
 /**
  * Fashion Talk — Enterprise Multi-Business Isolated Commerce & Public-Good Patronage Modal:
  * 1. Core ToC exploration, iterations, fit checks, CAD .DXF export, and @handle calling card stay 100% FREE forever.
- * 2. Enforces "先接通回调，再开放正式收款入口": checks live `webhookConfigured` from Convex before unlocking paid checkouts.
- * 3. Server-issued single-owner `ftchk_<32hex>` `client_reference_id` bindings for Studio Pro & Patron badges.
- * 4. Short-lived authenticated Billing Portal Sessions (`createStudioProPortalSession`) — zero static login portal links.
+ * 2. Context-aware `initialFocus` highlights & scrolls directly to Patron, Studio Pro, or Sponsor on mobile & desktop.
+ * 3. Interactive Monthly ($5/mo) <-> Annual ($49/yr, save $11) preview + clear merchant return-saved ROI proof.
+ * 4. Server-issued single-owner `ftchk_<32hex>` `client_reference_id` bindings & isolated non-default Portal Sessions.
  */
 export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
   open,
   locale,
+  initialFocus = 'patron',
   authSession,
   sessionToken,
   onRequireAuth,
@@ -51,6 +56,10 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
   const [statusLoading, setStatusLoading] = useState(false);
   const [busyAction, setBusyAction] = useState<'patron' | 'studio_pro' | 'portal' | null>(null);
   const [commerceNotice, setCommerceNotice] = useState<string | null>(null);
+  const [billingCyclePreview, setBillingCyclePreview] = useState<'annual' | 'monthly'>('annual');
+
+  const proCardRef = useRef<HTMLDivElement | null>(null);
+  const sponsorCardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -72,18 +81,27 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
         setStatusLoading(false);
       }
     });
+
+    // Smoothly bring focused tier into view on mobile bottom sheets
+    const timer = window.setTimeout(() => {
+      if (initialFocus === 'studio_pro' && proCardRef.current) {
+        proCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } else if (initialFocus === 'sponsor' && sponsorCardRef.current) {
+        sponsorCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }, 120);
+
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [open]);
+  }, [open, initialFocus]);
 
   if (!open) return null;
 
   const isPro = authSession?.user.plan === 'pro';
   const hasBoundPortal = Boolean(authSession?.user.hasStripePortal || isPro);
   const webhookReady = Boolean(commerceStatus?.webhookConfigured);
-  // Follow "先接通回调，再开放正式收款入口": Studio Pro ALWAYS requires active webhook callback;
-  // Production one-time links also wait for active webhook callback so every event is tracked cleanly.
   const canOpenOneTimeCheckout = IS_STAGING
     ? Boolean(SUPPORT_CONFIG.patronDonationUrl)
     : webhookReady && Boolean(SUPPORT_CONFIG.patronDonationUrl);
@@ -219,9 +237,9 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
     if (res.error === 'CROSS_BUSINESS_ISOLATION_REQUIRED') {
       setCommerceNotice(
         pick(locale, {
-          en: 'Account isolation guard: this Stripe Customer shares records with another external service. Contact support@fashiontalk.app for isolated billing assistance.',
+          en: 'Account isolation guard: this Stripe Customer shares records with an external billing profile. Contact support@fashiontalk.app for isolated billing assistance.',
           es: 'Protección de aislamiento de cuenta: contacta a support@fashiontalk.app.',
-          zh: '多业务客户隔离保护已触发：该客户包含同账户下其他业务记录，请联系 support@fashiontalk.app 独立处理。',
+          zh: '多业务客户隔离保护已触发：该客户包含外部订阅记录，请联系 support@fashiontalk.app 独立处理。',
         }),
       );
       return;
@@ -251,9 +269,13 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
     window.open(SUPPORT_CONFIG.sponsorInquiryUrl, '_blank', 'noopener,noreferrer');
   };
 
+  const patronFocused = initialFocus === 'patron';
+  const proFocused = initialFocus === 'studio_pro';
+  const sponsorFocused = initialFocus === 'sponsor';
+
   return createPortal(
     <div
-      className="fixed inset-0 z-[84] bg-black/45 backdrop-blur-[6px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[84] bg-black/48 backdrop-blur-[7px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -265,40 +287,31 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
           zh: '支持 Fashion Talk 公益项目与工作室商业计划',
         })}
         onClick={(e) => e.stopPropagation()}
-        className="gallery-modal w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-6 sm:p-8 space-y-5 animate-sheet-up sm:animate-modal-pop"
+        className="gallery-modal w-full sm:max-w-2xl max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 sm:p-8 pb-safe space-y-5 animate-sheet-up sm:animate-modal-pop"
       >
+        {/* Mobile Drag Handle Pill */}
+        <div className="sm:hidden w-10 h-1 rounded-full bg-[var(--ink)]/15 mx-auto -mt-1" />
+
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--signal-vermilion)] inline-flex items-center gap-1.5">
-                <Heart className="w-3.5 h-3.5 fill-current" />
-                <span>
-                  {pick(locale, {
-                    en: 'Public-Good Open Fashion Infrastructure',
-                    es: 'Infraestructura Abierta de Moda',
-                    zh: '开源公益时尚基础设施 · 可持续运营计划',
-                  })}
-                </span>
-              </p>
-              {IS_STAGING && (
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 text-[10px] font-mono-tech font-semibold">
-                  STRIPE SANDBOX (TEST ONLY)
-                </span>
-              )}
-            </div>
-            <h2 className="text-xl sm:text-2xl font-semibold tracking-[-0.025em]">
+            {IS_STAGING && (
+              <span className="inline-block px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 text-[10px] font-mono-tech font-semibold">
+                STRIPE SANDBOX (TEST ONLY)
+              </span>
+            )}
+            <h2 className="font-couture text-2xl sm:text-3xl font-medium tracking-[-0.02em] leading-tight">
               {pick(locale, {
-                en: 'Free for everyone. Sustained by patrons & independent studios.',
-                es: 'Gratis para todos. Sostenido por mecenas y estudios independientes.',
-                zh: '大众永久免费使用，由社区赞助者与专业工作室共同支撑。',
+                en: 'Free for everyone. Sustained by patrons & studios.',
+                es: 'Gratis para todos. Sostenido por mecenas y estudios.',
+                zh: '大众永久免费，由赞助者与专业工作室共同支撑。',
               })}
             </h2>
-            <p className="text-xs ft-secondary leading-relaxed max-w-xl">
+            <p className="text-xs ft-secondary max-w-xl">
               {pick(locale, {
-                en: `Built independently by ${CREATOR_CONFIG.creatorName} (${CREATOR_CONFIG.creatorHandle}). Fit physics, 2D cutout, and 1:1 .DXF CAD patterns run locally at $0 platform AI token cost — every contribution directly sustains domain & edge hosting.`,
-                es: `Construido por ${CREATOR_CONFIG.creatorName} (${CREATOR_CONFIG.creatorHandle}) con $0 gasto en tokens de IA: cada aporte sostiene directamente el dominio, servidores y mejoras continuas.`,
-                zh: `由 ${CREATOR_CONFIG.creatorName}（${CREATOR_CONFIG.creatorHandle}）独立打造。得益于本地确定性版型引擎、零服务器字节 .DXF 纸样导出与用户自带 AI 架构，每一份赞助或订阅都 100% 用于域名与边缘节点持续运维。`,
+                en: `Built by ${CREATOR_CONFIG.creatorName} (${CREATOR_CONFIG.creatorHandle}) — 100% of contributions fund open domain & edge hosting.`,
+                es: `Construido por ${CREATOR_CONFIG.creatorName} (${CREATOR_CONFIG.creatorHandle}) — cada aporte sostiene el dominio y servidores.`,
+                zh: `由 ${CREATOR_CONFIG.creatorName}（${CREATOR_CONFIG.creatorHandle}）独立构建，100% 款项用于域名与边缘节点持续运维。`,
               })}
             </p>
           </div>
@@ -312,7 +325,7 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
           </button>
         </div>
 
-        {/* Callback-First Readiness Banner (automatically disappears once STRIPE_WEBHOOK_SECRET is injected!) */}
+        {/* Callback-First Readiness Banner */}
         {!statusLoading && commerceStatus && !commerceStatus.webhookConfigured && (
           <div className="rounded-2xl px-4 py-3 bg-amber-500/10 border border-amber-600/20 flex items-start gap-2.5 text-xs text-[var(--ink)]">
             <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
@@ -345,7 +358,11 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
         {/* Two Clean Cards: Community Patronage vs Studio Pro */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Card 1: Public-Good Donation */}
-          <div className="rounded-2xl ft-card p-5 flex flex-col justify-between space-y-4">
+          <div
+            className={`rounded-2xl ft-card p-5 flex flex-col justify-between space-y-4 transition-shadow ${
+              patronFocused ? 'ring-1.5 ring-[var(--pill-active-ring)]' : ''
+            }`}
+          >
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="px-2.5 py-0.5 rounded-full ft-wash text-[11px] font-medium">
@@ -356,7 +373,7 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
                 </span>
               </div>
 
-              <h3 className="text-base font-semibold">
+              <h3 className="font-couture text-xl font-medium">
                 {pick(locale, {
                   en: 'Buy the Atelier a Roll of Linen',
                   es: 'Invita un Rollo de Lino al Atelier',
@@ -428,28 +445,71 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
           </div>
 
           {/* Card 2: Studio Pro Micro-Subscription */}
-          <div className="rounded-2xl ft-card p-5 flex flex-col justify-between space-y-4 ring-1 ring-[var(--signal-vermilion)]/25">
+          <div
+            ref={proCardRef}
+            className={`rounded-2xl ft-card p-5 flex flex-col justify-between space-y-4 transition-shadow ${
+              proFocused
+                ? 'ring-2 ring-[var(--signal-vermilion)]/60'
+                : 'ring-1 ring-[var(--signal-vermilion)]/25'
+            }`}
+          >
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="px-2.5 py-0.5 rounded-full bg-[var(--signal-vermilion)]/12 text-[var(--signal-vermilion)] text-[11px] font-semibold inline-flex items-center gap-1">
                   <Award className="w-3 h-3" />
                   <span>Studio Pro</span>
                 </span>
-                <span className="text-sm font-semibold">
-                  $5<span className="text-xs font-normal ft-muted">/mo</span>
-                  <span className="text-[11px] font-normal text-[var(--signal-sage)] ml-1.5">
-                    · $49/yr (-$11)
-                  </span>
-                </span>
+
+                {/* Interactive Monthly <-> Annual Savings Preview Toggle */}
+                <div className="inline-flex items-center p-0.5 rounded-full ft-wash text-[10.5px]">
+                  <button
+                    type="button"
+                    onClick={() => setBillingCyclePreview('monthly')}
+                    className={`px-2 py-0.5 rounded-full cursor-pointer ${
+                      billingCyclePreview === 'monthly' ? 'ft-pill-active' : 'ft-muted'
+                    }`}
+                  >
+                    $5/mo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBillingCyclePreview('annual')}
+                    className={`px-2 py-0.5 rounded-full cursor-pointer ${
+                      billingCyclePreview === 'annual'
+                        ? 'ft-pill-active text-[var(--signal-sage)]'
+                        : 'ft-muted'
+                    }`}
+                  >
+                    $49/yr (-$11)
+                  </button>
+                </div>
               </div>
 
-              <h3 className="text-base font-semibold">
-                {pick(locale, {
-                  en: 'Verified Calling Card & Store Growth',
-                  es: 'Tarjeta Verificada y Tienda Pro',
-                  zh: '独立工作室认证名片与电商店铺版',
-                })}
-              </h3>
+              <div>
+                <h3 className="font-couture text-xl font-medium">
+                  {pick(locale, {
+                    en: 'Verified Calling Card & Store Growth',
+                    es: 'Tarjeta Verificada y Tienda Pro',
+                    zh: '独立工作室认证名片与电商店铺版',
+                  })}
+                </h3>
+                <p className="text-[11px] text-[var(--signal-sage)] font-medium mt-0.5 inline-flex items-center gap-1">
+                  <TrendingUp className="w-3 h-3 shrink-0" />
+                  <span>
+                    {billingCyclePreview === 'annual'
+                      ? pick(locale, {
+                          en: '~$4.08/mo billed annually ($49/yr, 2 months free on Stripe)',
+                          es: '~$4.08/mes facturado anual ($49/año, ahorra $11)',
+                          zh: '折合 ~$4.08/月（Stripe 结账页一键切 $49/年，立省 2 个月）',
+                        })
+                      : pick(locale, {
+                          en: '$5/mo flexible monthly — 1 prevented return (~$32) pays for 6+ months',
+                          es: '$5/mes flexible — 1 devolución evitada (~$32) cubre 6+ meses',
+                          zh: '$5/月灵活订阅——少退 1 单运费与整烫损耗（~$32）即回本半年',
+                        })}
+                  </span>
+                </p>
+              </div>
 
               <ul className="space-y-2 text-xs ft-secondary">
                 <li className="flex items-start gap-2">
@@ -466,9 +526,9 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
                   <Check className="w-3.5 h-3.5 text-[var(--signal-sage)] shrink-0 mt-0.5" />
                   <span>
                     {pick(locale, {
-                      en: 'White-label 1-line Shopify Fit-Checker SDK & vanity subdomain protection',
-                      es: 'Widget de tallas marca blanca para Shopify y subdominio protegido',
-                      zh: '无水印白标版独立站一行代码防退货组件 + 专属子域名长期保护',
+                      en: 'White-label 1-line Shopify Fit-Checker SDK (?wl=1) & vanity subdomain protection',
+                      es: 'Widget de tallas marca blanca para Shopify (?wl=1) y subdominio protegido',
+                      zh: '无水印白标版独立站一行代码防退货组件（?wl=1）+ 专属子域名长期保护',
                     })}
                   </span>
                 </li>
@@ -478,7 +538,7 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
                     {pick(locale, {
                       en: 'Applicable taxes calculated at checkout · Promo codes accepted · Cancel anytime',
                       es: 'Impuestos aplicables al pagar · Códigos promocionales · Cancela cuando quieras',
-                      zh: '适用税费于结账页另计 · 支持优惠码 · 随时可在自助门户切换年付或期末取消',
+                      zh: '适用税费于结账页另计 · 支持优惠码 · 随时可在专属自助门户切换年付或期末取消',
                     })}
                   </span>
                 </li>
@@ -522,15 +582,21 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
                   <span>
                     {!authSession
                       ? pick(locale, {
-                          en: 'Sign In to Bind & Claim Studio Pro ($5/mo)',
-                          es: 'Inicia Sesión para Activar Studio Pro ($5/mes)',
+                          en: 'Sign In to Bind & Claim Studio Pro',
+                          es: 'Inicia Sesión para Activar Studio Pro',
                           zh: '登录并绑定工作室以开通 Studio Pro',
                         })
-                      : pick(locale, {
-                          en: 'Claim Studio Pro ($5/mo · $49/yr)',
-                          es: 'Activar Studio Pro ($5/mes · $49/año)',
-                          zh: '开通 Studio Pro（$5/月 · 年付省 $11）',
-                        })}
+                      : billingCyclePreview === 'annual'
+                        ? pick(locale, {
+                            en: 'Claim Studio Pro ($49/yr · Save $11)',
+                            es: 'Activar Studio Pro ($49/año · Ahorra $11)',
+                            zh: '前往开通 Studio Pro（年付 $49 省 $11）',
+                          })
+                        : pick(locale, {
+                            en: 'Claim Studio Pro ($5/mo · Switchable)',
+                            es: 'Activar Studio Pro ($5/mes)',
+                            zh: '前往开通 Studio Pro（$5/月，可切年付）',
+                          })}
                   </span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
@@ -563,7 +629,12 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
         </div>
 
         {/* Ethical Issue Sponsorship Strip ($199 One-Time) */}
-        <div className="rounded-2xl ft-wash p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div
+          ref={sponsorCardRef}
+          className={`rounded-2xl ft-wash p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+            sponsorFocused ? 'ring-1.5 ring-[var(--pill-active-ring)]' : ''
+          }`}
+        >
           <div className="flex items-start gap-2.5">
             <ShieldCheck className="w-4 h-4 text-[var(--signal-sage)] shrink-0 mt-0.5" />
             <div>
