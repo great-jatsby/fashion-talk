@@ -22,7 +22,7 @@
     "media:r2": "node scripts/upload-demo-to-r2.mjs"
   },
   "dependencies": {
-    "convex": "^1.51.1",
+    "convex": "^1.51.2",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
