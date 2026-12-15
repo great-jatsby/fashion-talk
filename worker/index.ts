@@ -1,3 +1,5 @@
+import { classifyStaticAssetResponse } from '../src/engine/assetIntegrity';
+
 interface Env {
   ASSETS: Fetcher;
   APP_ENV?: string;
@@ -1120,11 +1122,28 @@ export default {
       );
     }
 
-    // Default static SPA asset serving with edge-grade cache headers
+    // Default static SPA asset serving with MIME non-poisoning guard (Invariant I-19)
     const assetRes = await env.ASSETS.fetch(request);
     if (url.pathname.startsWith('/assets/')) {
+      const classification = classifyStaticAssetResponse(
+        url.pathname,
+        assetRes.status,
+        assetRes.headers.get('Content-Type'),
+      );
+      if (!classification.valid) {
+        return withSecurityHeaders(
+          new Response('Asset Not Found', {
+            status: classification.status,
+            headers: {
+              'Content-Type': 'text/plain; charset=utf-8',
+              'Cache-Control': classification.cacheControl,
+            },
+          }),
+          appEnv,
+        );
+      }
       const headers = new Headers(assetRes.headers);
-      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+      headers.set('Cache-Control', classification.cacheControl);
       return withSecurityHeaders(
         new Response(assetRes.body, { status: assetRes.status, statusText: assetRes.statusText, headers }),
         appEnv,

@@ -1,6 +1,10 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  classifyStaticAssetResponse,
+  isTypedStaticAssetPath,
+} from '../assetIntegrity';
+import {
   buildCandidateHandleSuggestions,
   normalizeHandle,
   RESERVED_HANDLES,
@@ -1768,6 +1772,49 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
         expect(invocations).toBe(1);
       }),
       { numRuns: 40 },
+    );
+  });
+
+  it('I-19 & Bug B20: Static Asset MIME Non-Poisoning Invariant (SPA text/html fallback never receives immutable cache or SW persistence)', () => {
+    const arbAssetName = fc.stringMatching(/^[a-zA-Z0-9_-]{3,28}$/);
+    const arbCodeExt = fc.constantFrom('.js', '.mjs', '.css', '.wasm', '.js.map');
+    const arbHtmlCt = fc.constantFrom(
+      'text/html',
+      'text/html; charset=utf-8',
+      'TEXT/HTML; CHARSET=UTF-8',
+    );
+    const arbValidCt = fc.constantFrom(
+      'application/javascript; charset=utf-8',
+      'text/javascript',
+      'text/css; charset=utf-8',
+      'application/wasm',
+      'application/json',
+    );
+
+    fc.assert(
+      fc.property(arbAssetName, arbCodeExt, arbHtmlCt, (name, ext, htmlCt) => {
+        const pathname = `/assets/${name}${ext}`;
+        expect(isTypedStaticAssetPath(pathname)).toBe(true);
+        const res = classifyStaticAssetResponse(pathname, 200, htmlCt);
+        expect(res.valid).toBe(false);
+        expect(res.shouldPersistInCache).toBe(false);
+        expect(res.status).toBe(404);
+        expect(res.cacheControl).toContain('no-store');
+        expect(res.cacheControl).not.toContain('immutable');
+      }),
+      { numRuns: 100 },
+    );
+
+    fc.assert(
+      fc.property(arbAssetName, arbCodeExt, arbValidCt, (name, ext, validCt) => {
+        const pathname = `/assets/${name}${ext}`;
+        const res = classifyStaticAssetResponse(pathname, 200, validCt);
+        expect(res.valid).toBe(true);
+        expect(res.shouldPersistInCache).toBe(true);
+        expect(res.status).toBe(200);
+        expect(res.cacheControl).toBe('public, max-age=31536000, immutable');
+      }),
+      { numRuns: 100 },
     );
   });
 });
