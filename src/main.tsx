@@ -4,6 +4,24 @@ import { App } from './App';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import './index.css';
 
+// Graceful one-shot recovery when an open tab navigates to a lazy chunk across a fresh deployment
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    try {
+      const key = 'ft_preload_reload_ts';
+      const last = Number(window.sessionStorage.getItem(key) || '0');
+      const now = Date.now();
+      if (now - last > 15_000) {
+        event.preventDefault();
+        window.sessionStorage.setItem(key, String(now));
+        window.location.reload();
+      }
+    } catch {
+      // Fall back to AppErrorBoundary if sessionStorage is unavailable
+    }
+  });
+}
+
 // Register PWA Service Worker ONLY on real HTTPS deployments (never on localhost, where stopping
 // a dev preview server would leave a zombie cached shell with broken uncached images!)
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {

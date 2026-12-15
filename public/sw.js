@@ -3,7 +3,7 @@
  * - Stale-while-revalidate for static bundles, editorial looks, and brand icons
  * - Strict bypass for /api/*, /embed/*, Convex realtime endpoints, and non-GET requests
  */
-const CACHE_NAME = 'fashion-talk-v16-shell';
+const CACHE_NAME = 'fashion-talk-v17-shell';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
@@ -85,18 +85,30 @@ self.addEventListener('fetch', (event) => {
     url.pathname === '/manifest.webmanifest';
 
   if (isStaticAsset) {
+    const isCodeOrStyle = /\.(?:m?js|css|wasm|map)$/i.test(url.pathname);
+    const hasValidMime = (res) => {
+      if (!res || !res.ok) return false;
+      if (!isCodeOrStyle) return true;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      return !ct.includes('text/html');
+    };
+
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
         cache.match(request).then((cached) => {
+          const validCached = hasValidMime(cached) ? cached : null;
+          if (cached && !validCached) {
+            cache.delete(request).catch(() => undefined);
+          }
           const networkPromise = fetch(request)
             .then((networkRes) => {
-              if (networkRes && networkRes.ok) {
+              if (hasValidMime(networkRes)) {
                 cache.put(request, networkRes.clone()).catch(() => undefined);
               }
               return networkRes;
             })
-            .catch(() => cached);
-          return cached || networkPromise;
+            .catch(() => validCached);
+          return validCached || networkPromise;
         }),
       ),
     );

@@ -87,7 +87,11 @@ const STAGING_RULESET = {
   rules: [{ type: 'deletion' }, { type: 'non_fast_forward' }],
 };
 
-function ghApi(endpoint, { method = 'GET', body } = {}) {
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function ghApi(endpoint, { method = 'GET', body, retries = 5 } = {}) {
   const args = [
     'api',
     '-H',
@@ -103,23 +107,33 @@ function ghApi(endpoint, { method = 'GET', body } = {}) {
     args.push('--input', '-');
     opts.input = JSON.stringify(body);
   }
-  try {
-    const out = execFileSync('gh', args, opts).trim();
-    return { ok: true, data: out ? JSON.parse(out) : null };
-  } catch (err) {
-    const stderr = String(err.stderr || err.message || '').trim();
-    const stdout = String(err.stdout || '').trim();
-    let parsed = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      parsed = stdout ? JSON.parse(stdout) : null;
-    } catch {
-      parsed = null;
+      const out = execFileSync('gh', args, opts).trim();
+      return { ok: true, data: out ? JSON.parse(out) : null };
+    } catch (err) {
+      const stderr = String(err.stderr || err.message || '').trim();
+      const stdout = String(err.stdout || '').trim();
+      let parsed = null;
+      try {
+        parsed = stdout ? JSON.parse(stdout) : null;
+      } catch {
+        parsed = null;
+      }
+      const message = parsed?.message || stderr || 'Unknown gh api error';
+      // GitHub briefly locks a repository for ~1-4s right after flipping PRIVATE -> PUBLIC
+      if (/repository has been locked/i.test(message) && attempt < retries) {
+        const delay = 1200 * (attempt + 1);
+        console.log(`  … Waiting ${delay}ms for GitHub visibility transition lock to release...`);
+        sleepMs(delay);
+        continue;
+      }
+      return {
+        ok: false,
+        error: message,
+        raw: parsed,
+      };
     }
-    return {
-      ok: false,
-      error: parsed?.message || stderr || 'Unknown gh api error',
-      raw: parsed,
-    };
   }
 }
 
