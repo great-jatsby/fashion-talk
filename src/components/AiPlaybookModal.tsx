@@ -2,15 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowUpRight,
+  Award,
   Check,
   Copy,
   IdCard,
   Megaphone,
-  Sparkles,
   Terminal,
   Wand2,
   X,
 } from 'lucide-react';
+import type { SupportModalFocus } from './SupportProjectModal';
 import {
   buildAiCreationAndMarketingPlaybook,
 } from '../data/aiShowcaseCases';
@@ -28,6 +29,7 @@ interface AiPlaybookModalProps {
   locale: Locale;
   onOpenMyCard?: (handle: string) => void;
   onOpenProtocolHub?: () => void;
+  onOpenSupportModal?: (focus?: SupportModalFocus) => void;
   onClose: () => void;
 }
 
@@ -50,6 +52,7 @@ export const AiPlaybookModal: React.FC<AiPlaybookModalProps> = ({
   locale,
   onOpenMyCard,
   onOpenProtocolHub,
+  onOpenSupportModal,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<PlaybookStepTab>('visual-recipe');
@@ -113,33 +116,24 @@ export const AiPlaybookModal: React.FC<AiPlaybookModalProps> = ({
           zh: '用你自己的 AI 复刻同款效果并借数字名片宣发',
         })}
         onClick={(e) => e.stopPropagation()}
-        className="gallery-modal w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-6 sm:p-8 space-y-5 animate-sheet-up sm:animate-modal-pop"
+        className="gallery-modal w-full sm:max-w-2xl max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 sm:p-8 pb-safe space-y-5 animate-sheet-up sm:animate-modal-pop"
       >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-[var(--ink)]/15 mx-auto -mt-1" />
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <p className="text-[11px] font-mono-tech uppercase tracking-[0.15em] text-[var(--signal-vermilion)] inline-flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>
-                {pick(locale, {
-                  en: 'OPEN PUBLIC-GOOD AI RECIPE & MARKETING KIT',
-                  es: 'RECETA ABIERTA IA Y KIT DE MARKETING',
-                  zh: '开源公益 AI 创作配方 · 个人名片引流手册',
-                })}
-              </span>
-            </p>
+          <div className="space-y-1">
             <h2 className="font-couture text-2xl sm:text-3xl font-medium leading-tight">
               {pick(locale, {
-                en: 'Create this with your own AI. Promote with your Calling Card.',
-                es: 'Créalo con tu propia IA. Promociónalo con tu Tarjeta Digital.',
-                zh: '用你自己的 AI 做出同款大片，用专属名片沉淀流量。',
+                en: 'Replicate with your AI & Calling Card.',
+                es: 'Créalo con tu IA y promociona tu Tarjeta.',
+                zh: '用你自己的 AI 复刻，并用专属名片引流。',
               })}
             </h2>
-            <p className="text-xs ft-secondary leading-relaxed">
+            <p className="text-xs ft-secondary">
               {pick(locale, {
-                en: `Fashion Talk is an open public-good showcase: we pre-verified this workflow on “${garmentTitle}” so you can copy the exact recipe into your own AI at $0 platform fee, publish to your @handle card, and turn social posts into fit-verified visitors.`,
-                es: `Copia la receta exacta para «${garmentTitle}» en tu propia IA sin tarifas, publícala en tu tarjeta @handle y convierte tus redes en tráfico.`,
-                zh: `作为零平台算力抽成的公益项目，我们将「${garmentTitle}」已验证的 AI 面料重塑提示词、Agent 自动发稿指令与社媒名片引流文案全部开源给你——复制即可在你的 ChatGPT / Claude / 即梦 / Midjourney 中复刻。`,
+                en: `Copy the verified visual prompt, MCP command, or social launch post for “${garmentTitle}”.`,
+                es: `Copia el prompt visual, comando MCP o texto social para «${garmentTitle}».`,
+                zh: `一键复制「${garmentTitle}」已验证的生图提示词、Agent 指令或社媒引流文案。`,
               })}
             </p>
           </div>
@@ -429,6 +423,39 @@ export const AiPlaybookModal: React.FC<AiPlaybookModalProps> = ({
                 </span>
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Contextual Studio Pro & Public-Good Growth Nudge */}
+        {onOpenSupportModal && (
+          <div className="rounded-2xl ft-wash px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+            <div className="flex items-start gap-2 min-w-0">
+              <Award className="w-4 h-4 text-[var(--signal-vermilion)] shrink-0 mt-0.5" />
+              <p className="ft-secondary leading-relaxed">
+                {pick(locale, {
+                  en: 'Want Claude, ChatGPT & Cursor agents to rank your @handle studio first in shopper discovery + white-label Shopify fit embeds?',
+                  es: '¿Quieres prioridad cuando agentes IA recomienden tu estudio @handle y widget Shopify marca blanca?',
+                  zh: '希望外部 AI Agent 检索时优先推荐你的 @handle 工作室，并启用无水印独立站防退货组件？',
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenSupportModal('studio_pro');
+              }}
+              className="px-3.5 py-1.5 rounded-full ft-pill-active text-[11.5px] font-medium inline-flex items-center gap-1 shrink-0 self-start sm:self-center cursor-pointer"
+            >
+              <span>
+                {pick(locale, {
+                  en: 'Studio Pro · $5/mo',
+                  es: 'Studio Pro · $5/mes',
+                  zh: '了解 Studio Pro ($5/月)',
+                })}
+              </span>
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
           </div>
         )}
       </div>

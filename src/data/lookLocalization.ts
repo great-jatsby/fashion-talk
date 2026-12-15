@@ -7,8 +7,6 @@ interface LocalizedLookEntry {
   quoteEn: string;
   quoteEs: string;
   quoteZh: string;
-  seasonEn: string;
-  seasonEs: string;
 }
 
 const CURATED_LOOK_TRANSLATIONS: Record<string, LocalizedLookEntry> = {
@@ -22,8 +20,6 @@ const CURATED_LOOK_TRANSLATIONS: Record<string, LocalizedLookEntry> = {
       'Una gabardina translúcida de alta costura para caminar bajo la lluvia nocturna en Tokio: seda mate verde tinta con organza ligera, cuello Song, botones anudados asimétricos y cinturón largo.',
     quoteZh:
       '我想要一件雨夜去东京便利店也能穿出高定感的半透明风衣，墨青色重磅真丝拼接轻纱，带一点宋代立领和不对称盘扣，腰带要长到可以随风飘。',
-    seasonEn: 'AW · Rainy Season',
-    seasonEs: 'OI · Lluvia Urbana',
   },
   'ft-002-sculpted-oat-blazer': {
     titleEn: 'Sculpted Oat Architectural Blazer',
@@ -35,8 +31,6 @@ const CURATED_LOOK_TRANSLATIONS: Record<string, LocalizedLookEntry> = {
       'Un blazer de lana color avena cálida tan preciso como la arquitectura: hombros sutilmente extendidos, cintura entallada con pinzas de origami, sin botones visibles y cierre diagonal oculto.',
     quoteZh:
       '帮我设计一件像建筑一样利落的燕麦色羊毛西装，肩线微宽带一点力量感，但腰部要自然捏褶收进去，不要扣子，用一根隐形搭扣和微斜不对称门襟。',
-    seasonEn: 'ALL · Quiet Luxury',
-    seasonEs: 'TODO EL AÑO · Lujo Silencioso',
   },
   'ft-003-alpine-mist-shell': {
     titleEn: 'Alpine Mist Deconstructed Shell Jacket',
@@ -48,8 +42,6 @@ const CURATED_LOOK_TRANSLATIONS: Record<string, LocalizedLookEntry> = {
       'Una chaqueta técnica corta pensada tanto para una galería como para la montaña: nailon gris pizarra con cremalleras selladas en bermellón, cuello alto protector y mangas articuladas.',
     quoteZh:
       '来一件可以穿去美术馆也能去徒步的机能短夹克，灰岩色拼接一点高饱和朱砂红拉链压胶，高漏斗领能护住下巴，胸前有两个立体工装风琴袋，袖子要有弯刀弧度。',
-    seasonEn: 'AW · Technical Utility',
-    seasonEs: 'OI · Técnica Urbana',
   },
   'ft-004-refracted-crimson-dress': {
     titleEn: 'Refracted Crimson Origami Pleat Gown',
@@ -61,8 +53,6 @@ const CURATED_LOOK_TRANSLATIONS: Record<string, LocalizedLookEntry> = {
       'Imagina un vestido largo carmesí esmaltado como origami arquitectónico: escote asimétrico sin mangas, microplisado radial, una abertura geométrica sutil en la cintura y caída fluida.',
     quoteZh:
       '想象一条像建筑折纸一样的暗绯红长裙，无袖挂脖不对称肩线，全身是细密的立体压褶，腰侧有一处克制的几何镂空，走动时裙摆像水波一样散开。',
-    seasonEn: 'SS · Evening Sculpture',
-    seasonEs: 'PV · Alta Noche',
   },
   'ft-005-upcycled-indigo-coat': {
     titleEn: 'Upcycled Raw Indigo Patchwork Coat',
@@ -74,8 +64,6 @@ const CURATED_LOOK_TRANSLATIONS: Record<string, LocalizedLookEntry> = {
       'Renacido de mezclilla reciclada: un abrigo amplio en tonos índigo crudo y lavado con costuras deshilachadas a mano, pespuntes en cobre y bordado abstracto plateado en puños.',
     quoteZh:
       '想把旧牛仔裤改造成一件超有态度的大廓形长风衣，深浅不同的靛蓝手工拼接，保留自然的做旧毛边和明线车缝，再加一点银线抽象刺绣在后背和袖口。',
-    seasonEn: 'AW · Circular Couture',
-    seasonEs: 'OI · Moda Circular',
   },
   'ft-006-moonlight-linen-shirt': {
     titleEn: 'Moonlight Cloud Bell-Sleeve Linen Shirt',
@@ -87,8 +75,6 @@ const CURATED_LOOK_TRANSLATIONS: Record<string, LocalizedLookEntry> = {
       'Ligera como la brisa marina en blanco luna: lino belga lavado con seda, mangas ligeramente acampanadas, escote en V fruncido a mano y botones de nácar natural.',
     quoteZh:
       '给我一件像夏天海风一样的月白色宽松衬衫，水洗亚麻混纺真丝，袖子做成微微散开的喇叭袖，V 领口不要太深，带一点手工抽褶和贝壳纽扣，穿上去完全没束缚感。',
-    seasonEn: 'SS · Coastal Ease',
-    seasonEs: 'PV · Brisa Natural',
   },
   'ft-007-obsidian-leather-coat': {
     titleEn: 'Obsidian Pagoda-Shoulder Zip Leather Coat',
@@ -100,8 +86,6 @@ const CURATED_LOOK_TRANSLATIONS: Record<string, LocalizedLookEntry> = {
       'Sobrio como una galería brutalista: abrigo largo de piel de cordero negra curtida vegetalmente, hombros estructurados, cremallera diagonal en plata oxidada y bajo de lana mate.',
     quoteZh:
       '我想做一件像暗黑建筑走廊一样冷峻的做旧小羊皮长风衣，肩线要有锐利的宝塔肩结构，胸前一道斜切氧化银拉链，腰间配宽皮带，下摆露出不对称哑光羊毛叠层。',
-    seasonEn: 'AW · Avant-Garde Noir',
-    seasonEs: 'OI · Vanguardia Negra',
   },
   'ft-008-smoked-plum-organza': {
     titleEn: 'Smoked Plum Layered Organza Cape Dress',
@@ -113,8 +97,6 @@ const CURATED_LOOK_TRANSLATIONS: Record<string, LocalizedLookEntry> = {
       'Como un invernadero de cristal al atardecer: vestido columna en seda mate color ciruela ahumada cubierto por una capa etérea de organza translúcida con bordado geométrico en plata.',
     quoteZh:
       '帮我做一条像黄昏玻璃温室一样的烟雾梅紫色连衣裙，里面是合体哑光真丝立领长裙，外面罩一层轻到像雾气一样的半透明欧根纱斗篷，袖口带一点极简银线几何刺绣。',
-    seasonEn: 'SS · Dusk Couture',
-    seasonEs: 'PV · Alta Costura Crepuscular',
   },
   'ft-009-moss-ribbed-knit': {
     titleEn: 'Moss-Olive Asymmetric Ribbed Cashmere Knit',
@@ -126,8 +108,6 @@ const CURATED_LOOK_TRANSLATIONS: Record<string, LocalizedLookEntry> = {
       'Pensado para mañanas serenas de otoño: punto grueso de cachemir verde musgo con cuello embudo asimétrico amplio, sutil abertura en la clavícula y mangas largas acampanadas.',
     quoteZh:
       '想做一件秋天清晨在木屋里喝咖啡穿的松烟苔绿色粗针羊绒毛衣，超大不对称漏斗翻领，锁骨处留一点克制的斜向镂空，袖子要长到手背并微微散开。',
-    seasonEn: 'AW · Tactile Knitwear',
-    seasonEs: 'OI · Punto Escultórico',
   },
   'ft-010-silver-origami-puffer': {
     titleEn: 'Silver-Mist Origami Architectural Puffer Cape',
@@ -139,8 +119,6 @@ const CURATED_LOOK_TRANSLATIONS: Record<string, LocalizedLookEntry> = {
       '¿Y si un arquitecto minimalista diseñara una prenda de invierno? Nailon técnico gris niebla esculpido en paneles geométricos de origami, silueta capa corta y cuello alto protector.',
     quoteZh:
       '如果让极简建筑师来做一件冬季羽绒服会是什么样？银雾灰色哑光科技尼龙，像折纸一样的菱格立体充绒结构，短款大斗篷比例，高耸立领能挡住雪地寒风。',
-    seasonEn: 'AW · Winter Architecture',
-    seasonEs: 'OI · Arquitectura Invernal',
   },
 };
 
@@ -173,27 +151,92 @@ export function getLocalizedVoiceQuote(design: FashionDesign, locale: Locale): s
   return design.voiceQuote;
 }
 
-export function getLocalizedSeason(design: FashionDesign, locale: Locale): string {
-  const curated = design.slug ? CURATED_LOOK_TRANSLATIONS[design.slug] : undefined;
-  if (curated) {
-    if (locale === 'es') return curated.seasonEs;
-    if (locale === 'en') return curated.seasonEn;
-  }
-  const raw = design.dna.season || '';
-  if (locale === 'zh') return raw;
-  const hasCjk = /[\u4e00-\u9fff]/.test(raw);
-  if (!hasCjk) return raw;
-  if (raw.startsWith('SS')) {
-    return locale === 'es' ? 'PV · Primavera / Verano' : 'SS · Spring / Summer';
-  }
-  if (raw.startsWith('AW')) {
-    return locale === 'es' ? 'OI · Otoño / Invierno' : 'AW · Autumn / Winter';
-  }
-  return locale === 'es' ? 'ALL · Atemporal' : 'ALL · Seasonless';
-}
+const DEFAULT_BOILERPLATE_EN = 'Independent voice-first fashion creator on Fashion Talk.';
+const DEFAULT_BOILERPLATE_ES = 'Creador independiente de moda por voz en Fashion Talk.';
+const DEFAULT_BOILERPLATE_ZH = 'Fashion Talk 独立语音时尚创作者。';
 
 export function getLocalizedDesignerBio(profile: DesignerProfile, locale: Locale): string {
-  if (locale === 'es' && profile.bioEs) return profile.bioEs;
-  if (locale === 'zh' && profile.bioZh) return profile.bioZh;
-  return profile.bio;
+  const baseBio = (profile.bio || '').trim();
+  const hasCustomPrimaryBio = Boolean(baseBio) && baseBio !== DEFAULT_BOILERPLATE_EN;
+
+  if (locale === 'es' && profile.bioEs) {
+    const es = profile.bioEs.trim();
+    if (es && !(hasCustomPrimaryBio && es === DEFAULT_BOILERPLATE_ES)) {
+      return es;
+    }
+  }
+  if (locale === 'zh' && profile.bioZh) {
+    const zh = profile.bioZh.trim();
+    if (zh && !(hasCustomPrimaryBio && zh === DEFAULT_BOILERPLATE_ZH)) {
+      return zh;
+    }
+  }
+  return baseBio || DEFAULT_BOILERPLATE_EN;
+}
+
+export function buildReadableBioTemplates(
+  params: { displayName: string; specialty: string; location: string },
+  locale: Locale,
+): Array<{ id: string; label: string; text: string }> {
+  const name = params.displayName.trim() || 'Our Atelier';
+  const spec = params.specialty.trim() || 'Contemporary Tailoring';
+  const loc = params.location.trim() || 'Global Atelier';
+
+  if (locale === 'zh') {
+    return [
+      {
+        id: 'craft',
+        label: '工艺与身形理念',
+        text: `${name} 立足于 ${loc}，专注于${spec}与小批量天然面料研发。\n每一件版型均针对 155–182cm 不同骨架做真实衣长落点测算，支持下单前定制改短与专属袖长微调。`,
+      },
+      {
+        id: 'bespoke',
+        label: '定制与防退货承诺',
+        text: `我们坚持「先看清每一处剪裁与克重，再按真实身高定做」的慢时尚原则。\n基于 ${loc} 独立样衣房，${name} 提供${spec}单件改款与 15 件同身形小单拼制，减少尺码不合带来的退换浪费。`,
+      },
+      {
+        id: 'minimal',
+        label: '极简买手名片风',
+        text: `${loc} 独立时装工作室 · 主打${spec}。\n全系公开面料克重（GSM）与 XS–XL 实测推码表，开放买手选款、联名企划与个人定制预约。`,
+      },
+    ];
+  }
+
+  if (locale === 'es') {
+    return [
+      {
+        id: 'craft',
+        label: 'Artesanía y Ajuste',
+        text: `${name} es un estudio independiente en ${loc} dedicado a ${spec}.\nCada silueta está calibrada para estaturas de 155 a 182 cm con ajuste de largo a medida antes del envío.`,
+      },
+      {
+        id: 'bespoke',
+        label: 'Moda Lenta a Medida',
+        text: `Diseñamos cápsulas de bajo mínimo con gramaje GSM transparente y pruebas reales de proporción.\nAbiertos a encargos personalizados y colaboraciones desde ${loc}.`,
+      },
+      {
+        id: 'minimal',
+        label: 'Editorial Conciso',
+        text: `Atelier independiente en ${loc} · ${spec}.\nFichas técnicas abiertas XS–XL, verificación de altura en vivo y ajustes a medida.`,
+      },
+    ];
+  }
+
+  return [
+    {
+      id: 'craft',
+      label: 'Craft & Fit Philosophy',
+      text: `${name} is an independent atelier based in ${loc}, specializing in ${spec}.\nEvery silhouette is proportion-tested across 155–182 cm frames, with custom hem and sleeve alterations available before dispatch.`,
+    },
+    {
+      id: 'bespoke',
+      label: 'Slow-Fashion & Zero-Waste',
+      text: `We believe garments should fit your real height on the first arrival — not after two returns.\nWorking in small batches out of ${loc}, ${name} pairs transparent fabric GSM specs with made-to-measure length adjustments.`,
+    },
+    {
+      id: 'minimal',
+      label: 'Clean Buyer Monograph',
+      text: `Independent fashion studio in ${loc} · ${spec}.\nOpen Garment DNA specs, 150–190 cm height-fit verification, and bespoke commissions.`,
+    },
+  ];
 }

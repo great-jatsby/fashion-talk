@@ -5,18 +5,6 @@ import {
 } from '../types/fashion';
 import { buildImagePromptFromDNA, LocalNluResult, parseVoiceDesign } from './fashionNlu';
 
-export const DEFAULT_BYOK_CONFIG: BYOKConfig = {
-  provider: 'local',
-  apiKey: '',
-  baseUrl: 'https://api.openai.com/v1',
-  chatModel: 'gpt-4o-mini',
-  imageModel: 'gpt-image-1',
-  enableImageGen: false,
-  customAgentUrl: '',
-  customAgentHeaders: '',
-  authorHandle: '@atelier_guest',
-};
-
 export interface ProviderPreset {
   id: string;
   name: string;

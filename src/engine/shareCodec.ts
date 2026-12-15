@@ -81,14 +81,15 @@ export function decodeDesignFromInput(input: string): FashionDesign | null {
     const token = match ? match[1] : trimmed;
     const raw = base64UrlToUtf8(token);
     const parsed = JSON.parse(raw) as CompactSharePayload;
-    if (!parsed || parsed.v !== 1 || !parsed.dna || !parsed.t) return null;
+    if (!parsed || parsed.v !== 1 || !parsed.dna || typeof parsed.t !== 'string') return null;
 
     const now = new Date().toISOString().slice(0, 10);
+    const resolvedTitle = parsed.t || parsed.te || 'Untitled Piece';
     return {
       id: `imported-${Date.now()}`,
       issueCode: parsed.ic || 'FT-SHARED',
       title: parsed.t,
-      titleEn: parsed.te || parsed.t,
+      titleEn: parsed.te || resolvedTitle,
       voiceQuote: parsed.q || '',
       authorHandle: parsed.a || '@guest_designer',
       backdropMood: parsed.bm || 'paper',

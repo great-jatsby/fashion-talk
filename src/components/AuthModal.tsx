@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { pick } from '../data/i18n';
+import { StudioCardPreviewDraft } from '../engine/cardPreviewCodec';
 import {
   logoutSessionInConvex,
   requestEmailOtpInConvex,
@@ -29,6 +30,7 @@ interface AuthModalProps {
   locale: Locale;
   authSession: AuthSessionState | null;
   sessionToken: string | null;
+  claimDraft?: StudioCardPreviewDraft | null;
   onAuthenticated: (token: string, sessionState: AuthSessionState) => void;
   onSignedOut: () => void;
   onOpenMyCard: (handle: string) => void;
@@ -65,6 +67,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   locale,
   authSession,
   sessionToken,
+  claimDraft,
   onAuthenticated,
   onSignedOut,
   onOpenMyCard,
@@ -203,6 +206,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         code,
         rememberDays,
         deviceLabel: detectDeviceLabel(),
+        claimDraft: claimDraft
+          ? {
+              handle: claimDraft.handle,
+              displayName: claimDraft.displayName,
+              bio: claimDraft.bio,
+              specialty: claimDraft.specialty,
+              location: claimDraft.location,
+              cardTheme: claimDraft.cardTheme,
+              avatarHex: claimDraft.avatarHex,
+              instagram: claimDraft.instagram,
+              website: claimDraft.website,
+            }
+          : undefined,
       });
       if (!res.ok) {
         setErrorMsg(formatError(res.error));
@@ -444,6 +460,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           /* STEP 1: ENTER EMAIL + SESSION TTL */
           <form onSubmit={handleRequestCode} className="p-6 space-y-5">
             <div className="space-y-1.5">
+              {claimDraft && (
+                <div className="p-3 mb-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-0.5">
+                  <p className="font-mono-tech text-[10px] uppercase tracking-wider text-emerald-700 font-semibold">
+                    {pick(locale, {
+                      en: `CLAIMING PREVIEW CARD · @${claimDraft.handle}`,
+                      es: `RECLAMANDO TARJETA · @${claimDraft.handle}`,
+                      zh: `即将免费锁定预览名片 · @${claimDraft.handle}`,
+                    })}
+                  </p>
+                  <p className="text-[11.5px] leading-snug">
+                    {pick(locale, {
+                      en: `Verify your email to lock ${claimDraft.handle}.fashiontalk.app for “${claimDraft.displayName}” with your custom bio & finish.`,
+                      es: `Verifica tu correo para guardar ${claimDraft.handle}.fashiontalk.app («${claimDraft.displayName}») con tu bio personalizada.`,
+                      zh: `验证邮箱后将直接为你开通「${claimDraft.displayName}」(${claimDraft.handle}.fashiontalk.app)，并自动保留你刚才定制的简介与材质。`,
+                    })}
+                  </p>
+                </div>
+              )}
               <h2 className="font-editorial text-3xl font-medium text-[#111110] leading-tight">
                 {pick(locale, {
                   en: 'Claim your studio calling card.',

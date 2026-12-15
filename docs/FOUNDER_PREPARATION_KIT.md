@@ -102,12 +102,3 @@ Use the metadata in `docs/mcp-registry-submission.json` to submit in 5 minutes t
 3. **Glama.ai MCP Directory (`glama.ai/mcp/servers`)** — GitHub Repo: `https://github.com/great-jatsby/fashion-talk`
 4. **PulseMCP & `mcp.so`** — Submit `https://fashiontalk.app/llms.txt`
 5. **llmstxt.site / directory.llmstxt.cloud** — Submit `https://fashiontalk.app/llms.txt`
-
----
-
-## 5. Final Pre-Prod Checklist (When Stripe Computer-Use Agent Returns)
-
-Once your other machine finishes `docs/STRIPE_AGENT_HANDOVER.md` and returns the 4 values:
-1. Paste `VITE_PATRON_DONATION_URL`, `VITE_STUDIO_PRO_CHECKOUT_URL`, `VITE_ISSUE_SPONSOR_URL`, `VITE_STRIPE_PORTAL_URL` into `.env.staging` & `.env.production`.
-2. Set `npx convex env set STRIPE_WEBHOOK_SECRET "whsec_..."` on Staging (`fast-tern-486`) and Production (`valiant-gnat-522`).
-3. Approve promoting `staging` → `main` (`fashiontalk.app`).

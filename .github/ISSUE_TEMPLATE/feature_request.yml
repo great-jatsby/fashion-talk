@@ -1,0 +1,29 @@
+name: Feature or Garment Block Proposal
+description: Propose a new silhouette/CAD block, fit-physics rule, sample room, or MCP capability
+title: "[Proposal]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Area
+      options:
+        - Fit Physics / Size-Chart Verdict (/fit & /twin)
+        - Garment Silhouette & 1:1 .DXF CAD Pattern Block
+        - Studio Calling Card & Storefront Widget (/embed)
+        - Open Garment DNA v2 & MCP Tools (/api/mcp)
+        - UI / Editorial Experience & Localization
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: User or Studio Pain Point
+      description: Who benefits (shopper, independent designer, sample room, AI agent) and what real problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Design (Zero Platform Token Cost Preferred)
+      description: How should it work?

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security Vulnerability (Private Disclosure)
+    url: https://github.com/great-jatsby/fashion-talk/security/advisories/new
+    about: Please report security or privacy issues privately rather than opening a public issue.
+  - name: Live Fashion Talk Atelier
+    url: https://fashiontalk.app
+    about: Test garment fit physics, /twin passport, /fit store checker, and Calling Cards live.

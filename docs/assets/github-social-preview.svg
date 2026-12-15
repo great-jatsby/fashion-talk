@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <rect width="1280" height="640" fill="#F2F1ED"/>
+  <rect x="36" y="36" width="1208" height="568" rx="28" fill="#FAF9F7" stroke="#18181A" stroke-opacity="0.1"/>
+  <text x="88" y="112" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" letter-spacing="3.5">OPEN-SOURCE PUBLIC-GOOD ATELIER · $0 AI TOKEN BURN</text>
+  <rect x="964" y="80" width="232" height="44" rx="22" fill="#EFECE5" stroke="#18181A" stroke-opacity="0.12"/>
+  <text x="1080" y="109" text-anchor="middle" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="17" font-weight="700">MIT + CC-BY-4.0</text>
+  <text x="88" y="198" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="68" font-weight="600">FASHION TALK</text>
+  <text x="88" y="256" fill="#524E48" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="27">Computable Garment Fit Physics · 1:1 cm .DXF CAD · Studio Calling Cards · 12-Tool MCP</text>
+
+  <rect x="88" y="306" width="352" height="148" rx="20" fill="#EFECE5"/>
+  <text x="116" y="350" fill="#2D5944" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700">150–190CM FIT PHYSICS</text>
+  <text x="116" y="392" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="28" font-weight="600">/twin &amp; /fit Verdicts</text>
+  <text x="116" y="426" fill="#68645E" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="17">1-line Shopify anti-return SDK</text>
+
+  <rect x="464" y="306" width="352" height="148" rx="20" fill="#EFECE5"/>
+  <text x="492" y="350" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700">OPEN GARMENT DNA V2</text>
+  <text x="492" y="392" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="28" font-weight="600">1:1 AutoCAD .DXF</text>
+  <text x="492" y="426" fill="#68645E" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="17">XS–XL cut-sheets &amp; 1–30 MOQ rooms</text>
+
+  <rect x="840" y="306" width="352" height="148" rx="20" fill="#EFECE5"/>
+  <text x="868" y="350" fill="#1F3A3D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700">AGENT-NATIVE NETWORK</text>
+  <text x="868" y="392" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="28" font-weight="600">12-Tool HTTP MCP</text>
+  <text x="868" y="426" fill="#68645E" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="17">@handle cards · 18 formal proofs</text>
+
+  <rect x="88" y="494" width="600" height="62" rx="31" fill="#18181A"/>
+  <text x="124" y="533" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="21">https://fashiontalk.app · @jayson_de_mars</text>
+</svg>

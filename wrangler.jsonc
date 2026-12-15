@@ -7,7 +7,7 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/", "/llms.txt", "/.well-known/*", "/sw.js", "/manifest.webmanifest", "/look/*", "/piece/*", "/design/*", "/studio/*", "/designer/*", "/u/*", "/embed/*", "/@*", "/api/*"]
+    "run_worker_first": ["/", "/llms.txt", "/.well-known/*", "/sw.js", "/manifest.webmanifest", "/twin", "/passport", "/fit-id", "/fit-passport", "/fit", "/fit-check", "/will-it-fit", "/look/*", "/piece/*", "/design/*", "/studio/*", "/designer/*", "/atelier/*", "/u/*", "/card/*", "/cards/*", "/profile/*", "/creator/*", "/brand/*", "/preview/*", "/card-preview", "/card-preview/*", "/embed/*", "/@*", "/api/*"]
   },
   "observability": {
     "enabled": true

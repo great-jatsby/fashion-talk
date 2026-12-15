@@ -61,7 +61,10 @@ export function getVisualProvenance(design: FashionDesign, locale: Locale): Visu
     };
   }
 
-  if (design.customImageUrl && !design.customImageUrl.startsWith('/looks/')) {
+  const isRootCuratedSeedLook = Boolean(
+    design.customImageUrl && /^\/looks\/[^/]+\.jpg$/.test(design.customImageUrl),
+  );
+  if (design.customImageUrl && !isRootCuratedSeedLook) {
     const isDataOrUpload = design.customImageUrl.startsWith('data:') || design.isCloudSynced;
     return isDataOrUpload
       ? {
@@ -179,7 +182,7 @@ export function rankRecommendedStudios(params: {
   // Group all looks by studio handle
   const looksByHandle = new Map<string, FashionDesign[]>();
   for (const look of allLooks) {
-    const h = look.authorHandle.replace(/^@/, '').toLowerCase();
+    const h = look.authorHandle.replace(/^@+/, '').toLowerCase();
     const list = looksByHandle.get(h) || [];
     list.push(look);
     looksByHandle.set(h, list);

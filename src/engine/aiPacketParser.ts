@@ -1,4 +1,3 @@
-import { pick } from '../data/i18n';
 import {
   CollarStyle,
   CraftDetail,
@@ -12,15 +11,11 @@ import {
   SleeveStyle,
 } from '../types/fashion';
 import { buildImagePromptFromDNA, createBlankDNA, parseVoiceDesign } from './fashionNlu';
+import { computeGarmentDiff, GarmentDiffEntry } from './garmentDiff';
 import { decodeDesignFromInput } from './shareCodec';
 
-export interface GarmentDiffEntry {
-  field: string;
-  fieldLabel: string;
-  before: string;
-  after: string;
-  kind: 'changed' | 'added' | 'removed';
-}
+export { computeGarmentDiff };
+export type { GarmentDiffEntry };
 
 export interface ParsedAiPacketResult {
   design: FashionDesign;
@@ -219,9 +214,14 @@ export function parseAiPacketToDesign(
       ? (rawDna.primaryTexture as FabricTexture)
       : base.primaryTexture;
 
+    const validPaletteItems = Array.isArray(rawDna.palette)
+      ? rawDna.palette.filter(
+          (sw): sw is Record<string, unknown> => Boolean(sw) && typeof sw === 'object',
+        )
+      : [];
     const palette =
-      Array.isArray(rawDna.palette) && rawDna.palette.length > 0
-        ? rawDna.palette.slice(0, 3).map((sw: Record<string, unknown>, idx: number) => ({
+      validPaletteItems.length > 0
+        ? validPaletteItems.slice(0, 3).map((sw, idx) => ({
             name: String(sw.name || sw.nameEn || `Color ${idx + 1}`),
             nameEn: String(sw.nameEn || sw.name || `Color ${idx + 1}`),
             hex:
@@ -235,18 +235,55 @@ export function parseAiPacketToDesign(
           }))
         : base.palette;
 
-    const fabrics =
-      Array.isArray(rawDna.fabrics) && rawDna.fabrics.length > 0
-        ? rawDna.fabrics.slice(0, 3).map((f: Record<string, unknown>) => ({
-            name: String(f.name || f.nameEn || 'Atelier Textile'),
-            nameEn: String(f.nameEn || f.name || 'Atelier Textile'),
-            percentage: Number(f.percentage) || 100,
-            texture: VALID_TEXTURES.has(f.texture as FabricTexture)
-              ? (f.texture as FabricTexture)
-              : primaryTexture,
-            weightGsm: Number(f.weightGsm) || 220,
-          }))
-        : base.fabrics;
+    const validFabricItems = Array.isArray(rawDna.fabrics)
+      ? rawDna.fabrics.filter(
+          (f): f is Record<string, unknown> => Boolean(f) && typeof f === 'object',
+        )
+      : [];
+    const rawMappedFabrics =
+      validFabricItems.length > 0
+        ? validFabricItems.slice(0, 3).map((f) => {
+            const rawPct = Number(f.percentage);
+            const rawGsm = Number(f.weightGsm);
+            return {
+              name: String(f.name || f.nameEn || 'Atelier Textile'),
+              nameEn: String(f.nameEn || f.name || 'Atelier Textile'),
+              percentage:
+                Number.isFinite(rawPct) && rawPct > 0 ? Math.min(100, Math.round(rawPct)) : 0,
+              texture: VALID_TEXTURES.has(f.texture as FabricTexture)
+                ? (f.texture as FabricTexture)
+                : primaryTexture,
+              weightGsm:
+                Number.isFinite(rawGsm) && rawGsm > 0
+                  ? Math.min(800, Math.max(40, Math.round(rawGsm)))
+                  : 220,
+            };
+          })
+        : null;
+
+    // Normalize fabric percentages so total composition always sums to 100%
+    const fabrics = (() => {
+      if (!rawMappedFabrics || rawMappedFabrics.length === 0) return base.fabrics;
+      const sum = rawMappedFabrics.reduce((acc, f) => acc + f.percentage, 0);
+      if (sum <= 0) {
+        const even = Math.floor(100 / rawMappedFabrics.length);
+        return rawMappedFabrics.map((f, idx) => ({
+          ...f,
+          percentage:
+            idx === 0 ? 100 - even * (rawMappedFabrics.length - 1) : even,
+        }));
+      }
+      const scaled = rawMappedFabrics.map((f) =>
+        Math.max(1, Math.round((f.percentage / sum) * 100)),
+      );
+      const scaledSum = scaled.reduce((a, b) => a + b, 0);
+      let maxIdx = 0;
+      for (let i = 1; i < scaled.length; i++) {
+        if (scaled[i] > scaled[maxIdx]) maxIdx = i;
+      }
+      scaled[maxIdx] = Math.max(1, scaled[maxIdx] + (100 - scaledSum));
+      return rawMappedFabrics.map((f, idx) => ({ ...f, percentage: scaled[idx] }));
+    })();
 
     const details = Array.isArray(rawDna.details)
       ? (rawDna.details.filter((d) => VALID_DETAILS.has(d as CraftDetail)) as CraftDetail[])
@@ -382,101 +419,4 @@ export function parseAiPacketToDesign(
       hexMatches.length > 0 ? `Extracted ${hexMatches.length} hex colorways` : `Auto-mapped atelier colorway`,
     ],
   };
-}
-
-/**
- * Computes a GitHub-style Visual Garment DNA Diff between two garment versions (e.g. v1 -> v2 or Original -> Fork).
- */
-export function computeGarmentDiff(
-  baseDna: GarmentDNA,
-  nextDna: GarmentDNA,
-  locale: Locale,
-): GarmentDiffEntry[] {
-  const diffs: GarmentDiffEntry[] = [];
-
-  const scalarChecks: Array<{
-    field: keyof GarmentDNA;
-    label: string;
-    before: string;
-    after: string;
-  }> = [
-    {
-      field: 'category',
-      label: pick(locale, { en: 'Category', es: 'Categoría', zh: '品类' }),
-      before: baseDna.category,
-      after: nextDna.category,
-    },
-    {
-      field: 'silhouette',
-      label: pick(locale, { en: 'Silhouette', es: 'Silueta', zh: '廓形' }),
-      before: baseDna.silhouette,
-      after: nextDna.silhouette,
-    },
-    {
-      field: 'collar',
-      label: pick(locale, { en: 'Collar', es: 'Cuello', zh: '领型' }),
-      before: baseDna.collar,
-      after: nextDna.collar,
-    },
-    {
-      field: 'length',
-      label: pick(locale, { en: 'Length', es: 'Largo', zh: '衣长' }),
-      before: baseDna.length,
-      after: nextDna.length,
-    },
-    {
-      field: 'primaryTexture',
-      label: pick(locale, { en: 'Primary Fabric', es: 'Tejido', zh: '主面料' }),
-      before: `${baseDna.fabrics[0]?.nameEn || baseDna.primaryTexture} (${baseDna.fabrics[0]?.weightGsm ?? 220}gsm)`,
-      after: `${nextDna.fabrics[0]?.nameEn || nextDna.primaryTexture} (${nextDna.fabrics[0]?.weightGsm ?? 220}gsm)`,
-    },
-  ];
-
-  for (const row of scalarChecks) {
-    if (row.before !== row.after) {
-      diffs.push({
-        field: String(row.field),
-        fieldLabel: row.label,
-        before: row.before,
-        after: row.after,
-        kind: 'changed',
-      });
-    }
-  }
-
-  const baseHex = baseDna.palette[0]?.hex || '';
-  const nextHex = nextDna.palette[0]?.hex || '';
-  if (baseHex.toLowerCase() !== nextHex.toLowerCase()) {
-    diffs.push({
-      field: 'palette',
-      fieldLabel: pick(locale, { en: 'Primary Dye', es: 'Tono Principal', zh: '主色卡' }),
-      before: `${baseDna.palette[0]?.nameEn || ''} ${baseHex}`.trim(),
-      after: `${nextDna.palette[0]?.nameEn || ''} ${nextHex}`.trim(),
-      kind: 'changed',
-    });
-  }
-
-  const addedDetails = nextDna.details.filter((d) => !baseDna.details.includes(d));
-  for (const d of addedDetails) {
-    diffs.push({
-      field: `detail:${d}`,
-      fieldLabel: pick(locale, { en: 'Craft Detail', es: 'Detalle', zh: '新增工艺' }),
-      before: '—',
-      after: d,
-      kind: 'added',
-    });
-  }
-
-  const removedDetails = baseDna.details.filter((d) => !nextDna.details.includes(d));
-  for (const d of removedDetails) {
-    diffs.push({
-      field: `detail:${d}`,
-      fieldLabel: pick(locale, { en: 'Craft Detail', es: 'Detalle', zh: '移除工艺' }),
-      before: d,
-      after: '—',
-      kind: 'removed',
-    });
-  }
-
-  return diffs;
 }

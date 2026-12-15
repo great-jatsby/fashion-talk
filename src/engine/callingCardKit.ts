@@ -182,6 +182,14 @@ export function buildStudioBioCopy(
   ].join('\n');
 }
 
+function escapeHtmlAttr(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 /**
  * Generates a 1-line responsive iframe embed snippet so an independent studio
  * can embed Fashion Talk's zero-cost height-proportion Fit Checker directly into Shopify/Webflow/Squarespace.
@@ -191,10 +199,11 @@ export function buildStudioStoreEmbedCode(
   featuredLook?: FashionDesign | null,
   siteUrl = 'https://fashiontalk.app',
 ): string {
-  const cleanSite = siteUrl.replace(/\/+$/, '');
+  const cleanSite = escapeHtmlAttr(siteUrl.replace(/\/+$/, ''));
   const slug = featuredLook?.slug || featuredLook?.id || 'ft-001-rain-night-trench';
   const wlParam = profile.plan === 'pro' ? '?wl=1' : '';
-  return `<iframe src="${cleanSite}/embed/look/${encodeURIComponent(slug)}${wlParam}" width="100%" height="560" style="border:0;border-radius:16px" loading="lazy" title="${profile.displayName} · Fit Checker"></iframe>`;
+  const safeTitle = escapeHtmlAttr(`${profile.displayName} · Fit Checker`);
+  return `<iframe src="${cleanSite}/embed/look/${encodeURIComponent(slug)}${wlParam}" width="100%" height="560" style="border:0;border-radius:16px" loading="lazy" title="${safeTitle}"></iframe>`;
 }
 
 /**
@@ -206,8 +215,9 @@ export function buildStudioShopifyScriptTag(
   featuredLook?: FashionDesign | null,
   siteUrl = 'https://fashiontalk.app',
 ): string {
-  const cleanSite = siteUrl.replace(/\/+$/, '');
-  const slug = featuredLook?.slug || featuredLook?.id || 'ft-001-rain-night-trench';
+  const cleanSite = escapeHtmlAttr(siteUrl.replace(/\/+$/, ''));
+  const slug = escapeHtmlAttr(featuredLook?.slug || featuredLook?.id || 'ft-001-rain-night-trench');
+  const safeHandle = escapeHtmlAttr(profile.handle);
   const wlAttr = profile.plan === 'pro' ? ' data-white-label="true"' : '';
-  return `<script async src="${cleanSite}/embed/fit-widget.js" data-look="${slug}" data-studio="${profile.handle}" data-label="Check Height Fit"${wlAttr}></script>`;
+  return `<script async src="${cleanSite}/embed/fit-widget.js" data-look="${slug}" data-studio="${safeHandle}" data-label="Check Height Fit"${wlAttr}></script>`;
 }

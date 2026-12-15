@@ -10,6 +10,3 @@ dist-ssr
 !.env.staging
 !.env.production
 *.tsbuildinfo
-demo-video/.hyperframes
-demo-video/renders
-demo-video/node_modules

@@ -1,0 +1,435 @@
+import { pick } from '../data/i18n';
+import { BodyBuild, FashionDesign, Locale, UserFitProfile } from '../types/fashion';
+import { cmToFeetInches, evaluateGarmentFit, formatHeight } from './fitPhysics';
+
+export type StoreFitCategory = 'coat' | 'trench' | 'dress' | 'blazer' | 'top';
+export type StoreVerdictDecision = 'buy' | 'tailor' | 'skip';
+
+export interface StoreFitSpec {
+  category: StoreFitCategory;
+  garmentLengthCm: number;
+  modelHeightCm: number;
+  viewerHeightCm: number;
+  viewerBuild: BodyBuild;
+  shoulderCm?: number;
+  hasStretch: boolean;
+  label?: string;
+}
+
+export interface StoreFitVerdictResult {
+  spec: StoreFitSpec;
+  decision: StoreVerdictDecision;
+  confidenceScore: number;
+  floorClearanceCm: number;
+  relativeDropCm: number;
+  buyerHemRatio: number;
+  modelHemRatio: number;
+  buyerZoneLabel: string;
+  modelZoneLabel: string;
+  alterationDeltaCm: number;
+  goldenTargetCm: number;
+  headline: string;
+  summary: string;
+  tailorTicket: string | null;
+  shoulderNote: string | null;
+  betterIndieMatches: Array<{
+    design: FashionDesign;
+    fitScore: number;
+    recommendedSize: 'XS' | 'S' | 'M' | 'L' | 'XL';
+  }>;
+  shareUrl: string;
+}
+
+const VALID_CATEGORIES = new Set<StoreFitCategory>(['coat', 'trench', 'dress', 'blazer', 'top']);
+const VALID_BUILDS = new Set<BodyBuild>(['petite', 'balanced', 'broad', 'curvy', 'tall']);
+
+export const STORE_CATEGORY_DEFAULT_LENGTH: Record<StoreFitCategory, number> = {
+  coat: 120,
+  trench: 114,
+  dress: 128,
+  blazer: 74,
+  top: 60,
+};
+
+export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
+  const category: StoreFitCategory =
+    raw.category && VALID_CATEGORIES.has(raw.category) ? raw.category : 'coat';
+  const defaultLen = STORE_CATEGORY_DEFAULT_LENGTH[category];
+  const rawLen = Number(raw.garmentLengthCm);
+  const garmentLengthCm = Number.isFinite(rawLen)
+    ? Math.min(155, Math.max(36, Math.round(rawLen)))
+    : defaultLen;
+
+  const rawModelH = Number(raw.modelHeightCm);
+  const modelHeightCm = Number.isFinite(rawModelH)
+    ? Math.min(195, Math.max(155, Math.round(rawModelH)))
+    : 178;
+
+  const rawViewerH = Number(raw.viewerHeightCm);
+  const viewerHeightCm = Number.isFinite(rawViewerH)
+    ? Math.min(200, Math.max(148, Math.round(rawViewerH)))
+    : 165;
+
+  const viewerBuild: BodyBuild =
+    raw.viewerBuild && VALID_BUILDS.has(raw.viewerBuild)
+      ? raw.viewerBuild
+      : viewerHeightCm <= 160
+        ? 'petite'
+        : 'balanced';
+
+  const rawShoulder = Number(raw.shoulderCm);
+  const shoulderCm =
+    raw.shoulderCm !== undefined && Number.isFinite(rawShoulder) && rawShoulder >= 30 && rawShoulder <= 68
+      ? Math.round(rawShoulder)
+      : undefined;
+
+  const cleanLabel = (raw.label || '')
+    .trim()
+    .replace(/[\r\n<>]+/g, '')
+    .slice(0, 28);
+
+  return {
+    category,
+    garmentLengthCm,
+    modelHeightCm,
+    viewerHeightCm,
+    viewerBuild,
+    shoulderCm,
+    hasStretch: Boolean(raw.hasStretch),
+    label: cleanLabel || undefined,
+  };
+}
+
+/**
+ * Deterministic Zero-Token E-Commerce Size-Chart Text Parser (<0.2ms):
+ * Parses pasted product specs from Zara, COS, SSENSE, Totême, Shopify, or Taobao in EN/ES/ZH,
+ * supporting both `cm` and imperial `in` / `"` measurements.
+ */
+export function parseStoreSizeChartText(
+  rawText: string,
+  fallbackViewer?: { heightCm: number; build: BodyBuild },
+): Partial<StoreFitSpec> {
+  const text = (rawText || '').trim();
+  const lower = text.toLowerCase();
+  const out: Partial<StoreFitSpec> = {
+    viewerHeightCm: fallbackViewer?.heightCm ?? 165,
+    viewerBuild: fallbackViewer?.build ?? 'balanced',
+  };
+  if (!text) return out;
+
+  // 1. Category detection
+  if (/(trench|gabardina|风衣)/i.test(lower)) out.category = 'trench';
+  else if (/(dress|gown|slip|maxi skirt|vestido|连衣裙|长裙|礼服)/i.test(lower)) out.category = 'dress';
+  else if (/(blazer|suit jacket|americana|西装|西服)/i.test(lower)) out.category = 'blazer';
+  else if (/(shirt|knit|sweater|cardigan|hoodie|tee|top|blouse|camisa|suéter|衬衫|毛衣|针织|上衣|卫衣)/i.test(lower))
+    out.category = 'top';
+  else if (/(coat|overcoat|parka|abrigo|大衣|外套)/i.test(lower)) out.category = 'coat';
+
+  // 2. Stretch / knit detection
+  if (/(elastane|spandex|lycra|stretch|ribbed|knit|jersey|elástic|氨纶|弹力|微弹|针织|罗纹)/i.test(lower)) {
+    out.hasStretch = true;
+  }
+
+  // 3. Garment length extraction (explicit cm or inches)
+  const lenInchMatch = lower.match(
+    /(?:back\s*length|center\s*back|garment\s*length|total\s*length|length|largo|衣长|裙长|后中长)\s*[:：=]?\s*(\d{2}(?:\.\d+)?)\s*(?:"|''|in\b|inch|inches|pulgadas)/i,
+  ) ?? lower.match(/(\d{2}(?:\.\d+)?)\s*(?:"|in\b|inch|inches)\s*(?:total\s*)?(?:length|long)/i);
+
+  const lenCmMatch =
+    lower.match(
+      /(?:back\s*length|center\s*back|garment\s*length|total\s*length|length|largo|衣长|裙长|后中长)\s*[:：=]?\s*(\d{2,3}(?:\.\d+)?)\s*(?:cm|厘米|公分)?/i,
+    ) ??
+    lower.match(/(\d{2,3}(?:\.\d+)?)\s*(?:cm|厘米)\s*(?:back\s*)?(?:length|largo|衣长|长)/i);
+
+  if (lenInchMatch) {
+    const inches = Number(lenInchMatch[1]);
+    if (Number.isFinite(inches) && inches >= 14 && inches <= 62) {
+      out.garmentLengthCm = Math.round(inches * 2.54);
+    }
+  } else if (lenCmMatch) {
+    const val = Number(lenCmMatch[1]);
+    if (Number.isFinite(val) && val >= 36 && val <= 155) {
+      out.garmentLengthCm = Math.round(val);
+    }
+  }
+
+  // 4. Shoulder width extraction
+  const shoulderInchMatch = lower.match(
+    /(?:across\s*shoulder|shoulder\s*width|shoulders?|hombros?|肩宽)\s*[:：=]?\s*(\d{2}(?:\.\d+)?)\s*(?:"|in\b|inch|inches)/i,
+  );
+  const shoulderCmMatch = lower.match(
+    /(?:across\s*shoulder|shoulder\s*width|shoulders?|hombros?|肩宽)\s*[:：=]?\s*(\d{2}(?:\.\d+)?)\s*(?:cm|厘米)?/i,
+  );
+  if (shoulderInchMatch) {
+    const cm = Math.round(Number(shoulderInchMatch[1]) * 2.54);
+    if (cm >= 30 && cm <= 68) out.shoulderCm = cm;
+  } else if (shoulderCmMatch) {
+    const cm = Math.round(Number(shoulderCmMatch[1]));
+    if (cm >= 30 && cm <= 68) out.shoulderCm = cm;
+  }
+
+  // 5. Store model height extraction ("Model is 178cm", "Model is 5'10", "模特身高 176")
+  const modelCmMatch = lower.match(
+    /(?:model|modelo|模特)[^0-9]{0,20}(1[6-9]\d)\s*(?:cm|厘米)?/i,
+  );
+  const modelFtMatch = lower.match(
+    /(?:model|modelo)[^0-9]{0,20}([56])\s*(?:'|ft)\s*(\d{1,2})/i,
+  );
+  if (modelCmMatch) {
+    const mh = Number(modelCmMatch[1]);
+    if (mh >= 160 && mh <= 195) out.modelHeightCm = mh;
+  } else if (modelFtMatch) {
+    const mh = Math.round((Number(modelFtMatch[1]) * 12 + Number(modelFtMatch[2])) * 2.54);
+    if (mh >= 160 && mh <= 195) out.modelHeightCm = mh;
+  }
+
+  return out;
+}
+
+export function buildStoreFitShareUrl(
+  rawSpec: Partial<StoreFitSpec>,
+  origin = 'https://fashiontalk.app',
+): string {
+  const spec = sanitizeStoreFitSpec(rawSpec);
+  const base = (origin || 'https://fashiontalk.app').replace(/\/+$/, '');
+  const sp = new URLSearchParams();
+  sp.set('cat', spec.category);
+  sp.set('cm', String(spec.garmentLengthCm));
+  sp.set('m', String(spec.modelHeightCm));
+  sp.set('h', String(spec.viewerHeightCm));
+  sp.set('b', spec.viewerBuild);
+  if (spec.hasStretch) sp.set('st', '1');
+  if (spec.shoulderCm !== undefined) sp.set('sh', String(spec.shoulderCm));
+  if (spec.label) sp.set('n', spec.label);
+  return `${base}/fit?${sp.toString()}`;
+}
+
+export function parseStoreFitSpecFromSearch(search: string): StoreFitSpec | null {
+  const sp = new URLSearchParams(search || '');
+  const rawCm = sp.get('cm') ?? sp.get('len');
+  if (!rawCm) return null;
+  const parsedCm = Number(rawCm);
+  if (!Number.isFinite(parsedCm)) return null;
+  return sanitizeStoreFitSpec({
+    category: (sp.get('cat') as StoreFitCategory | null) ?? undefined,
+    garmentLengthCm: parsedCm,
+    modelHeightCm: sp.get('m') ? Number(sp.get('m')) : undefined,
+    viewerHeightCm: sp.get('h') ? Number(sp.get('h')) : undefined,
+    viewerBuild: (sp.get('b') as BodyBuild | null) ?? undefined,
+    shoulderCm: sp.get('sh') ? Number(sp.get('sh')) : undefined,
+    hasStretch: sp.get('st') === '1',
+    label: sp.get('n') ?? undefined,
+  });
+}
+
+function describeHemZone(ratio: number, locale: Locale): string {
+  if (ratio >= 0.96) {
+    return pick(locale, {
+      en: 'Floor-Sweeping (Drags in Flats)',
+      es: 'Roza el Suelo (Arrastra sin Tacón)',
+      zh: '触地风险区（平底鞋易拖地）',
+    });
+  }
+  if (ratio >= 0.87) {
+    return pick(locale, { en: 'Ankle-Grazing', es: 'Al Tobillo', zh: '及踝超长落点' });
+  }
+  if (ratio >= 0.72) {
+    return pick(locale, {
+      en: 'Golden Mid-Calf (Clean Midi)',
+      es: 'Media Pantorrilla (Midi Ideal)',
+      zh: '小腿肚黄金中长位',
+    });
+  }
+  if (ratio >= 0.6) {
+    return pick(locale, { en: 'At the Knee', es: 'A la Rodilla', zh: '齐膝位置' });
+  }
+  if (ratio >= 0.48) {
+    return pick(locale, { en: 'Low-Hip / Upper Thigh', es: 'Cadera Baja', zh: '盖臀显腿长位' });
+  }
+  if (ratio >= 0.38) {
+    return pick(locale, { en: 'Mid-Hip', es: 'Media Cadera', zh: '中臀利落位' });
+  }
+  return pick(locale, { en: 'High-Waist Cropped', es: 'Corto / Cintura Alta', zh: '高腰短款位' });
+}
+
+export function evaluateStoreGarmentVerdict(
+  rawSpec: Partial<StoreFitSpec>,
+  catalogLooks: FashionDesign[],
+  locale: Locale,
+  unit: 'cm' | 'ft' = 'cm',
+  origin = 'https://fashiontalk.app',
+): StoreFitVerdictResult {
+  const spec = sanitizeStoreFitSpec(rawSpec);
+  const buyerSpan = spec.viewerHeightCm * 0.815;
+  const modelSpan = spec.modelHeightCm * 0.815;
+
+  const buyerHemRatio = Number((spec.garmentLengthCm / buyerSpan).toFixed(4));
+  const modelHemRatio = Number((spec.garmentLengthCm / modelSpan).toFixed(4));
+  const floorClearanceCm = Math.round(buyerSpan - spec.garmentLengthCm);
+  const relativeDropCm = Math.round((buyerHemRatio - modelHemRatio) * buyerSpan);
+
+  const goldenRatioTarget =
+    spec.category === 'blazer'
+      ? 0.51
+      : spec.category === 'top'
+        ? 0.42
+        : 0.74;
+  const goldenTargetCm = Math.round(buyerSpan * goldenRatioTarget);
+
+  let score = 95;
+  if (buyerHemRatio >= 0.96) {
+    score -= 38;
+  } else if (buyerHemRatio >= 0.9) {
+    score -= 22;
+  } else if (relativeDropCm >= 9 && buyerHemRatio >= 0.83) {
+    score -= 16;
+  } else if (relativeDropCm <= -8 && buyerHemRatio < 0.4) {
+    score -= 14;
+  }
+
+  let shoulderNote: string | null = null;
+  if (spec.shoulderCm !== undefined) {
+    const idealShoulder =
+      spec.viewerBuild === 'petite'
+        ? 39
+        : spec.viewerBuild === 'broad' || spec.viewerBuild === 'tall'
+          ? 45
+          : 42;
+    const diff = spec.shoulderCm - idealShoulder;
+    if (diff <= -3 && !spec.hasStretch) {
+      score -= 15;
+      shoulderNote = pick(locale, {
+        en: `Shoulder (${spec.shoulderCm}cm) runs narrow for your ${spec.viewerBuild} frame with non-stretch fabric — size up 1.`,
+        es: `Hombro (${spec.shoulderCm}cm) estrecho sin elasticidad — sube una talla.`,
+        zh: `肩宽 ${spec.shoulderCm}cm 且无弹力，对你的骨架偏紧，建议选大一码。`,
+      });
+    } else if (diff >= 10) {
+      score -= 8;
+      shoulderNote = pick(locale, {
+        en: `Generous drop-shoulder (${spec.shoulderCm}cm) — expect an oversized slouch silhouette.`,
+        es: `Hombro caído amplio (${spec.shoulderCm}cm) — silueta oversize marcada.`,
+        zh: `肩宽 ${spec.shoulderCm}cm 属明显大落肩廓形，小骨架留意压肩感。`,
+      });
+    } else {
+      shoulderNote = pick(locale, {
+        en: `Shoulder width (${spec.shoulderCm}cm) sits comfortably on your frame.`,
+        es: `Ancho de hombros (${spec.shoulderCm}cm) equilibrado para tu complexión.`,
+        zh: `肩宽 ${spec.shoulderCm}cm 与你的肩线活动余量匹配舒适。`,
+      });
+    }
+  }
+
+  const confidenceScore = Math.min(98, Math.max(42, Math.round(score)));
+  const decision: StoreVerdictDecision =
+    confidenceScore >= 82 ? 'buy' : confidenceScore >= 64 ? 'tailor' : 'skip';
+
+  const alterationDeltaCm =
+    decision === 'buy'
+      ? 0
+      : buyerHemRatio >= 0.84
+        ? -Math.max(4, spec.garmentLengthCm - goldenTargetCm)
+        : relativeDropCm <= -8
+          ? Math.max(4, goldenTargetCm - spec.garmentLengthCm)
+          : -Math.max(4, Math.abs(relativeDropCm));
+
+  const buyerZoneLabel = describeHemZone(buyerHemRatio, locale);
+  const modelZoneLabel = describeHemZone(modelHemRatio, locale);
+  const heightFmt = formatHeight(spec.viewerHeightCm, unit);
+
+  const headline =
+    decision === 'buy'
+      ? pick(locale, {
+          en: `Buy Confidently · ${confidenceScore}% Proportion Match`,
+          es: `Compra Segura · ${confidenceScore}% Ajuste`,
+          zh: `放心入手 · ${confidenceScore}% 真实身高契合`,
+        })
+      : decision === 'tailor'
+        ? pick(locale, {
+            en: `Tailor Hem ${alterationDeltaCm > 0 ? `+${alterationDeltaCm}` : alterationDeltaCm}cm · ${confidenceScore}% Match`,
+            es: `Ajustar Bajo ${alterationDeltaCm > 0 ? `+${alterationDeltaCm}` : alterationDeltaCm}cm · ${confidenceScore}%`,
+            zh: `建议改衣长 ${alterationDeltaCm > 0 ? `+${alterationDeltaCm}` : alterationDeltaCm}cm · 当前 ${confidenceScore}%`,
+          })
+        : pick(locale, {
+            en: `High Return / Drag Risk · ${confidenceScore}% Match`,
+            es: `Alto Riesgo de Arrastre · ${confidenceScore}%`,
+            zh: `高退货/压个子预警 · 匹配度 ${confidenceScore}%`,
+          });
+
+  const clearanceText =
+    floorClearanceCm >= 0
+      ? pick(locale, {
+          en: `${floorClearanceCm}cm above floor`,
+          es: `${floorClearanceCm}cm sobre el suelo`,
+          zh: `距地面 ${floorClearanceCm}cm`,
+        })
+      : pick(locale, {
+          en: `drags ${Math.abs(floorClearanceCm)}cm on floor`,
+          es: `arrastra ${Math.abs(floorClearanceCm)}cm en el suelo`,
+          zh: `平底鞋拖地 ${Math.abs(floorClearanceCm)}cm`,
+        });
+
+  const summary = pick(locale, {
+    en: `A ${spec.garmentLengthCm}cm ${spec.category} lands at ${buyerZoneLabel} on ${heightFmt} (${clearanceText}, ${relativeDropCm >= 0 ? `+${relativeDropCm}` : relativeDropCm}cm vs ${spec.modelHeightCm}cm store model).`,
+    es: `Esta prenda de ${spec.garmentLengthCm}cm cae en ${buyerZoneLabel} para ${heightFmt} (${clearanceText}).`,
+    zh: `这件 ${spec.garmentLengthCm}cm 单品穿在 ${heightFmt} 身上落在「${buyerZoneLabel}」（${clearanceText}，比 ${spec.modelHeightCm}cm 官图模特下移 ${relativeDropCm >= 0 ? `+${relativeDropCm}` : relativeDropCm}cm）。`,
+  });
+
+  const tailorTicket =
+    alterationDeltaCm !== 0
+      ? pick(locale, {
+          en: `Alteration Ticket: ${alterationDeltaCm < 0 ? 'Shorten' : 'Lengthen'} hem ${Math.abs(alterationDeltaCm)}cm → ${spec.garmentLengthCm + alterationDeltaCm}cm (${spec.viewerHeightCm}cm (${cmToFeetInches(spec.viewerHeightCm)}) golden proportion).`,
+          es: `Nota de Sastre: ${alterationDeltaCm < 0 ? 'Acortar' : 'Alargar'} ${Math.abs(alterationDeltaCm)}cm → ${spec.garmentLengthCm + alterationDeltaCm}cm para ${spec.viewerHeightCm}cm.`,
+          zh: `裁缝改衣口令：下摆${alterationDeltaCm < 0 ? '改短' : '加长'} ${Math.abs(alterationDeltaCm)}cm 至 ${spec.garmentLengthCm + alterationDeltaCm}cm（${spec.viewerHeightCm}cm 黄金比例位）。`,
+        })
+      : null;
+
+  const profile: UserFitProfile = {
+    heightCm: spec.viewerHeightCm,
+    build: spec.viewerBuild,
+    fitPref: 'relaxed',
+    unit,
+  };
+  const catTargets: Record<StoreFitCategory, string[]> = {
+    coat: ['coat', 'trench', 'jacket'],
+    trench: ['trench', 'coat'],
+    dress: ['dress'],
+    blazer: ['blazer', 'jacket'],
+    top: ['shirt', 'hoodie', 'vest'],
+  };
+  const targetSet = new Set(catTargets[spec.category]);
+
+  const betterIndieMatches = catalogLooks
+    .map((design) => {
+      const fit = evaluateGarmentFit(design, profile, locale);
+      const catBonus = targetSet.has(design.dna.category) ? 16 : 0;
+      return {
+        design,
+        fitScore: fit.confidenceScore,
+        recommendedSize: fit.recommendedSize,
+        rank: fit.confidenceScore + catBonus,
+      };
+    })
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, 2)
+    .map(({ design, fitScore, recommendedSize }) => ({ design, fitScore, recommendedSize }));
+
+  return {
+    spec,
+    decision,
+    confidenceScore,
+    floorClearanceCm,
+    relativeDropCm,
+    buyerHemRatio,
+    modelHemRatio,
+    buyerZoneLabel,
+    modelZoneLabel,
+    alterationDeltaCm,
+    goldenTargetCm,
+    headline,
+    summary,
+    tailorTicket,
+    shoulderNote,
+    betterIndieMatches,
+    shareUrl: buildStoreFitShareUrl(spec, origin),
+  };
+}

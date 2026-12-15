@@ -6,6 +6,7 @@ import {
   Download,
   FileJson,
   GitFork,
+  Heart,
   Image as ImageIcon,
   Layers,
   Link2,
@@ -30,6 +31,7 @@ import { renderCapsulePoster } from '../engine/posterRenderer';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { FashionDesign, Locale } from '../types/fashion';
 import { GarmentImage } from './GarmentImage';
+import type { SupportModalFocus } from './SupportProjectModal';
 
 interface ArchiveViewProps {
   userDesigns: FashionDesign[];
@@ -44,6 +46,7 @@ interface ArchiveViewProps {
   onImportShareInput: (input: string) => boolean;
   onExportBackup?: () => void;
   onImportBackupFile?: (file: File) => void;
+  onOpenSupportModal?: (focus?: SupportModalFocus) => void;
   onGoCreate: () => void;
 }
 
@@ -65,6 +68,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   onImportShareInput,
   onExportBackup,
   onImportBackupFile,
+  onOpenSupportModal,
   onGoCreate,
 }) => {
   const [importText, setImportText] = useState('');
@@ -284,29 +288,22 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
     <div className="max-w-[1380px] mx-auto px-4 sm:px-10 pt-8 pb-28 space-y-12 animate-page-enter">
       {/* 1. HEADER + IMPORT SHARE LINK */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end">
-        <div className="lg:col-span-7 space-y-3">
-          <p className="font-mono-tech text-[10px] uppercase tracking-[0.22em] ft-muted">
-            {pick(locale, {
-              en: 'PERSONAL CAPSULE WARDROBE & LINE SHEET STUDIO',
-              es: 'CÁPSULA PERSONAL Y HOJA DE COLECCIÓN',
-              zh: '个人胶囊衣橱与系列策展板',
-            })}
-          </p>
+        <div className="lg:col-span-7 space-y-2.5">
           <h1
             className="font-editorial font-medium leading-[1.03] tracking-[-0.025em]"
             style={{ fontSize: 'clamp(2.2rem, 3.8vw, 3.35rem)' }}
           >
             {pick(locale, {
-              en: 'Compose cohesive seasonal capsules.',
-              es: 'Compón cápsulas de temporada cohesivas.',
-              zh: '把收藏与改款编排成完整一季的胶囊系列。',
+              en: 'Your Designs & Capsules.',
+              es: 'Tus Diseños y Cápsulas.',
+              zh: '我的改款与胶囊系列。',
             })}
           </h1>
-          <p className="text-[13.5px] ft-secondary leading-[1.7] max-w-[56ch]">
+          <p className="text-[13.5px] ft-secondary leading-relaxed max-w-[52ch]">
             {pick(locale, {
-              en: 'Curate 2–6 pieces to check palette cohesion, fabric weight coverage, and silhouette balance — then export an editorial Line Sheet PNG to share or send to a studio.',
-              es: 'Agrupa de 2 a 6 prendas para analizar armonía de color, gramaje y equilibrio, y exporta tu hoja de colección.',
-              zh: '挑选 2–6 件单品即可实时评估色系和谐度、克重温域覆盖与廓形平衡度，并一键导出杂志级胶囊合集长图。',
+              en: 'Group 2–6 pieces to check palette harmony and export a clean Line Sheet.',
+              es: 'Agrupa de 2 a 6 prendas para ver armonía de color y exportar tu colección.',
+              zh: '挑选 2–6 件单品校验色系与克重搭配，一键导出系列合集图。',
             })}
           </p>
         </div>
@@ -734,7 +731,23 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          {onOpenSupportModal && (
+            <button
+              type="button"
+              onClick={() => onOpenSupportModal('patron')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full ft-pill-active text-[11.5px] text-[var(--signal-vermilion)] cursor-pointer"
+            >
+              <Heart className="w-3 h-3 fill-current" />
+              <span>
+                {pick(locale, {
+                  en: 'Support ($5) · Studio Pro',
+                  es: 'Apoyar ($5) · Studio Pro',
+                  zh: '公益支持 ($5) · Studio Pro',
+                })}
+              </span>
+            </button>
+          )}
           {CREATOR_CONFIG.links.map((link) => (
             <a
               key={link.id}

@@ -1,28 +1,46 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Edit3, FolderHeart, IdCard, LogOut, Settings } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Award,
+  ChevronDown,
+  ChevronRight,
+  Edit3,
+  FolderHeart,
+  Heart,
+  IdCard,
+  LogOut,
+  Settings,
+  X,
+  Zap,
+} from 'lucide-react';
 import { IS_STAGING } from '../config/creator';
 import { pick } from '../data/i18n';
-import { AuthSessionState, BYOKConfig, Locale, StudioBackdrop } from '../types/fashion';
+import { prefetchChunk } from '../engine/instantPrefetch';
+import { AuthSessionState, Locale, StudioBackdrop } from '../types/fashion';
 import { BrandMark } from './BrandMark';
+import type { SupportModalFocus } from './SupportProjectModal';
 
 export type PrimaryView = 'stage' | 'protocol' | 'designers' | 'closet' | 'designer-card';
 
+export interface ActiveSubSpaceIndicator {
+  parentTab: 'stage' | 'designers';
+  badge: string;
+  onExit: () => void;
+}
+
 interface MinimalHeaderProps {
   view: PrimaryView;
+  activeSubSpace?: ActiveSubSpaceIndicator | null;
   onChangeView: (view: Exclude<PrimaryView, 'designer-card'>) => void;
   locale: Locale;
   backdrop: StudioBackdrop;
   onOpenPreferencesModal: () => void;
-  config: BYOKConfig;
+  onOpenSupportModal?: (focus?: SupportModalFocus) => void;
+  onOpenQuickLaunch?: () => void;
   authSession: AuthSessionState | null;
   myCount: number;
-  pwaInstalled: boolean;
-  onTriggerPwaInstall: () => void;
-  onOpenAgentDrawer: () => void;
   onOpenAuthModal: () => void;
   onOpenMyCard?: (editMode?: boolean) => void;
   onQuickSignOut?: () => void;
-  onOpenManifesto: () => void;
 }
 
 const LOCALE_SHORT: Record<Locale, string> = {
@@ -38,16 +56,21 @@ const BACKDROP_SWATCH: Record<StudioBackdrop, string> = {
 };
 
 /**
- * V1.1 Ultra-Calm Luxury Fashion Masthead:
- * Bespoke silk shawl-collar emblem, 3 unmistakable human destinations (Explore · Studios · Saved),
- * language toggle, and Sign In / Signed-In Quick Calling Card Menu.
+ * Spatial Wayfinding Fashion Masthead:
+ * - High-contrast spring-gliding Ink Capsule (`ft-nav-glider`) with luminous vermilion active jewel dot.
+ * - Live Sub-Space Breadcrumb Pill (`Atelier · FT-001 ×`, `@lin_atelier ×`, `Preview · @handle ×`, `Protocol ×`)
+ *   so users ALWAYS know which room & sub-space they are inside on both Desktop and Mobile.
+ * - Bottom spatial zone indicator + silk light-sweep transition beam.
  */
 export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
   view,
+  activeSubSpace = null,
   onChangeView,
   locale,
   backdrop,
   onOpenPreferencesModal,
+  onOpenSupportModal,
+  onOpenQuickLaunch,
   authSession,
   myCount,
   onOpenAuthModal,
@@ -55,7 +78,23 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
   onQuickSignOut,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [beamKey, setBeamKey] = useState(0);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const navTrackRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [gliderBox, setGliderBox] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 4,
+    width: 88,
+    ready: false,
+  });
+
+  useEffect(() => {
+    const onSpatial = () => {
+      setBeamKey((k) => k + 1);
+    };
+    window.addEventListener('ft:spatial-transition', onSpatial);
+    return () => window.removeEventListener('ft:spatial-transition', onSpatial);
+  }, []);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -76,14 +115,14 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
   }, [menuOpen]);
 
   const navItems: Array<{
-    id: Exclude<PrimaryView, 'designer-card'>;
+    id: 'stage' | 'designers' | 'closet';
     label: string;
     mobileLabel: string;
     count?: number;
   }> = [
     {
       id: 'stage',
-      label: pick(locale, { en: 'Explore', es: 'Explorar', zh: '探索与设计' }),
+      label: pick(locale, { en: 'Explore', es: 'Explorar', zh: '探索' }),
       mobileLabel: pick(locale, { en: 'Explore', es: 'Explorar', zh: '探索' }),
     },
     {
@@ -93,17 +132,49 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
     },
     {
       id: 'closet',
-      label: pick(locale, { en: 'My Designs', es: 'Mis Diseños', zh: '我的迭代' }),
+      label: pick(locale, { en: 'My Designs', es: 'Mis Diseños', zh: '我的设计' }),
       mobileLabel: pick(locale, { en: 'Saved', es: 'Míos', zh: '我的' }),
       count: myCount > 0 ? myCount : undefined,
     },
   ];
 
+  const activePrimaryId: 'stage' | 'designers' | 'closet' =
+    view === 'designers' || view === 'designer-card'
+      ? 'designers'
+      : view === 'closet'
+        ? 'closet'
+        : 'stage';
+
+  const activeIndex = navItems.findIndex((item) => item.id === activePrimaryId);
+  const activeMobileLabel =
+    activeSubSpace?.badge ??
+    navItems.find((item) => item.id === activePrimaryId)?.mobileLabel ??
+    'Explore';
+
+  useLayoutEffect(() => {
+    const measure = () => {
+      const btn = tabRefs.current[activePrimaryId];
+      if (!btn) return;
+      setGliderBox({
+        left: btn.offsetLeft,
+        width: btn.offsetWidth,
+        ready: true,
+      });
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined' || !navTrackRef.current) return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(navTrackRef.current);
+    return () => ro.disconnect();
+  }, [activePrimaryId, locale, myCount]);
+
+  const isPro = authSession?.user.plan === 'pro';
+
   return (
-    <header className="sticky top-0 z-40 ft-header backdrop-blur-xl">
-      <div className="max-w-[1380px] mx-auto px-3 sm:px-10 h-16 flex items-center justify-between gap-1.5 sm:gap-3">
-        {/* Left: Sculptural Silk Shawl-Collar Emblem + Clean Modern Sans Wordmark */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+    <header className="sticky top-0 z-40 ft-header ft-masthead-layer backdrop-blur-xl relative">
+      <div className="max-w-[1380px] mx-auto px-3.5 sm:px-10 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+        {/* Left: Sculptural Silk Shawl-Collar Emblem + Wordmark + Mobile Active Location Chip */}
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
           <button
             onClick={() => onChangeView('stage')}
             className="flex items-center gap-2 sm:gap-2.5 text-left group cursor-pointer shrink-0 ft-press"
@@ -111,56 +182,199 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
           >
             <BrandMark
               variant="bare"
-              className={`w-7 h-7 transition-transform duration-300 group-hover:scale-[1.06] ${
+              className={`w-6 h-6 sm:w-7 sm:h-7 transition-transform duration-300 group-hover:scale-[1.06] ${
                 backdrop === 'darkroom' ? 'invert' : ''
               }`}
             />
-            <span className="hidden sm:inline-flex items-baseline gap-1.5 tracking-[0.22em] text-[12px] font-semibold uppercase leading-none whitespace-nowrap">
+            <span className="inline-flex items-baseline gap-1 sm:gap-1.5 tracking-[0.18em] sm:tracking-[0.22em] text-[11px] sm:text-[12px] font-semibold uppercase leading-none whitespace-nowrap">
               <span>FASHION</span>
               <span className="ft-muted font-normal">TALK</span>
             </span>
           </button>
 
+          {/* Mobile Active Location Indicator (< 640px) */}
+          {activeSubSpace ? (
+            <button
+              type="button"
+              onClick={activeSubSpace.onExit}
+              className="sm:hidden ft-subspace-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] text-[10px] font-semibold max-w-[126px] cursor-pointer"
+              title={pick(locale, {
+                en: 'Return to parent view',
+                es: 'Volver a la vista anterior',
+                zh: '点击返回上一级',
+              })}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[#E06D58] shrink-0" />
+              <span className="truncate">{activeMobileLabel}</span>
+              <X className="w-2.5 h-2.5 opacity-80 shrink-0" />
+            </button>
+          ) : (
+            <span className="sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full ft-wash text-[10px] font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--signal-vermilion)] shrink-0" />
+              <span>{activeMobileLabel}</span>
+            </span>
+          )}
+
           {IS_STAGING && (
             <span
-              className="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full ft-wash text-[10px] font-medium tracking-wide uppercase ft-muted"
+              className="hidden lg:inline-flex items-center gap-1 px-2 py-0.5 rounded-full ft-wash text-[10px] font-medium tracking-wide uppercase ft-muted"
               title="Staging preview environment"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--signal-vermilion)]" />
-              Preview
+              <span>Staging</span>
             </span>
           )}
         </div>
 
-        {/* Center: Clean 3-Word Human Navigation (Fits 390px cleanly with zero clipping!) */}
-        <nav aria-label="Primary navigation" className="flex items-center gap-1 sm:gap-2">
-          {navItems.map((item) => {
-            const active =
-              view === item.id || (view === 'designer-card' && item.id === 'designers');
-            return (
-              <button
-                key={item.id}
-                onMouseEnter={() => {
-                  if (item.id === 'designers') void import('./DesignersDirectory');
-                  if (item.id === 'closet') void import('./ArchiveView');
-                }}
-                onClick={() => onChangeView(item.id)}
-                className={`px-2.5 sm:px-4 py-1.5 rounded-full inline-flex items-center gap-1.5 text-[11.5px] sm:text-[13px] whitespace-nowrap cursor-pointer ${
-                  active ? 'ft-pill-active' : 'ft-pill'
-                }`}
-              >
-                <span className="sm:hidden">{item.mobileLabel}</span>
-                <span className="hidden sm:inline">{item.label}</span>
-                {item.count !== undefined && (
-                  <span className="hidden sm:inline text-[11px] ft-muted">{item.count}</span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+        {/* Center: High-Contrast Sliding Ink Capsule Navigation + Sub-Space Wayfinding Breadcrumb */}
+        <div className="hidden sm:flex items-center gap-2 min-w-0">
+          <nav
+            ref={navTrackRef}
+            aria-label="Primary navigation"
+            className="ft-nav-track relative inline-flex items-center p-1 rounded-full"
+          >
+            <span
+              aria-hidden="true"
+              className="ft-nav-glider pointer-events-none absolute top-1 bottom-1 left-0 rounded-full"
+              style={{
+                width: `${gliderBox.width}px`,
+                transform: `translateX(${gliderBox.left}px)`,
+                opacity: gliderBox.ready ? 1 : 0,
+              }}
+            />
+            {navItems.map((item) => {
+              const active = activePrimaryId === item.id;
+              return (
+                <button
+                  key={item.id}
+                  ref={(el) => {
+                    tabRefs.current[item.id] = el;
+                  }}
+                  aria-current={active && !activeSubSpace ? 'page' : undefined}
+                  onMouseEnter={() => {
+                    if (item.id === 'designers') prefetchChunk('studios');
+                    if (item.id === 'closet') prefetchChunk('saved');
+                  }}
+                  onClick={() => onChangeView(item.id)}
+                  className={`relative z-10 px-4 py-1.5 rounded-full inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap cursor-pointer transition-colors duration-200 ${
+                    active
+                      ? 'text-[var(--btn-primary-fg)] font-semibold'
+                      : 'ft-secondary hover:text-[var(--ink)] font-medium'
+                  }`}
+                >
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full bg-[#E06D58] shrink-0"
+                    />
+                  )}
+                  <span>{item.label}</span>
+                  {item.count !== undefined && (
+                    <span
+                      className={`text-[10.5px] font-mono-tech px-1.5 py-0.2 rounded-full ${
+                        active
+                          ? 'bg-white/18 text-[var(--btn-primary-fg)]'
+                          : 'bg-black/6 ft-muted'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
 
-        {/* Right: Language & Viewing Backdrop Modal Trigger + Account */}
+          {activeSubSpace && (
+            <div className="ft-subspace-chip inline-flex items-center gap-1.5 min-w-0">
+              <ChevronRight className="w-3.5 h-3.5 ft-muted shrink-0" />
+              <button
+                type="button"
+                aria-current="page"
+                onClick={activeSubSpace.onExit}
+                className="px-3 py-1.5 rounded-full bg-[var(--surface-elevated)] text-[var(--ink)] ring-1.5 ring-[var(--signal-vermilion)]/45 shadow-xs inline-flex items-center gap-1.5 text-[12px] font-semibold max-w-[200px] cursor-pointer hover:bg-[var(--surface-wash)] transition-colors"
+                title={pick(locale, {
+                  en: 'Active view — click to return',
+                  es: 'Vista activa — clic para volver',
+                  zh: '当前所在子视图 · 点击返回上一级',
+                })}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--signal-vermilion)] shrink-0" />
+                <span className="truncate">{activeSubSpace.badge}</span>
+                <X className="w-3 h-3 ft-muted hover:text-[var(--ink)] shrink-0" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Right: 1-Click Quickstart + Support / Studio Pro Jewel Pill + Language/Backdrop + Account */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {onOpenQuickLaunch && (
+            <button
+              type="button"
+              onMouseEnter={() => {
+                prefetchChunk('quickstart');
+              }}
+              onClick={onOpenQuickLaunch}
+              className="hidden md:inline-flex px-3 h-8 rounded-full ft-pill hover:text-[var(--signal-vermilion)] text-[11.5px] font-medium items-center gap-1 cursor-pointer ft-press"
+              title={pick(locale, {
+                en: '1-Click Quickstart: Instant Card Preview Link, Fit Test & Deploy',
+                es: 'Inicio en 1 Clic: Vista Previa de Tarjeta y Despliegue',
+                zh: '一键工作台：免登录生成名片预览链接、一键测码与部署',
+              })}
+            >
+              <Zap className="w-3 h-3 text-[var(--signal-vermilion)] shrink-0" />
+              <span>
+                {pick(locale, {
+                  en: '1-Click Start',
+                  es: '1-Clic',
+                  zh: '一键开始',
+                })}
+              </span>
+            </button>
+          )}
+
+          {onOpenSupportModal && (
+            <button
+              type="button"
+              onMouseEnter={() => {
+                prefetchChunk('support');
+              }}
+              onClick={() => onOpenSupportModal(isPro ? 'studio_pro' : 'patron')}
+              className={`px-2.5 sm:px-3 h-7 sm:h-8 rounded-full text-[10.5px] sm:text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer ft-press ${
+                isPro
+                  ? 'bg-[var(--signal-sage)]/12 text-[var(--signal-sage)]'
+                  : 'ft-pill hover:text-[var(--signal-vermilion)]'
+              }`}
+              title={pick(locale, {
+                en: 'Support Open Fashion or Claim Studio Pro ($5/mo)',
+                es: 'Apoyar Proyecto o Activar Studio Pro ($5/mes)',
+                zh: '支持开源公益项目或开通 Studio Pro 认证名片',
+              })}
+            >
+              {isPro ? (
+                <>
+                  <Award className="w-3 h-3 shrink-0" />
+                  <span>Pro ✓</span>
+                </>
+              ) : (
+                <>
+                  <Heart className="w-3 h-3 text-[var(--signal-vermilion)] fill-current shrink-0" />
+                  <span className="sm:hidden">
+                    {pick(locale, { en: 'Pro', es: 'Pro', zh: '支持' })}
+                  </span>
+                  <span className="hidden sm:inline">
+                    {pick(locale, {
+                      en: 'Support · Pro',
+                      es: 'Apoyar · Pro',
+                      zh: '公益支持 · Pro',
+                    })}
+                  </span>
+                </>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onOpenPreferencesModal}
@@ -182,7 +396,7 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
           {!authSession ? (
             <button
               onClick={onOpenAuthModal}
-              className="px-2.5 sm:px-4 py-1.5 rounded-full ft-btn-primary text-[11.5px] sm:text-[12px] font-medium whitespace-nowrap cursor-pointer"
+              className="px-2.5 sm:px-4 h-7 sm:h-8 rounded-full ft-btn-primary text-[11px] sm:text-[12px] font-medium whitespace-nowrap cursor-pointer inline-flex items-center"
             >
               {pick(locale, { en: 'Sign In', es: 'Entrar', zh: '登录' })}
             </button>
@@ -191,7 +405,7 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setMenuOpen((v) => !v)}
-                className="px-2.5 sm:px-3.5 py-1.5 rounded-full ft-btn-primary text-[11.5px] sm:text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer max-w-[130px] sm:max-w-[180px]"
+                className="px-2.5 sm:px-3.5 h-7 sm:h-8 rounded-full ft-btn-primary text-[11px] sm:text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer max-w-[116px] sm:max-w-[180px]"
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
               >
@@ -206,12 +420,19 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-56 rounded-2xl ft-card py-2 z-50 animate-modal-pop"
+                  className="absolute right-0 mt-2 w-60 rounded-2xl ft-card py-2 z-50 animate-modal-pop"
                 >
                   <div className="px-4 py-2 border-b border-[var(--whisper-line)]">
-                    <p className="text-xs font-semibold truncate">
-                      {authSession.user.displayName}
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold truncate">
+                        {authSession.user.displayName}
+                      </p>
+                      {isPro && (
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--signal-sage)]/12 text-[var(--signal-sage)] text-[10px] font-semibold shrink-0">
+                          PRO
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[11px] ft-muted truncate">
                       fashiontalk.app/@{authSession.user.handle}
                     </p>
@@ -255,6 +476,54 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
                         })}
                       </span>
                     </button>
+
+                    {onOpenQuickLaunch && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onOpenQuickLaunch();
+                        }}
+                        className="w-full px-4 py-2 text-left text-xs hover:bg-[var(--surface-wash)] inline-flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <Zap className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
+                        <span>
+                          {pick(locale, {
+                            en: '1-Click Marketing Link & Deploy',
+                            es: 'Enlace Marketing y Despliegue 1-Clic',
+                            zh: '一键名片营销链接与部署',
+                          })}
+                        </span>
+                      </button>
+                    )}
+
+                    {onOpenSupportModal && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onOpenSupportModal('studio_pro');
+                        }}
+                        className="w-full px-4 py-2 text-left text-xs hover:bg-[var(--surface-wash)] inline-flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <Award className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
+                        <span>
+                          {isPro
+                            ? pick(locale, {
+                                en: 'Studio Pro & Billing ✓',
+                                es: 'Studio Pro y Facturación ✓',
+                                zh: '管理 Studio Pro 与发票 ✓',
+                              })
+                            : pick(locale, {
+                                en: 'Upgrade to Studio Pro ($5/mo)',
+                                es: 'Activar Studio Pro ($5/mes)',
+                                zh: '升级 Studio Pro ($5/月 · 年省$11)',
+                              })}
+                        </span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -315,6 +584,32 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Bottom Spatial Zone Hairline & Transition Shimmer Beam */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none relative h-[2px] w-full overflow-hidden bg-transparent"
+      >
+        <div
+          className="h-full transition-all duration-350 ease-out"
+          style={{
+            width: '33.333%',
+            transform: `translateX(${Math.max(0, activeIndex) * 100}%)`,
+            backgroundColor: activeSubSpace ? 'var(--signal-vermilion)' : 'var(--ink)',
+            opacity: activeSubSpace ? 0.88 : 0.42,
+          }}
+        />
+        {beamKey > 0 && (
+          <div
+            key={beamKey}
+            className="animate-wayfinding-beam absolute inset-y-0 left-0 w-1/2"
+            style={{
+              background:
+                'linear-gradient(90deg, transparent, var(--signal-vermilion), var(--ink), transparent)',
+            }}
+          />
+        )}
       </div>
     </header>
   );

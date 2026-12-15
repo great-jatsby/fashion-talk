@@ -18,9 +18,6 @@ export default defineConfig({
           if (id.includes('node_modules/convex')) {
             return 'convex';
           }
-          if (id.includes('node_modules/lucide-react')) {
-            return 'icons';
-          }
         },
       },
     },

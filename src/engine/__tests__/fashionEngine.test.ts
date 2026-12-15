@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeHandle, validateHandle } from '../../../convex/authCrypto';
+import {
+  buildCandidateHandleSuggestions,
+  normalizeHandle,
+  validateHandle,
+} from '../../../convex/authCrypto';
 import {
   evaluateStripeWebhookDecision,
   inspectCustomerCrossBusinessIsolation,
@@ -19,7 +23,12 @@ import {
   filterLooksByEditorialIssue,
   localizeEditorialIssue,
 } from '../../data/editorialIssues';
-import { getLocalizedTitle, getLocalizedVoiceQuote } from '../../data/lookLocalization';
+import {
+  buildReadableBioTemplates,
+  getLocalizedDesignerBio,
+  getLocalizedTitle,
+  getLocalizedVoiceQuote,
+} from '../../data/lookLocalization';
 import {
   buildSampleRoomRfqBrief,
   matchSampleRoomsForGarment,
@@ -34,6 +43,17 @@ import {
   CALLING_CARD_THEMES,
   extractStudioSignaturePalette,
 } from '../callingCardKit';
+import {
+  buildCardPreviewShareUrl,
+  buildCursorOneClickMcpDeepLink,
+  buildDirectBuyerDmFitKit,
+  buildShopifyCustomLiquidSnippet,
+  buildStudioMarketingLaunchPost,
+  decodeCardPreviewToken,
+  derivePreviewHandle,
+  draftToDesignerProfile,
+  encodeCardPreviewToken,
+} from '../cardPreviewCodec';
 import { computeIdealGsmWindow, recommendClimateCapsule } from '../climateStylist';
 import { trimDesignsForLocalStorageBudget } from '../clientStorageGuard';
 import { computeFallbackStudioRoiSummary } from '../convexBridge';
@@ -1059,7 +1079,7 @@ describe('Visual Director & Zero-Backend Share Codecs', () => {
     const foreignEvent = evaluateStripeWebhookDecision(
       'production',
       {
-        id: 'evt_other_external_app',
+        id: 'evt_external_product_app',
         type: 'checkout.session.completed',
         livemode: true,
         created: 1700000700,
@@ -1068,7 +1088,7 @@ describe('Visual Director & Zero-Backend Share Codecs', () => {
             id: 'cs_other_business',
             mode: 'subscription',
             payment_status: 'paid',
-            payment_link: 'plink_SOME_OTHER_EXTERNAL_PRODUCT',
+            payment_link: 'plink_EXTERNAL_UNRELATED_PRODUCT',
           },
         },
       },
@@ -1152,5 +1172,158 @@ describe('Visual Director & Zero-Backend Share Codecs', () => {
     expect(playbookZh.agentMcpPrompt).toContain('fashiontalk_publish_look');
     expect(playbookZh.socialLaunchCopy).toContain('https://fashiontalk.app/@lin_atelier');
     expect(playbookZh.socialLaunchCopy).toContain('lin_atelier.fashiontalk.app');
+  });
+
+  it('encodes shareable Calling Card marketing preview links, resolves /start & /preview routes, and builds 1-click Cursor/Shopify/DM deploy kits', () => {
+    expect(derivePreviewHandle('Maison Étoile · 东京', 'fallback')).toBe('maison_etoile');
+
+    const token = encodeCardPreviewToken({
+      displayName: '云织工坊 Cloud Loom',
+      handle: 'cloud_loom',
+      specialty: '手工植物染比利时亚麻 · 小个子风衣',
+      location: '上海 · 京都',
+      bio: '155–178cm 实测比例，1 件起订手工定制。',
+      cardTheme: 'linen',
+      avatarHex: '#555E4A',
+      featuredLookSlug: 'ft-006-moonlight-linen-shirt',
+    });
+
+    const decoded = decodeCardPreviewToken(token);
+    expect(decoded).not.toBeNull();
+    expect(decoded?.displayName).toBe('云织工坊 Cloud Loom');
+    expect(decoded?.handle).toBe('cloud_loom');
+    expect(decoded?.featuredLookSlug).toBe('ft-006-moonlight-linen-shirt');
+
+    const previewUrl = buildCardPreviewShareUrl(decoded!, 'https://staging.fashiontalk.app');
+    expect(previewUrl).toContain('https://staging.fashiontalk.app/preview/@cloud_loom?c=');
+
+    const parsedUrl = new URL(previewUrl);
+    const route = resolveFaultTolerantRoute(parsedUrl.pathname, parsedUrl.search);
+    expect(route).toEqual({
+      kind: 'designer-card',
+      handle: 'cloud_loom',
+      previewToken: token,
+      marketingPreview: true,
+    });
+
+    expect(resolveFaultTolerantRoute('/start', '')).toEqual({
+      kind: 'quickstart',
+      tab: 'preview',
+    });
+    expect(resolveFaultTolerantRoute('/deploy', '')).toEqual({
+      kind: 'quickstart',
+      tab: 'deploy',
+    });
+
+    // Cursor 1-click MCP install deeplink encodes inner server config object accurately
+    const cursorLink = buildCursorOneClickMcpDeepLink(
+      'https://staging.fashiontalk.app/api/mcp',
+      'ft_live_demo123',
+    );
+    expect(cursorLink.startsWith('cursor://anysphere.cursor-deeplink/mcp/install?name=fashion-talk&config=')).toBe(
+      true,
+    );
+    const cfgB64 = decodeURIComponent(new URL(cursorLink).searchParams.get('config') || '');
+    const innerCfg = JSON.parse(atob(cfgB64));
+    expect(innerCfg).toEqual({
+      url: 'https://staging.fashiontalk.app/api/mcp',
+      headers: { Authorization: 'Bearer ft_live_demo123' },
+    });
+
+    const profile = draftToDesignerProfile(decoded!);
+    const liquid = buildShopifyCustomLiquidSnippet(
+      profile,
+      decoded!.featuredLookSlug,
+      'https://staging.fashiontalk.app',
+    );
+    expect(liquid).toContain('{% comment %}');
+    expect(liquid).toContain('data-studio="cloud_loom"');
+
+    const dmKit = buildDirectBuyerDmFitKit(
+      profile,
+      decoded!.featuredLookSlug,
+      'https://staging.fashiontalk.app',
+      'zh',
+    );
+    expect(dmKit.fitUrl).toBe('https://staging.fashiontalk.app/embed/look/ft-006-moonlight-linen-shirt');
+    expect(dmKit.dmMessage).toContain('云织工坊 Cloud Loom');
+
+    const launchPost = buildStudioMarketingLaunchPost(profile, previewUrl, 'en');
+    expect(launchPost).toContain('Cloud Loom');
+    expect(launchPost).toContain(previewUrl);
+  });
+
+  it('guarantees handle deduplication suggestions, reserved-route safety, forward-compatible card URLs, and readable multi-paragraph bios', () => {
+    // 1. Reserved app route keywords cannot be registered as handles, and derivePreviewHandle auto-recovers
+    expect(validateHandle('preview').valid).toBe(false);
+    expect(validateHandle('start').valid).toBe(false);
+    expect(validateHandle('deploy').valid).toBe(false);
+    expect(validateHandle('studio').valid).toBe(false);
+    expect(validateHandle(derivePreviewHandle('Studio')).valid).toBe(true);
+    expect(validateHandle(derivePreviewHandle('Preview')).valid).toBe(true);
+    expect(validateHandle(derivePreviewHandle('Li')).valid).toBe(true);
+
+    // 2. Deduplication fallback suggestions are all valid, distinct, and <= 24 chars
+    const suggestions = buildCandidateHandleSuggestions('lin_atelier');
+    expect(suggestions.length).toBeGreaterThanOrEqual(3);
+    for (const s of suggestions) {
+      expect(s).not.toBe('lin_atelier');
+      expect(validateHandle(s).valid).toBe(true);
+    }
+
+    // 3. Forward-compatible Calling Card URL shapes (/card/, /cards/, /profile/, /creator/, /brand/, ?card=...)
+    expect(resolveFaultTolerantRoute('/card/@Lin.Atelier', '')).toEqual({
+      kind: 'designer-card',
+      handle: 'lin-atelier',
+      previewToken: undefined,
+      marketingPreview: undefined,
+    });
+    expect(resolveFaultTolerantRoute('/profile/maison_kawa/', '')).toEqual({
+      kind: 'designer-card',
+      handle: 'maison_kawa',
+      previewToken: undefined,
+      marketingPreview: undefined,
+    });
+    const tok = encodeCardPreviewToken({
+      displayName: 'Atelier Kawa',
+      handle: 'atelier_kawa',
+      bio: 'Paragraph 1: Hand-loomed wool.\n\nParagraph 2: Custom 158cm petite blocks.',
+    });
+    expect(resolveFaultTolerantRoute('/@atelier_kawa', `?card=${tok}`)).toEqual({
+      kind: 'designer-card',
+      handle: 'atelier_kawa',
+      previewToken: tok,
+      marketingPreview: true,
+    });
+
+    // 4. Readable Studio Bio: user-edited `bio` is never shadowed by stale signup boilerplate in ZH/ES
+    const editedUser = {
+      ...draftToDesignerProfile(decodeCardPreviewToken(tok)!),
+      bio: '我们在京都与上海手工制作小批量植物染亚麻风衣。\n支持 155–182cm 定制衣长。',
+      bioZh: 'Fashion Talk 独立语音时尚创作者。',
+      bioEs: 'Creador independiente de moda por voz en Fashion Talk.',
+    };
+    expect(getLocalizedDesignerBio(editedUser, 'zh')).toContain('植物染亚麻风衣');
+    expect(getLocalizedDesignerBio(editedUser, 'zh')).toContain('\n');
+    expect(getLocalizedDesignerBio(editedUser, 'es')).toContain('植物染亚麻风衣');
+
+    const templatesZh = buildReadableBioTemplates(
+      { displayName: '云织工坊', specialty: '比利时亚麻风衣', location: '上海' },
+      'zh',
+    );
+    expect(templatesZh.length).toBe(3);
+    expect(templatesZh[0].text).toContain('云织工坊');
+    expect(templatesZh[0].text).toContain('\n');
+  });
+
+  it('computes directional spatial view-transition choreography across primary tabs and sub-spaces', async () => {
+    const { resolvePrimaryNavDirection } = await import('../viewTransition');
+    expect(resolvePrimaryNavDirection('stage', 'designers', false)).toBe('lateral-next');
+    expect(resolvePrimaryNavDirection('designers', 'closet', false)).toBe('lateral-next');
+    expect(resolvePrimaryNavDirection('closet', 'designers', false)).toBe('lateral-prev');
+    expect(resolvePrimaryNavDirection('designers', 'stage', false)).toBe('lateral-prev');
+    expect(resolvePrimaryNavDirection('designer-card', 'designers', true)).toBe('drill-out');
+    expect(resolvePrimaryNavDirection('stage', 'stage', true)).toBe('drill-out');
+    expect(resolvePrimaryNavDirection('protocol', 'stage', true)).toBe('drill-out');
   });
 });

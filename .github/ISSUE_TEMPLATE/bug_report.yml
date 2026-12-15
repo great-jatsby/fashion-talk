@@ -1,0 +1,32 @@
+name: Bug Report
+description: Report a garment physics, UI/UX, CAD export, or MCP protocol bug
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior and what you expected instead.
+      placeholder: "e.g. Pasting a 48.5\" maxi dress size chart on /fit showed..."
+    validations:
+      required: true
+  - type: input
+    id: route
+    attributes:
+      label: Route / Surface
+      placeholder: "e.g. https://fashiontalk.app/fit, /twin, /@handle, or POST /api/mcp"
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device & Locale
+      options:
+        - Desktop Browser (EN)
+        - Desktop Browser (ES / ZH)
+        - Mobile Safari / Chrome (iOS / Android)
+        - MCP Client (Claude / Cursor / API)
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Counterexample / Steps to Reproduce
+      description: If applicable, share the exact input values so we can turn this bug into a permanent fast-check property test!

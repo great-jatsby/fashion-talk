@@ -76,9 +76,10 @@ export function computeIdealGsmWindow(
   tempC: number,
   condition: ClimateCondition = 'clear',
 ): [number, number] {
-  if (tempC <= 8) return [280, 560];
-  if (tempC <= 15) return condition === 'rain' ? [180, 420] : [210, 440];
-  if (tempC <= 22) return [130, 320];
+  const safeTemp = Number.isFinite(tempC) ? tempC : 18;
+  if (safeTemp <= 8) return [280, 560];
+  if (safeTemp <= 15) return condition === 'rain' ? [180, 420] : [210, 440];
+  if (safeTemp <= 22) return [130, 320];
   return [55, 195];
 }
 
@@ -89,7 +90,9 @@ export function recommendClimateCapsule(
   locale: Locale = 'en',
   maxPieces = 4,
 ): ClimateCapsuleRecommendation {
-  const [minGsm, maxGsm] = computeIdealGsmWindow(tempC, condition);
+  const safeTemp = Number.isFinite(tempC) ? tempC : 18;
+  const limit = Math.max(0, Math.floor(Number.isFinite(maxPieces) ? maxPieces : 4));
+  const [minGsm, maxGsm] = computeIdealGsmWindow(safeTemp, condition);
   const midGsm = (minGsm + maxGsm) / 2;
 
   const scored = allLooks.map((look) => {
@@ -109,10 +112,10 @@ export function recommendClimateCapsule(
     // Condition-specific fiber physics bonus
     if (condition === 'rain') {
       if (tex === 'techwear' || cat === 'trench') score += 12;
-      if (tex === 'linen' && tempC < 20) score -= 8;
+      if (tex === 'linen' && safeTemp < 20) score -= 8;
     } else if (condition === 'wind') {
       if (tex === 'leather' || tex === 'wool' || tex === 'techwear') score += 10;
-      if (tex === 'organza' && tempC < 16) score -= 12;
+      if (tex === 'organza' && safeTemp < 16) score -= 12;
     } else if (condition === 'humid') {
       if (tex === 'linen' || tex === 'organza' || tex === 'silk') score += 13;
       if (tex === 'leather' || gsm > 360) score -= 18;
@@ -123,23 +126,26 @@ export function recommendClimateCapsule(
 
   scored.sort((a, b) => b.score - a.score);
 
-  // Pick diverse categories first so the capsule forms a wearable layered rotation
+  // Pick diverse categories first so the capsule forms a wearable layered rotation (strictly unique by look.id)
   const chosen: FashionDesign[] = [];
   const usedCats = new Set<string>();
+  const usedIds = new Set<string>();
   const topScores: number[] = [];
 
   for (const item of scored) {
-    if (chosen.length >= maxPieces) break;
-    if (!usedCats.has(item.look.dna.category)) {
+    if (chosen.length >= limit) break;
+    if (!usedIds.has(item.look.id) && !usedCats.has(item.look.dna.category)) {
       chosen.push(item.look);
       usedCats.add(item.look.dna.category);
+      usedIds.add(item.look.id);
       topScores.push(item.score);
     }
   }
   for (const item of scored) {
-    if (chosen.length >= maxPieces) break;
-    if (!chosen.some((c) => c.id === item.look.id)) {
+    if (chosen.length >= limit) break;
+    if (!usedIds.has(item.look.id)) {
       chosen.push(item.look);
+      usedIds.add(item.look.id);
       topScores.push(item.score);
     }
   }
@@ -149,7 +155,7 @@ export function recommendClimateCapsule(
       ? Math.round(topScores.reduce((a, b) => a + b, 0) / topScores.length)
       : 88;
 
-  const tempTag = `${Math.round(tempC)}°C`;
+  const tempTag = `${Math.round(safeTemp)}°C`;
   const condWord = pick(locale, {
     en:
       condition === 'rain'
@@ -190,7 +196,7 @@ export function recommendClimateCapsule(
   });
 
   return {
-    tempC,
+    tempC: safeTemp,
     condition,
     targetGsmRange: [minGsm, maxGsm],
     comfortScore,

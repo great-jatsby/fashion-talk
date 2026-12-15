@@ -111,18 +111,18 @@ export const AnyGarmentFitCalc: React.FC<AnyGarmentFitCalcProps> = ({ fitProfile
 
   const toneClass =
     calc.riskLevel === 'low'
-      ? 'text-[#2E5A44] bg-[#2E5A44]/[0.06]'
+      ? 'text-[var(--signal-sage)] bg-[var(--signal-sage)]/[0.08]'
       : calc.riskLevel === 'moderate'
-        ? 'text-[#8C5A1B] bg-[#8C5A1B]/[0.07]'
-        : 'text-[#B83324] bg-[#B83324]/[0.06]';
+        ? 'text-[var(--signal-ochre)] bg-[var(--signal-ochre)]/[0.09]'
+        : 'text-[var(--signal-vermilion)] bg-[var(--signal-vermilion)]/[0.08]';
 
   return (
     <div className="space-y-5 animate-page-enter">
       <div className="space-y-1">
-        <p className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#858076]">
+        <p className="font-mono-tech text-[10px] uppercase tracking-[0.16em] ft-muted">
           {pick(locale, { en: 'ANY STORE PROPORTION CHECK', es: 'MEDIDOR UNIVERSAL', zh: '全网任意店铺衣长实测' })}
         </p>
-        <p className="text-xs text-[#5C5850] leading-relaxed">
+        <p className="text-xs ft-secondary leading-relaxed">
           {pick(locale, {
             en: 'Browsing Zara, COS, Totême, SSENSE, or a boutique? Dial in the listed garment length to see where it really falls on your frame.',
             es: '¿Comprando en Zara, COS, Totême o cualquier tienda? Introduce el largo de la prenda para ver exactamente dónde caerá en tu altura.',
@@ -145,9 +145,7 @@ export const AnyGarmentFitCalc: React.FC<AnyGarmentFitCalcProps> = ({ fitProfile
                 setGarmentLenCm(item.defaultLenCm);
               }}
               className={`py-2 px-2 rounded-full text-xs transition-all cursor-pointer truncate ${
-                active
-                  ? 'bg-[#141312] text-white font-medium'
-                  : 'bg-[#F6F4EF] text-[#5C5850] hover:bg-[#EDEAE2] hover:text-[#141312]'
+                active ? 'ft-btn-primary font-medium' : 'ft-pill'
               }`}
             >
               {pick(locale, { en: item.labelEn, es: item.labelEs, zh: item.labelZh })}
@@ -160,10 +158,10 @@ export const AnyGarmentFitCalc: React.FC<AnyGarmentFitCalcProps> = ({ fitProfile
       <div className="space-y-4 py-1">
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-[#6E6960]">
+            <span className="ft-secondary">
               {pick(locale, { en: 'Listed Garment Length', es: 'Largo de la Prenda', zh: '商品标注衣长' })}
             </span>
-            <span className="font-mono-tech font-medium text-[#141312] px-2.5 py-0.5 rounded-full bg-[#F6F4EF]">
+            <span className="font-mono-tech font-medium px-2.5 py-0.5 rounded-full ft-wash">
               {garmentLenCm} cm · {(garmentLenCm / 2.54).toFixed(1)}&quot;
             </span>
           </div>
@@ -180,10 +178,10 @@ export const AnyGarmentFitCalc: React.FC<AnyGarmentFitCalcProps> = ({ fitProfile
 
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-[#6E6960]">
+            <span className="ft-secondary">
               {pick(locale, { en: 'Store Model Height', es: 'Altura de la Modelo', zh: '官图模特身高' })}
             </span>
-            <span className="font-mono-tech font-medium text-[#141312] px-2.5 py-0.5 rounded-full bg-[#F6F4EF]">
+            <span className="font-mono-tech font-medium px-2.5 py-0.5 rounded-full ft-wash">
               {modelHeightCm} cm · {cmToFeetInches(modelHeightCm)}
             </span>
           </div>
@@ -214,12 +212,12 @@ export const AnyGarmentFitCalc: React.FC<AnyGarmentFitCalcProps> = ({ fitProfile
             {calc.relativeDropCm >= 0 ? `+${calc.relativeDropCm}` : calc.relativeDropCm} cm vs model
           </span>
         </div>
-        <p className="text-xs text-[#141312] leading-relaxed">{calc.verdict}</p>
+        <p className="text-xs text-[var(--ink)] leading-relaxed">{calc.verdict}</p>
       </div>
 
-      <div className="flex items-center justify-between text-xs text-[#6E6960] pt-1">
+      <div className="flex items-center justify-between text-xs ft-secondary pt-1">
         <span className="inline-flex items-center gap-1.5">
-          <Ruler className="w-3.5 h-3.5 text-[#858076]" />
+          <Ruler className="w-3.5 h-3.5 ft-muted" />
           <span>
             {pick(locale, {
               en: `Your frame: ${formatHeight(fitProfile.heightCm, fitProfile.unit)} · Model: ${calc.modelZone}`,
@@ -232,9 +230,7 @@ export const AnyGarmentFitCalc: React.FC<AnyGarmentFitCalcProps> = ({ fitProfile
           type="button"
           onClick={() => setHasStretch((v) => !v)}
           className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
-            hasStretch
-              ? 'bg-[#141312] text-white'
-              : 'bg-[#F6F4EF] text-[#5C5850] hover:bg-[#EDEAE2]'
+            hasStretch ? 'ft-btn-primary' : 'ft-pill'
           }`}
         >
           {hasStretch

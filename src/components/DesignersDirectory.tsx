@@ -1,14 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle,
   ArrowUpRight,
+  Award,
   Building2,
   Check,
-  CheckCircle2,
   CloudUpload,
   Copy,
   Globe,
-  Loader2,
   MapPin,
   Ruler,
   Scissors,
@@ -19,14 +17,13 @@ import {
   X,
 } from 'lucide-react';
 import { pick } from '../data/i18n';
-import { getLocalizedDesignerBio, getLocalizedTitle } from '../data/lookLocalization';
+import { getLocalizedTitle } from '../data/lookLocalization';
 import {
   buildSampleRoomRfqBrief,
   matchSampleRoomsForGarment,
   SampleRoomRegion,
   VerifiedSampleRoom,
 } from '../data/sampleRooms';
-import { checkHandleAvailabilityInConvex } from '../engine/convexBridge';
 import { buildProductionCutSheet } from '../engine/cutSheetEngine';
 import { formatHeight } from '../engine/fitPhysics';
 import {
@@ -36,11 +33,19 @@ import {
 import { toThumbnailUrl } from '../engine/swrCache';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { GarmentImage } from './GarmentImage';
+import { HandleAvailabilityBar } from './HandleAvailabilityBar';
+import { ReadableStudioBio } from './ReadableStudioBio';
+import { runAtelierViewTransition } from '../engine/viewTransition';
+import {
+  derivePreviewHandle,
+  STUDIO_PREVIEW_PRESETS,
+  StudioCardPreviewDraft,
+} from '../engine/cardPreviewCodec';
+import type { SupportModalFocus } from './SupportProjectModal';
 import {
   AuthSessionState,
   DesignerDirectoryEntry,
   FashionDesign,
-  HandleAvailabilityResult,
   Locale,
   UserFitProfile,
 } from '../types/fashion';
@@ -58,6 +63,9 @@ interface DesignersDirectoryProps {
   onOpenUploadModal: () => void;
   onOpenAuthModal: () => void;
   onOpenMcpHub: () => void;
+  onOpenSupportModal?: (focus?: SupportModalFocus) => void;
+  onOpenPreviewCard?: (draft: StudioCardPreviewDraft) => void;
+  initialDirectoryTab?: 'studios' | 'sample-rooms';
 }
 
 const DISCIPLINES: Array<{
@@ -95,6 +103,9 @@ export const DesignersDirectory: React.FC<DesignersDirectoryProps> = ({
   onOpenUploadModal,
   onOpenAuthModal,
   onOpenMcpHub,
+  onOpenSupportModal,
+  onOpenPreviewCard,
+  initialDirectoryTab = 'studios',
 }) => {
   const [studioQuery, setStudioQuery] = useState('');
   const [discipline, setDiscipline] = useState<StudioDisciplineFilter>('all');
@@ -102,42 +113,17 @@ export const DesignersDirectory: React.FC<DesignersDirectoryProps> = ({
   const [onlyAiLinked, setOnlyAiLinked] = useState(false);
 
   // V2.5 Directory Mode: Design Studios | Verified Patternmakers & Low-MOQ Sample Rooms
-  const [directoryTab, setDirectoryTab] = useState<'studios' | 'sample-rooms'>('studios');
+  const [directoryTab, setDirectoryTab] = useState<'studios' | 'sample-rooms'>(initialDirectoryTab);
+
+  useEffect(() => {
+    setDirectoryTab(initialDirectoryTab);
+  }, [initialDirectoryTab]);
   const [sampleRegion, setSampleRegion] = useState<SampleRoomRegion | 'all'>('all');
   const [sampleMoq, setSampleMoq] = useState<number>(10);
   const [copiedRoomId, setCopiedRoomId] = useState<string | null>(null);
 
   // Instant Studio Link Availability Checker right on the Studios page
   const [probeHandle, setProbeHandle] = useState('');
-  const [probing, setProbing] = useState(false);
-  const [probeResult, setProbeResult] = useState<HandleAvailabilityResult | null>(null);
-
-  useEffect(() => {
-    const clean = probeHandle.trim();
-    if (!clean) {
-      setProbeResult(null);
-      setProbing(false);
-      return;
-    }
-    let cancelled = false;
-    setProbing(true);
-    const timer = window.setTimeout(() => {
-      checkHandleAvailabilityInConvex(clean, sessionToken)
-        .then((res) => {
-          if (!cancelled) setProbeResult(res);
-        })
-        .catch(() => {
-          if (!cancelled) setProbeResult(null);
-        })
-        .finally(() => {
-          if (!cancelled) setProbing(false);
-        });
-    }, 280);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [probeHandle, sessionToken]);
 
   const filteredDesigners = useMemo(() => {
     const q = studioQuery.trim().toLowerCase();
@@ -196,49 +182,45 @@ export const DesignersDirectory: React.FC<DesignersDirectoryProps> = ({
   };
 
   return (
-    <div className="max-w-[1380px] mx-auto px-5 sm:px-10 py-10 sm:py-14 space-y-16 animate-page-enter">
+    <div className="max-w-[1380px] mx-auto px-4 sm:px-10 pt-6 sm:pt-14 pb-28 sm:pb-16 space-y-10 sm:space-y-16 animate-page-enter">
       {/* 1. EDITORIAL MASTHEAD + INSTANT STUDIO LINK CHECKER */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end">
-        <div className="lg:col-span-7 space-y-4">
-          <p className="text-[11px] font-medium uppercase tracking-[0.16em] ft-muted">
-            {pick(locale, {
-              en: `Matched for ${heightLabel} · Independent Studio Network`,
-              es: `Curado para ${heightLabel} · Red de Estudios`,
-              zh: `按你的身形（${heightLabel}）推荐 · 独立工作室数字名片网络`,
-            })}
-          </p>
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 items-end">
+        <div className="lg:col-span-7 space-y-2.5 sm:space-y-3">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full ft-wash text-[11px] font-medium ft-secondary">
+            <Ruler className="w-3 h-3 text-[var(--signal-sage)]" />
+            <span>
+              {pick(locale, {
+                en: `Ranked for ${heightLabel}`,
+                es: `Ajustado a ${heightLabel}`,
+                zh: `${heightLabel} 身形优先排序`,
+              })}
+            </span>
+          </span>
           <h1
             className="font-couture font-medium leading-[1.04] tracking-[-0.024em] text-balance"
-            style={{ fontSize: 'clamp(2.25rem, 4.1vw, 3.55rem)' }}
+            style={{ fontSize: 'clamp(1.95rem, 4.1vw, 3.55rem)' }}
           >
             {pick(locale, {
-              en: 'Independent ateliers matched to your proportions & taste.',
-              es: 'Ateliers independientes alineados con tu estilo y proporciones.',
-              zh: '真正懂你身形与审美的独立工作室推荐。',
+              en: 'Independent studios matched to your frame.',
+              es: 'Estudios independientes alineados con tu silueta.',
+              zh: '按你的身形与审美匹配的独立工作室。',
             })}
           </h1>
-          <p className="text-[13.5px] ft-secondary leading-[1.7] max-w-[58ch]">
-            {pick(locale, {
-              en: 'Every studio below is ranked live by how naturally its silhouettes fit your frame and saved pieces — connecting real studio lookbooks, custom alterations, and 1-line store embeds.',
-              es: 'Cada estudio se ordena en vivo según cómo encajan sus siluetas con tu altura y piezas guardadas.',
-              zh: '这里的每一家工作室都根据你的身高比例与收藏偏好实时排序：打通上游实拍/个人 AI 创作、专属子域名名片、以及下游定制改款与独立站防退货组件。',
-            })}
-          </p>
         </div>
 
         {/* Right: Instant Live Handle Checker + Direct Studio Actions */}
         <div className="lg:col-span-5 space-y-3">
           <div className="p-4 rounded-2xl ft-card space-y-2.5">
-            <div className="flex items-center justify-between text-[10.5px] font-mono-tech uppercase tracking-wider ft-muted">
-              <span>
+            <div className="flex items-center justify-between text-[11px] ft-muted">
+              <span className="font-medium">
                 {pick(locale, {
-                  en: 'TEST YOUR STUDIO LINK LIVE',
-                  es: 'PRUEBA TU ENLACE DE ESTUDIO',
-                  zh: '实时测试你心仪的工作室域名',
+                  en: 'Studio Handle',
+                  es: 'Enlace de Estudio',
+                  zh: '工作室域名查重',
                 })}
               </span>
-              <span className="text-[var(--signal-sage)]">
-                {pick(locale, { en: '90d Protection', es: 'Protección 90d', zh: '90天防抢注保护' })}
+              <span className="text-[var(--signal-sage)] font-mono-tech text-[10.5px]">
+                {pick(locale, { en: '90d Redirect Guard', es: 'Protección 90d', zh: '90天旧链保护' })}
               </span>
             </div>
 
@@ -272,35 +254,42 @@ export const DesignersDirectory: React.FC<DesignersDirectoryProps> = ({
               </button>
             </div>
 
-            {(probing || probeResult) && (
-              <div className="flex items-center gap-1.5 text-[11px] px-1">
-                {probing ? (
-                  <>
-                    <Loader2 className="w-3 h-3 animate-spin ft-muted" />
-                    <span className="ft-muted">Checking…</span>
-                  </>
-                ) : probeResult?.available ? (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[var(--signal-sage)]" />
-                    <span className="text-[var(--signal-sage)]">
-                      {probeResult.normalized}.fashiontalk.app{' '}
-                      {pick(locale, { en: 'is available!', es: 'está disponible.', zh: '尚未被占用，可立即领取！' })}
-                    </span>
-                  </>
-                ) : probeResult ? (
-                  <>
-                    <AlertCircle className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
-                    <span className="text-[var(--signal-vermilion)]">
-                      {probeResult.status === 'taken'
-                        ? pick(locale, {
-                            en: `@${probeResult.normalized} is already claimed.`,
-                            es: `@${probeResult.normalized} ya está ocupado.`,
-                            zh: `@${probeResult.normalized} 已被占用。`,
-                          })
-                        : probeResult.reason}
-                    </span>
-                  </>
-                ) : null}
+            <HandleAvailabilityBar
+              handle={probeHandle}
+              sessionToken={sessionToken}
+              locale={locale}
+              onSelectSuggestion={(sug) => setProbeHandle(sug)}
+            />
+
+            {onOpenPreviewCard && (
+              <div className="pt-1 flex items-center justify-end border-t border-[var(--whisper-line)] text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const clean = derivePreviewHandle(probeHandle, 'atelier_sora');
+                    const prettyName = probeHandle.trim()
+                      ? clean
+                          .split(/[_-]+/)
+                          .filter(Boolean)
+                          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+                          .join(' ')
+                      : STUDIO_PREVIEW_PRESETS[0].draft.displayName;
+                    onOpenPreviewCard({
+                      ...STUDIO_PREVIEW_PRESETS[0].draft,
+                      handle: clean,
+                      displayName: prettyName || clean,
+                    });
+                  }}
+                  className="font-medium text-[var(--signal-vermilion)] hover:underline inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <span>
+                    {pick(locale, {
+                      en: 'Preview card without signup →',
+                      es: 'Previsualizar sin registro →',
+                      zh: '免登录预览名片营销效果 →',
+                    })}
+                  </span>
+                </button>
               </div>
             )}
           </div>
@@ -345,70 +334,89 @@ export const DesignersDirectory: React.FC<DesignersDirectoryProps> = ({
         </div>
       </section>
 
-      {/* 1.5 V2.5 DIRECTORY MODE SWITCHER: DESIGN STUDIOS vs VERIFIED LOW-MOQ SAMPLE ROOMS */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center p-1 rounded-full ft-wash text-xs font-medium">
+      {/* 1.5 DIRECTORY MODE SWITCHER */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="grid grid-cols-2 sm:inline-flex items-center p-1 rounded-full ft-wash text-[11.5px] sm:text-xs font-medium w-full sm:w-auto">
           <button
             type="button"
-            onClick={() => setDirectoryTab('studios')}
-            className={`px-4 py-2 rounded-full inline-flex items-center gap-1.5 cursor-pointer ${
-              directoryTab === 'studios' ? 'ft-pill-active' : 'ft-secondary hover:text-[var(--ink)]'
+            onClick={() =>
+              runAtelierViewTransition(() => setDirectoryTab('studios'), 'lateral-prev')
+            }
+            className={`px-3.5 sm:px-4 py-2 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              directoryTab === 'studios'
+                ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] font-semibold shadow-xs'
+                : 'ft-secondary hover:text-[var(--ink)]'
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
+            <Sparkles className="w-3.5 h-3.5 text-[#E06D58] shrink-0" />
             <span>
               {pick(locale, {
-                en: 'Independent Design Studios',
-                es: 'Estudios de Diseño',
-                zh: '独立设计工作室名录',
+                en: 'Design Studios',
+                es: 'Estudios',
+                zh: '独立工作室',
               })}
             </span>
           </button>
 
           <button
             type="button"
-            onClick={() => setDirectoryTab('sample-rooms')}
-            className={`px-4 py-2 rounded-full inline-flex items-center gap-1.5 cursor-pointer ${
+            onClick={() =>
+              runAtelierViewTransition(() => setDirectoryTab('sample-rooms'), 'lateral-next')
+            }
+            className={`px-3.5 sm:px-4 py-2 rounded-full inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
               directoryTab === 'sample-rooms'
-                ? 'ft-pill-active'
+                ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] font-semibold shadow-xs'
                 : 'ft-secondary hover:text-[var(--ink)]'
             }`}
           >
-            <Building2 className="w-3.5 h-3.5 text-[var(--signal-sage)]" />
+            <Building2 className="w-3.5 h-3.5 text-[#63B58E] shrink-0" />
             <span>
               {pick(locale, {
-                en: 'Patternmakers & Sample Rooms (MOQ 1–30)',
-                es: 'Patronistas y Talleres (MOQ 1–30)',
-                zh: '打版师与小单快反样衣房（1–30 件起订）',
+                en: 'Sample Rooms · MOQ 1–30',
+                es: 'Talleres · MOQ 1–30',
+                zh: '小单样衣房 · 1–30件',
               })}
             </span>
           </button>
         </div>
+
+        {onOpenSupportModal && (
+          <button
+            type="button"
+            onClick={() => onOpenSupportModal('studio_pro')}
+            className="px-3.5 py-2 rounded-full ft-card text-[11.5px] font-medium inline-flex items-center justify-between sm:justify-center gap-2 hover:border-[var(--signal-sage)] transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Award className="w-3.5 h-3.5 text-[var(--signal-sage)] shrink-0" />
+              <span>
+                {pick(locale, {
+                  en: 'Studio Pro · $5/mo',
+                  es: 'Studio Pro · $5/mes',
+                  zh: 'Studio Pro 认证 · $5/月',
+                })}
+              </span>
+            </span>
+            <span className="font-mono-tech text-[10px] text-[var(--signal-sage)]">→</span>
+          </button>
+        )}
       </div>
 
       {directoryTab === 'sample-rooms' ? (
         <section className="space-y-6 animate-page-enter">
-          <div className="rounded-3xl ft-card p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-            <div className="space-y-1.5 max-w-2xl">
-              <p className="font-mono-tech text-[10.5px] uppercase tracking-[0.16em] text-[var(--signal-sage)]">
+          <div className="rounded-3xl ft-card p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1 max-w-xl">
+              <h2 className="font-editorial text-2xl sm:text-3xl font-medium">
                 {pick(locale, {
-                  en: 'VERIFIED LOW-MOQ SUPPLY CHAIN · CLO3D / .DXF / GERBER READY',
-                  es: 'CADENA DE SUMINISTRO DE BAJO MÍNIMO · CLO3D / .DXF',
-                  zh: '认证低起订量打版与样衣网络 · 直连 XS–XL 推码工艺单',
-                })}
-              </p>
-              <h2 className="font-editorial text-3xl font-medium">
-                {pick(locale, {
-                  en: 'Turn any Garment DNA spec into a physical 1st sample.',
-                  es: 'Convierte cualquier diseño en una muestra física real.',
-                  zh: '从数字版型到实物头样：1 件起做的全球独立样衣房名录。',
+                  en: 'Low-MOQ sample rooms for your first physical run.',
+                  es: 'Talleres de bajo mínimo para tu primera muestra.',
+                  zh: '1 件起做的全球打版与小单样衣房。',
                 })}
               </h2>
-              <p className="text-xs ft-secondary leading-relaxed">
+              <p className="text-xs ft-secondary">
                 {pick(locale, {
-                  en: 'Ranked by fabric GSM compatibility and minimum order quantity. Click "Copy RFQ Brief" on any atelier to bundle your active piece’s XS–XL graded spec & yardage.',
-                  es: 'Ordenados por gramaje GSM y pedido mínimo. Copia la solicitud RFQ con medidas XS–XL en un toque.',
-                  zh: '按面料克重专长与起订量实时匹配，点击「复制打版询价单」即可把 XS–XL 全码尺寸表与单耗打包发送。',
+                  en: 'Matched by fabric GSM and minimum quantity — copy a graded XS–XL RFQ in 1 click.',
+                  es: 'Filtrados por gramaje GSM y mínimo — copia tu solicitud XS–XL en 1 clic.',
+                  zh: '按面料克重与起订量匹配，一键复制含 XS–XL 尺寸表的询价单。',
                 })}
               </p>
             </div>
@@ -565,26 +573,26 @@ export const DesignersDirectory: React.FC<DesignersDirectoryProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setOnlyBespoke((v) => !v)}
-              className={`px-3.5 py-2 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11.5px] sm:text-xs inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 onlyBespoke ? 'ft-pill-active' : 'ft-pill'
               }`}
             >
-              <Scissors className="w-3 h-3 text-[var(--signal-sage)]" />
+              <Scissors className="w-3 h-3 text-[var(--signal-sage)] shrink-0" />
               <span>{pick(locale, { en: 'Open for Custom Orders', es: 'Encargos Abiertos', zh: '接受定制改款' })}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setOnlyAiLinked((v) => !v)}
-              className={`px-3.5 py-2 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11.5px] sm:text-xs inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 onlyAiLinked ? 'ft-pill-active' : 'ft-pill'
               }`}
             >
-              <Sparkles className="w-3 h-3 text-[var(--signal-vermilion)]" />
+              <Sparkles className="w-3 h-3 text-[var(--signal-vermilion)] shrink-0" />
               <span>{pick(locale, { en: 'AI-Connected', es: 'Con IA', zh: '已连个人 AI' })}</span>
             </button>
           </div>
@@ -714,9 +722,11 @@ export const DesignersDirectory: React.FC<DesignersDirectoryProps> = ({
               </p>
             </div>
 
-            <p className="text-sm ft-secondary leading-relaxed">
-              {getLocalizedDesignerBio(ranked.featured.designer, locale)}
-            </p>
+            <ReadableStudioBio
+              profile={ranked.featured.designer}
+              locale={locale}
+              variant="card"
+            />
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
@@ -772,7 +782,6 @@ export const DesignersDirectory: React.FC<DesignersDirectoryProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-14">
             {ranked.curated.map((entry) => {
               const d = entry.designer;
-              const bio = getLocalizedDesignerBio(d, locale);
               const rawCover = d.previews[0]?.imageUrl || d.avatarImageUrl;
               const cover = rawCover ? toThumbnailUrl(rawCover) : null;
               return (
@@ -826,7 +835,11 @@ export const DesignersDirectory: React.FC<DesignersDirectoryProps> = ({
                       <ArrowUpRight className="w-4 h-4 ft-muted group-hover:text-[var(--ink)] transition-colors shrink-0 mt-1" />
                     </div>
 
-                    <p className="text-xs ft-secondary line-clamp-2 leading-relaxed">{bio}</p>
+                    <ReadableStudioBio
+                      profile={d}
+                      locale={locale}
+                      variant="directory"
+                    />
 
                     <p className="text-[11px] text-[var(--signal-sage)] font-medium">{entry.reasonLine}</p>
                   </div>
@@ -858,109 +871,56 @@ export const DesignersDirectory: React.FC<DesignersDirectoryProps> = ({
         </div>
       ) : null}
 
-      {/* 5. UPSTREAM -> MONOGRAPH -> DOWNSTREAM ECOSYSTEM FLOW (Real Workflow, Zero Fluff!) */}
-      <section className="rounded-3xl ft-wash p-7 sm:p-10 space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-1">
-            <p className="font-mono-tech text-[10px] uppercase tracking-[0.2em] ft-muted">
-              HOW THE ATELIER ECOSYSTEM WORKS
-            </p>
-            <h2 className="font-editorial text-3xl font-medium">
-              {pick(locale, {
-                en: 'From studio shoot to zero-return fitting.',
-                es: 'De la fotografía de estudio al ajuste sin devoluciones.',
-                zh: '上下游闭环：从工作室实拍到零退货定制成交。',
-              })}
-            </h2>
-          </div>
-          <span className="font-mono-tech text-[10.5px] text-[var(--signal-sage)]">
-            $0 PLATFORM AI TOKEN BURN
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          <div className="p-6 rounded-2xl ft-card space-y-3">
-            <p className="font-mono-tech text-[10px] text-[var(--signal-vermilion)]">01 · UPSTREAM SOURCE</p>
+      {/* 5. COMPACT STUDIO PRO & PATRONAGE BAR (Zero Essay Bloat!) */}
+      {onOpenSupportModal && (
+        <section className="rounded-3xl ft-card p-5 sm:p-7 border border-[var(--signal-sage)]/25 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1 max-w-xl">
             <h3 className="font-editorial text-2xl font-medium">
               {pick(locale, {
-                en: 'Real Lookbooks & Your Own AI',
-                es: 'Lookbooks Reales y Tu Propia IA',
-                zh: '真实实拍 + 创作者自带 AI',
+                en: 'Calling Cards stay free forever. Upgrade to Studio Pro for white-label store embeds.',
+                es: 'Tarjetas gratis para siempre. Sube a Studio Pro para widgets sin marca.',
+                zh: '数字名片永久免费；需要独立站白标防退货组件与优先推荐时再升级 Studio Pro。',
               })}
             </h3>
-            <p className="text-xs ft-secondary leading-relaxed">
+            <p className="text-xs ft-muted">
               {pick(locale, {
-                en: 'Upload studio photography (auto-compressed WebP + instant pigment swatches) or publish directly from Claude, ChatGPT, or Midjourney with clear source provenance.',
-                es: 'Sube fotografía real (WebP automático + paleta) o publica desde Claude, ChatGPT o Midjourney con procedencia clara.',
-                zh: '支持上传实拍成片（端侧自动压图与色盘提取），或连接你的 Claude / ChatGPT 直接发片，每件作品均透明标注图片来源。',
+                en: '$5/mo or $49/yr · Verified badge, white-label Shopify widget & 3× cloud look slots.',
+                es: '$5/mes o $49/año · Insignia verificada, widget sin marca y 3× capacidad.',
+                zh: '$5/月 或 $49/年 · 认证徽章、无品牌白标测码组件与 3 倍云端作品席位。',
               })}
             </p>
-            <button
-              type="button"
-              onClick={onOpenUploadModal}
-              className="text-xs font-medium hover:text-[var(--signal-vermilion)] inline-flex items-center gap-1 cursor-pointer"
-            >
-              <span>{pick(locale, { en: 'Upload a piece →', es: 'Subir una prenda →', zh: '立即上传作品 →' })}</span>
-            </button>
           </div>
 
-          <div className="p-6 rounded-2xl ft-card space-y-3">
-            <p className="font-mono-tech text-[10px] text-[var(--signal-vermilion)]">02 · LIVING MONOGRAPH</p>
-            <h3 className="font-editorial text-2xl font-medium">
-              {pick(locale, {
-                en: 'Editable Studio Calling Card',
-                es: 'Tarjeta de Estudio Editable',
-                zh: '可改名防抢注的数字名片',
-              })}
-            </h3>
-            <p className="text-xs ft-secondary leading-relaxed">
-              {pick(locale, {
-                en: 'Claim <handle>.fashiontalk.app with live duplicate checks, 90-day rename protection, audible voice notes, and automatic remix credit chains.',
-                es: 'Reclama <handle>.fashiontalk.app con verificación en vivo, protección de 90 días y notas de voz.',
-                zh: '免费拥有专属子域名名片、实时改名查重与 90 天旧链保护跳转，让每次二创改款都自动回链至原作者。',
-              })}
-            </p>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() =>
-                authSession ? onSelectDesigner(authSession.user.handle) : onOpenAuthModal()
-              }
-              className="text-xs font-medium hover:text-[var(--signal-vermilion)] inline-flex items-center gap-1 cursor-pointer"
+              onClick={() => onOpenSupportModal('studio_pro')}
+              className="px-4 py-2.5 rounded-full ft-btn-primary text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
             >
+              <Award className="w-3.5 h-3.5" />
               <span>
-                {authSession
-                  ? pick(locale, { en: 'Open my studio →', es: 'Abrir mi estudio →', zh: '打开我的名片 →' })
-                  : pick(locale, { en: 'Claim studio link →', es: 'Reclamar enlace →', zh: '领取我的名片 →' })}
+                {pick(locale, {
+                  en: 'Studio Pro ($5/mo)',
+                  es: 'Studio Pro ($5/mes)',
+                  zh: '开通 Studio Pro',
+                })}
               </span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
-          </div>
-
-          <div className="p-6 rounded-2xl ft-card space-y-3">
-            <p className="font-mono-tech text-[10px] text-[var(--signal-vermilion)]">03 · DOWNSTREAM CONVERSION</p>
-            <h3 className="font-editorial text-2xl font-medium">
-              {pick(locale, {
-                en: 'Store Fit Embeds & Bespoke Tickets',
-                es: 'Widgets de Tienda y Encargos',
-                zh: '独立站防退货组件与定制工单',
-              })}
-            </h3>
-            <p className="text-xs ft-secondary leading-relaxed">
-              {pick(locale, {
-                en: 'Embed a 1-line Fit Stylist onto Shopify or Webflow so shoppers verify height proportions before buying — turning sizing mismatches into bespoke studio orders.',
-                es: 'Inserta nuestro Estilista en Shopify o Webflow para que los clientes verifiquen altura antes de comprar.',
-                zh: '一行代码把试穿物理挂到 Shopify / Webflow 商品页，把原本会退货的尺码落差直接转化为工作室高溢价改款单。',
-              })}
-            </p>
             <button
               type="button"
-              onClick={onOpenMcpHub}
-              className="text-xs font-medium hover:text-[var(--signal-vermilion)] inline-flex items-center gap-1 cursor-pointer"
+              onClick={() => onOpenSupportModal('patron')}
+              className="px-4 py-2.5 rounded-full ft-pill text-xs font-medium cursor-pointer"
             >
-              <span>{pick(locale, { en: 'Connect your AI →', es: 'Conectar tu IA →', zh: '一键连接我的 AI →' })}</span>
+              {pick(locale, {
+                en: 'Support ($5)',
+                es: 'Donar ($5)',
+                zh: '公益支持 ($5)',
+              })}
             </button>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* 6. QUIET NEWLY JOINED STUDIOS STRIP (Keeps 0-look accounts cleanly off the main gallery!) */}
       {ranked.emerging.length > 0 && (
