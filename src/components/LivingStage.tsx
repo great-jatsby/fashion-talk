@@ -47,6 +47,7 @@ import { getLocalizedTitle, getLocalizedVoiceQuote } from '../data/lookLocalizat
 import { computeGarmentDiff } from '../engine/garmentDiff';
 import { postDesignComment, subscribeDesignComments } from '../engine/convexBridge';
 import { preloadImageUrl } from '../engine/swrCache';
+import { prefetchChunk } from '../engine/instantPrefetch';
 import { runAtelierViewTransition } from '../engine/viewTransition';
 import type { DesignCritiqueReport } from '../engine/designCritiqueEngine';
 import {
@@ -56,8 +57,8 @@ import {
   FitEvaluationResult,
   formatBuildLabel,
 } from '../engine/fitPhysics';
-import { AnatomyZoneId, getGarmentAnatomyPins } from '../engine/garmentHotspots';
-import { composeCompleteOutfits } from '../engine/outfitComposer';
+import type { AnatomyZoneId, GarmentAnatomyPin } from '../engine/garmentHotspots';
+import type { CuratedOutfitFormula } from '../engine/outfitComposer';
 import { computeGarmentStageMat, resolveArtDirectionVisual } from '../engine/visualDirector';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import { useVoicePlayback } from '../hooks/useVoicePlayback';
@@ -184,6 +185,7 @@ interface LivingStageProps {
   onOpenDemoModal?: () => void;
   onOpenQuickLaunch?: (tab?: QuickstartTab, lookSlug?: string) => void;
   onOpenFitPassport?: () => void;
+  onOpenStoreFitVerdict?: () => void;
   onOpenDesignerCard: (handle: string, openStoreKit?: boolean) => void;
   studioHookNonce?: {
     nonce: number;
@@ -328,6 +330,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
   onOpenDemoModal,
   onOpenQuickLaunch,
   onOpenFitPassport,
+  onOpenStoreFitVerdict,
   onOpenDesignerCard,
   studioHookNonce,
   externalCreateNonce,
@@ -626,20 +629,39 @@ export const LivingStage: React.FC<LivingStageProps> = ({
       setPostingComment(false);
     }
   };
-  const anatomyPins = useMemo(
-    () =>
-      isInStudio && displayedLook && fit
-        ? getGarmentAnatomyPins(displayedLook, fitProfile, fit, locale)
-        : [],
-    [isInStudio, displayedLook, fitProfile, fit, locale],
-  );
-  const outfits = useMemo(
-    () =>
-      isInStudio && outfitExpanded && displayedLook && fit
-        ? composeCompleteOutfits(displayedLook, fitProfile, fit, locale)
-        : [],
-    [isInStudio, outfitExpanded, displayedLook, fitProfile, fit, locale],
-  );
+  const [anatomyPins, setAnatomyPins] = useState<GarmentAnatomyPin[]>([]);
+  useEffect(() => {
+    if (!isInStudio || !displayedLook || !fit) {
+      setAnatomyPins([]);
+      return;
+    }
+    let active = true;
+    void import('../engine/garmentHotspots').then(({ getGarmentAnatomyPins }) => {
+      if (active) {
+        setAnatomyPins(getGarmentAnatomyPins(displayedLook, fitProfile, fit, locale));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isInStudio, displayedLook, fitProfile, fit, locale]);
+
+  const [outfits, setOutfits] = useState<CuratedOutfitFormula[]>([]);
+  useEffect(() => {
+    if (!isInStudio || !outfitExpanded || !displayedLook || !fit) {
+      setOutfits([]);
+      return;
+    }
+    let active = true;
+    void import('../engine/outfitComposer').then(({ composeCompleteOutfits }) => {
+      if (active) {
+        setOutfits(composeCompleteOutfits(displayedLook, fitProfile, fit, locale));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isInStudio, outfitExpanded, displayedLook, fitProfile, fit, locale]);
 
   const openStylist = (tab: StylistSheetTab = 'fit') => {
     setStylistTab(tab);
@@ -1005,6 +1027,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
               {onOpenQuickLaunch && (
                 <button
                   type="button"
+                  onPointerEnter={() => prefetchChunk('quickstart')}
                   onClick={() => onOpenQuickLaunch('preview')}
                   className="px-4 py-2.5 rounded-full ft-card hover:border-[var(--signal-vermilion)] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
@@ -1019,9 +1042,28 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                 </button>
               )}
 
+              {onOpenStoreFitVerdict && (
+                <button
+                  type="button"
+                  onPointerEnter={() => prefetchChunk('store-fit')}
+                  onClick={onOpenStoreFitVerdict}
+                  className="px-4 py-2.5 rounded-full ft-card hover:border-[var(--signal-sage)] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Ruler className="w-3.5 h-3.5 text-[var(--signal-sage)]" />
+                  <span>
+                    {pick(locale, {
+                      en: 'Any-Store Fit Check',
+                      es: 'Medir Otra Tienda',
+                      zh: '全网尺码防踩雷',
+                    })}
+                  </span>
+                </button>
+              )}
+
               {onOpenDemoModal && (
                 <button
                   type="button"
+                  onPointerEnter={() => prefetchChunk('demo')}
                   onClick={onOpenDemoModal}
                   className="px-4 py-2.5 rounded-full ft-pill-active text-[12.5px] font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
                 >

@@ -69,6 +69,8 @@ export const RESERVED_HANDLES = new Set([
   'creator',
   'brand',
   'fit',
+  'fit-check',
+  'will-it-fit',
   'compare',
   'shop',
   'store',

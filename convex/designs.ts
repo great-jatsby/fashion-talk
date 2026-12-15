@@ -91,16 +91,6 @@ export const getBySlug = query({
   },
 });
 
-export const getActiveTheme = query({
-  args: {},
-  handler: async (ctx) => {
-    return await ctx.db
-      .query('runwayThemes')
-      .withIndex('by_active', (q) => q.eq('active', true))
-      .first();
-  },
-});
-
 export const generateUploadUrl = mutation({
   args: {
     sessionToken: v.optional(v.string()),

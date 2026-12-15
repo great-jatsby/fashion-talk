@@ -333,6 +333,16 @@ export function buildCursorOneClickMcpDeepLink(
   return `cursor://anysphere.cursor-deeplink/mcp/install?name=fashion-talk&config=${encodeURIComponent(encodedConfig)}`;
 }
 
+function escapeLiquidAttr(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\{%/g, '')
+    .replace(/%\}/g, '');
+}
+
 /**
  * 1-Click Shopify Custom Liquid Section Block (20-second zero-code paste into Shopify Theme Editor).
  */
@@ -342,11 +352,14 @@ export function buildShopifyCustomLiquidSnippet(
   siteOrigin = 'https://fashiontalk.app',
   position: 'floating' | 'inline' = 'floating',
 ): string {
-  const cleanSite = siteOrigin.replace(/\/+$/, '');
+  const cleanSite = escapeLiquidAttr(siteOrigin.replace(/\/+$/, ''));
+  const safeName = escapeLiquidAttr(profile.displayName);
+  const safeSlug = escapeLiquidAttr(lookSlug);
+  const safeHandle = escapeLiquidAttr(profile.handle);
   const wlAttr = profile.plan === 'pro' ? ' data-white-label="true"' : '';
   return [
-    `{% comment %} ${profile.displayName} · 1-Click Height Fit & Return-Prevention Widget (Paste into Shopify Custom Liquid) {% endcomment %}`,
-    `<script async src="${cleanSite}/embed/fit-widget.js" data-look="${lookSlug}" data-studio="${profile.handle}" data-position="${position}" data-label="Check Your Height Fit (150–190cm)"${wlAttr}></script>`,
+    `{% comment %} ${safeName} · 1-Click Height Fit & Return-Prevention Widget (Paste into Shopify Custom Liquid) {% endcomment %}`,
+    `<script async src="${cleanSite}/embed/fit-widget.js" data-look="${safeSlug}" data-studio="${safeHandle}" data-position="${position}" data-label="Check Your Height Fit (150–190cm)"${wlAttr}></script>`,
   ].join('\n');
 }
 

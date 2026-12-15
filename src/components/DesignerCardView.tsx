@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -57,15 +57,19 @@ import {
   updateDesignerProfileInConvex,
 } from '../engine/convexBridge';
 import { formatBuildLabel } from '../engine/fitPhysics';
-import { optimizeAvatarPhotoFile } from '../engine/imageOptimizer';
-import { CallingCardFormat, renderDesignerCallingCard } from '../engine/posterRenderer';
+import type { CallingCardFormat } from '../engine/posterRenderer';
 import { sanitizeExternalHref } from '../engine/routeResolver';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { GarmentImage } from './GarmentImage';
 import { HandleAvailabilityBar } from './HandleAvailabilityBar';
 import { ReadableStudioBio } from './ReadableStudioBio';
-import { StudioMarketingPreviewPanel } from './StudioMarketingPreviewPanel';
 import type { SupportModalFocus } from './SupportProjectModal';
+
+const StudioMarketingPreviewPanel = lazy(() =>
+  import('./StudioMarketingPreviewPanel').then((m) => ({
+    default: m.StudioMarketingPreviewPanel,
+  })),
+);
 import {
   AuthSessionState,
   BodyBuild,
@@ -429,6 +433,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     setUploadingAvatar(true);
     setEditError(null);
     try {
+      const { optimizeAvatarPhotoFile } = await import('../engine/imageOptimizer');
       const optimized = await optimizeAvatarPhotoFile(file);
       setFormAvatarUrl(optimized.dataUrl);
       if (optimized.extractedPalette[0]?.hex) {
@@ -595,6 +600,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     const fmt = formatOverride ?? cardFormat;
     setDownloadingCard(true);
     try {
+      const { renderDesignerCallingCard } = await import('../engine/posterRenderer');
       const dataUrl = await renderDesignerCallingCard(profile, looks, locale, {
         format: fmt,
         theme: activeTheme,
@@ -2153,29 +2159,31 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
 
       {/* 4-CHANNEL STUDIO MARKETING & 1-CLICK DEPLOY PREVIEW SHOWCASE */}
       {marketingPreviewOpen && (
-        <StudioMarketingPreviewPanel
-          profile={profile}
-          looks={looks}
-          locale={locale}
-          sessionToken={sessionToken}
-          isPreviewDraft={isPreviewMode}
-          previewDraft={livePreviewDraft}
-          onUpdatePreviewDraft={
-            isPreviewMode
-              ? handleUpdateLivePreviewDraft
-              : (next) => {
-                  setIsUnclaimedHandle(true);
-                  handleUpdateLivePreviewDraft(next);
-                }
-          }
-          onClaimHandle={onOpenAuthModal}
-          onDownloadStoryCard={() => void handleDownloadCallingCard('portrait')}
-          onInspectLook={onInspectLook}
-          onOpenMcpHub={onOpenMcpHub}
-          onOpenUploadModal={onOpenUploadModal}
-          onOpenStudiosSampleRooms={onBack}
-          onOpenSupportModal={onOpenSupportModal}
-        />
+        <Suspense fallback={null}>
+          <StudioMarketingPreviewPanel
+            profile={profile}
+            looks={looks}
+            locale={locale}
+            sessionToken={sessionToken}
+            isPreviewDraft={isPreviewMode}
+            previewDraft={livePreviewDraft}
+            onUpdatePreviewDraft={
+              isPreviewMode
+                ? handleUpdateLivePreviewDraft
+                : (next) => {
+                    setIsUnclaimedHandle(true);
+                    handleUpdateLivePreviewDraft(next);
+                  }
+            }
+            onClaimHandle={onOpenAuthModal}
+            onDownloadStoryCard={() => void handleDownloadCallingCard('portrait')}
+            onInspectLook={onInspectLook}
+            onOpenMcpHub={onOpenMcpHub}
+            onOpenUploadModal={onOpenUploadModal}
+            onOpenStudiosSampleRooms={onBack}
+            onOpenSupportModal={onOpenSupportModal}
+          />
+        </Suspense>
       )}
 
       {/* INCOMING BESPOKE FIT TICKETS */}

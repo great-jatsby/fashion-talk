@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { IS_STAGING } from '../config/creator';
 import { pick } from '../data/i18n';
+import { prefetchChunk } from '../engine/instantPrefetch';
 import { AuthSessionState, Locale, StudioBackdrop } from '../types/fashion';
 import { BrandMark } from './BrandMark';
 import type { SupportModalFocus } from './SupportProjectModal';
@@ -251,8 +252,8 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
                   }}
                   aria-current={active && !activeSubSpace ? 'page' : undefined}
                   onMouseEnter={() => {
-                    if (item.id === 'designers') void import('./DesignersDirectory');
-                    if (item.id === 'closet') void import('./ArchiveView');
+                    if (item.id === 'designers') prefetchChunk('studios');
+                    if (item.id === 'closet') prefetchChunk('saved');
                   }}
                   onClick={() => onChangeView(item.id)}
                   className={`relative z-10 px-4 py-1.5 rounded-full inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap cursor-pointer transition-colors duration-200 ${
@@ -312,7 +313,7 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
             <button
               type="button"
               onMouseEnter={() => {
-                void import('./QuickLaunchModal');
+                prefetchChunk('quickstart');
               }}
               onClick={onOpenQuickLaunch}
               className="hidden md:inline-flex px-3 h-8 rounded-full ft-pill hover:text-[var(--signal-vermilion)] text-[11.5px] font-medium items-center gap-1 cursor-pointer ft-press"
@@ -337,7 +338,7 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
             <button
               type="button"
               onMouseEnter={() => {
-                void import('./SupportProjectModal');
+                prefetchChunk('support');
               }}
               onClick={() => onOpenSupportModal(isPro ? 'studio_pro' : 'patron')}
               className={`px-2.5 sm:px-3 h-7 sm:h-8 rounded-full text-[10.5px] sm:text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer ft-press ${

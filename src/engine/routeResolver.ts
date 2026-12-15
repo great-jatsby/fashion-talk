@@ -1,5 +1,8 @@
+import { pick } from '../data/i18n';
+import { Locale } from '../types/fashion';
 import { decodeCardPreviewToken } from './cardPreviewCodec';
 import { FitPassportSpec, parseFitPassportFromSearch } from './fitPassportEngine';
+import { parseStoreFitSpecFromSearch, StoreFitSpec } from './storeFitVerdictEngine';
 
 export type QuickstartTab = 'preview' | 'use' | 'deploy';
 
@@ -11,6 +14,7 @@ export type ResolvedAppRoute =
   | { kind: 'support' }
   | { kind: 'demo' }
   | { kind: 'twin'; friendSpec?: FitPassportSpec }
+  | { kind: 'store-fit'; spec?: StoreFitSpec }
   | { kind: 'quickstart'; tab: QuickstartTab }
   | {
       kind: 'designer-card';
@@ -130,6 +134,9 @@ export function resolveFaultTolerantRoute(
     if (qView === 'twin' || qView === 'passport' || sp.get('twin') === '1') {
       return { kind: 'twin', friendSpec: parseFitPassportFromSearch(search) ?? undefined };
     }
+    if (qView === 'fit' || qView === 'fit-check' || sp.get('fit') === '1') {
+      return { kind: 'store-fit', spec: parseStoreFitSpecFromSearch(search) ?? undefined };
+    }
     if (qView === 'start' || qView === 'quickstart' || qView === 'preview' || qView === 'deploy') {
       return {
         kind: 'quickstart',
@@ -164,6 +171,9 @@ export function resolveFaultTolerantRoute(
   }
   if (lower === '/twin' || lower === '/passport' || lower === '/fit-id' || lower === '/fit-passport') {
     return { kind: 'twin', friendSpec: parseFitPassportFromSearch(search) ?? undefined };
+  }
+  if (lower === '/fit' || lower === '/fit-check' || lower === '/will-it-fit') {
+    return { kind: 'store-fit', spec: parseStoreFitSpecFromSearch(search) ?? undefined };
   }
 
   if (lower === '/studios' || lower === '/designers' || lower === '/ateliers') {
@@ -253,4 +263,73 @@ export function sanitizeExternalHref(raw?: string | null, socialBase?: string): 
     return `https://${trimmed}`;
   }
   return null;
+}
+
+/**
+ * Pure deterministic browser tab `<title>` resolver across all SPA views & modal states.
+ * Guarantees `document.title` never stays stale after navigating away from `/@handle` or `/look/:slug`!
+ */
+export function resolveDocumentTitle(
+  state: {
+    view: 'stage' | 'designers' | 'designer-card' | 'closet' | 'protocol';
+    designerHandle?: string | null;
+    designerDisplayName?: string | null;
+    studioLookTitle?: string | null;
+    studioIssueCode?: string | null;
+    fitPassportOpen?: boolean;
+    storeFitOpen?: boolean;
+  },
+  locale: Locale = 'en',
+): string {
+  if (state.storeFitOpen) {
+    return pick(locale, {
+      en: 'Any-Store Fit Verdict (/fit) · FASHION TALK',
+      es: 'Veredicto Universal de Talla (/fit) · FASHION TALK',
+      zh: '全网网购衣长防踩雷实测 (/fit) · FASHION TALK',
+    });
+  }
+  if (state.fitPassportOpen) {
+    return pick(locale, {
+      en: 'Golden Garment Length Passport (/twin) · FASHION TALK',
+      es: 'Pasaporte de Largos Ideales (/twin) · FASHION TALK',
+      zh: '10 秒黄金衣长护照 (/twin) · FASHION TALK',
+    });
+  }
+  if (state.view === 'designer-card' && state.designerHandle) {
+    const clean = state.designerHandle.replace(/^@+/, '');
+    const display = state.designerDisplayName?.trim();
+    return display
+      ? `${display} (@${clean}) · FASHION TALK Atelier`
+      : `@${clean} · FASHION TALK Atelier`;
+  }
+  if (state.view === 'designers') {
+    return pick(locale, {
+      en: 'Independent Studios & Sample Rooms · FASHION TALK',
+      es: 'Estudios Independientes y Talleres · FASHION TALK',
+      zh: '独立设计师名录与低起订样衣房 · FASHION TALK',
+    });
+  }
+  if (state.view === 'closet') {
+    return pick(locale, {
+      en: 'My Saved & Remixed Designs · FASHION TALK',
+      es: 'Mis Diseños Guardados · FASHION TALK',
+      zh: '我的设计与胶囊档案 · FASHION TALK',
+    });
+  }
+  if (state.view === 'protocol') {
+    return pick(locale, {
+      en: 'Open Garment DNA & 12-Tool MCP Protocol · FASHION TALK',
+      es: 'Protocolo Abierto Garment DNA y MCP · FASHION TALK',
+      zh: '开源服装 DNA 与 12 工具 MCP 协议 · FASHION TALK',
+    });
+  }
+  if (state.studioLookTitle) {
+    const code = state.studioIssueCode ? ` (${state.studioIssueCode})` : '';
+    return `${state.studioLookTitle}${code} · FASHION TALK`;
+  }
+  return pick(locale, {
+    en: 'FASHION TALK — Explore, Redesign & Iterate Fashion',
+    es: 'FASHION TALK — Explora, Mide y Rediseña Moda',
+    zh: 'FASHION TALK — 实测真实身高衣长、独立工作室名片与自带 AI 改款',
+  });
 }

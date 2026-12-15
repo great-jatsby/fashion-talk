@@ -143,14 +143,41 @@ function withSecurityHeaders(res: Response, appEnv: string, allowEmbed = false):
   });
 }
 
-async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 1800): Promise<T | null> {
+async function fetchJsonWithTimeout<T>(
+  url: string,
+  ctx?: ExecutionContext,
+  timeoutMs = 1800,
+  ttlSec = 90,
+): Promise<T | null> {
   try {
+    const cache = typeof caches !== 'undefined' ? caches.default : null;
+    const cacheKey = cache ? new Request(url, { method: 'GET' }) : null;
+    if (cache && cacheKey) {
+      const hit = await cache.match(cacheKey);
+      if (hit) {
+        return (await hit.json()) as T;
+      }
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
     if (!res.ok) return null;
-    return (await res.json()) as T;
+    const bodyText = await res.text();
+    const parsed = JSON.parse(bodyText) as T;
+
+    if (cache && cacheKey && ctx) {
+      const cacheable = new Response(bodyText, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': `public, max-age=${ttlSec}, s-maxage=${ttlSec}, stale-while-revalidate=900`,
+        },
+      });
+      ctx.waitUntil(cache.put(cacheKey, cacheable));
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -218,6 +245,7 @@ async function renderDesignerHtml(
   handle: string,
   isSubdomain: boolean,
   previewOverride?: DesignerMeta | null,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const [indexRes, fetchedDesigner] = await Promise.all([
     env.ASSETS.fetch(new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers })),
@@ -226,6 +254,7 @@ async function renderDesignerHtml(
       : env.CONVEX_SITE_URL
         ? fetchJsonWithTimeout<DesignerMeta>(
             `${env.CONVEX_SITE_URL.replace(/\/+$/, '')}/api/designer?handle=${encodeURIComponent(handle)}`,
+            ctx,
           )
         : Promise.resolve(null),
   ]);
@@ -578,6 +607,104 @@ export default {
       );
     }
 
+    // Edge-Rendered Any-Store Buy-or-Tailor Verdict SVG Card (/api/og/fit.svg?cat=coat&cm=124&h=158&m=178&b=petite)
+    if (url.pathname === '/api/og/fit.svg') {
+      const cat = escapeAttr((url.searchParams.get('cat') || 'coat').toLowerCase().slice(0, 12));
+      const rawCm = Number(url.searchParams.get('cm') || '120');
+      const cm = Math.min(155, Math.max(36, Number.isFinite(rawCm) ? Math.round(rawCm) : 120));
+      const rawH = Number(url.searchParams.get('h') || '162');
+      const h = Math.min(200, Math.max(148, Number.isFinite(rawH) ? Math.round(rawH) : 162));
+      const rawM = Number(url.searchParams.get('m') || '178');
+      const m = Math.min(195, Math.max(155, Number.isFinite(rawM) ? Math.round(rawM) : 178));
+      const buyerSpan = h * 0.815;
+      const modelSpan = m * 0.815;
+      const ratio = cm / buyerSpan;
+      const clearance = Math.round(buyerSpan - cm);
+      const dropVsModel = Math.round((ratio - cm / modelSpan) * buyerSpan);
+      const goldenCm = Math.round(buyerSpan * (cat === 'blazer' ? 0.51 : cat === 'top' ? 0.42 : 0.74));
+      const verdictKind = ratio >= 0.96 ? 'SKIP / HEELS' : ratio >= 0.88 || dropVsModel >= 9 ? `TAILOR -${Math.max(4, cm - goldenCm)}CM` : 'BUY · CLEAN FIT';
+      const badgeColor = ratio >= 0.96 ? '#A64636' : ratio >= 0.88 || dropVsModel >= 9 ? '#8C5A1B' : '#2D5944';
+      const zoneText =
+        ratio >= 0.96
+          ? 'Floor-Sweeping (Drags in Flats)'
+          : ratio >= 0.87
+            ? 'Ankle-Grazing Long'
+            : ratio >= 0.72
+              ? 'Golden Mid-Calf Midi'
+              : ratio >= 0.6
+                ? 'At the Knee'
+                : 'Hip / Cropped Proportion';
+      const clearanceStr = clearance >= 0 ? `${clearance} cm above floor` : `Drags ${Math.abs(clearance)} cm`;
+      const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#F2F1ED"/>
+  <rect x="42" y="42" width="1116" height="546" rx="28" fill="#FAF9F7" stroke="#18181A" stroke-opacity="0.1"/>
+  <text x="88" y="114" fill="${badgeColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19" letter-spacing="3">FASHION TALK · ANY-STORE FIT VERDICT (/FIT)</text>
+  <rect x="850" y="80" width="262" height="48" rx="24" fill="${badgeColor}" fill-opacity="0.12"/>
+  <text x="981" y="111" text-anchor="middle" fill="${badgeColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19" font-weight="700">${escapeAttr(verdictKind)}</text>
+  <text x="88" y="182" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="52" font-weight="600">${cm} cm ${cat.toUpperCase()} on ${h} cm Frame</text>
+  <rect x="88" y="232" width="496" height="156" rx="22" fill="#EFECE5"/>
+  <text x="122" y="282" fill="#5C5850" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">REAL HEM LANDING ZONE</text>
+  <text x="122" y="344" fill="${badgeColor}" font-family="Georgia, 'Times New Roman', serif" font-size="36" font-weight="600">${zoneText}</text>
+  <rect x="616" y="232" width="496" height="156" rx="22" fill="#EFECE5"/>
+  <text x="650" y="282" fill="#5C5850" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">FLOOR CLEARANCE VS ${m}CM MODEL</text>
+  <text x="650" y="344" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="34" font-weight="700">${clearanceStr} (${dropVsModel >= 0 ? `+${dropVsModel}` : dropVsModel}cm)</text>
+  <rect x="88" y="458" width="748" height="66" rx="33" fill="#18181A"/>
+  <text x="126" y="500" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">Test this ${cm}cm piece on YOUR height → fashiontalk.app/fit</text>
+</svg>`;
+      return withSecurityHeaders(
+        new Response(svg, {
+          status: 200,
+          headers: {
+            'Content-Type': 'image/svg+xml; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
+            'Access-Control-Allow-Origin': '*',
+          },
+        }),
+        appEnv,
+      );
+    }
+
+    // Dynamic OG Unfurl for Viral Any-Store Fit Verdict Links (/fit?cat=coat&cm=124&h=158)
+    if (
+      url.pathname === '/fit' ||
+      url.pathname === '/fit-check' ||
+      url.pathname === '/will-it-fit'
+    ) {
+      const cat = escapeAttr((url.searchParams.get('cat') || 'coat').toLowerCase().slice(0, 12));
+      const rawCm = Number(url.searchParams.get('cm') || '120');
+      const cm = Math.min(155, Math.max(36, Number.isFinite(rawCm) ? Math.round(rawCm) : 120));
+      const rawH = Number(url.searchParams.get('h') || '162');
+      const h = Math.min(200, Math.max(148, Number.isFinite(rawH) ? Math.round(rawH) : 162));
+      const buyerSpan = h * 0.815;
+      const clearance = Math.round(buyerSpan - cm);
+      const ogTitle = `${cm}cm ${cat.toUpperCase()} on ${h}cm Height (${clearance >= 0 ? `${clearance}cm above floor` : `Drags ${Math.abs(clearance)}cm`}) · FASHION TALK`;
+      const ogDesc = `Paste any store size-chart line or test how this ${cm}cm ${cat} lands on your exact height in 3 seconds ($0 AI tokens).`;
+      const ogImg = `${siteUrl}/api/og/fit.svg${url.search}`;
+      const ogUrl = `${siteUrl}${url.pathname}${url.search}`;
+      const indexRes = await env.ASSETS.fetch(
+        new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers }),
+      );
+      const rewritten = new HTMLRewriter()
+        .on('title', { element(el) { el.setInnerContent(ogTitle); } })
+        .on('meta[property="og:title"]', { element(el) { el.setAttribute('content', escapeAttr(ogTitle)); } })
+        .on('meta[property="og:description"]', { element(el) { el.setAttribute('content', escapeAttr(ogDesc)); } })
+        .on('meta[name="description"]', { element(el) { el.setAttribute('content', escapeAttr(ogDesc)); } })
+        .on('head', {
+          element(el) {
+            el.append(`<link rel="canonical" href="${escapeAttr(ogUrl)}" />`, { html: true });
+            el.append(`<meta property="og:url" content="${escapeAttr(ogUrl)}" />`, { html: true });
+            el.append(`<meta property="og:image" content="${escapeAttr(ogImg)}" />`, { html: true });
+            el.append(`<meta name="twitter:card" content="summary_large_image" />`, { html: true });
+            el.append(`<meta name="twitter:title" content="${escapeAttr(ogTitle)}" />`, { html: true });
+            el.append(`<meta name="twitter:description" content="${escapeAttr(ogDesc)}" />`, { html: true });
+            el.append(`<meta name="twitter:image" content="${escapeAttr(ogImg)}" />`, { html: true });
+          },
+        })
+        .transform(indexRes);
+      return withSecurityHeaders(rewritten, appEnv);
+    }
+
     // Dynamic OG Unfurl for Viral Fit Twin Passport Links (/twin?h=158&b=petite&a=eastern&n=Sora)
     if (
       url.pathname === '/twin' ||
@@ -751,7 +878,7 @@ export default {
     // Wildcard Subdomain Designer Card (<handle>.fashiontalk.app)
     const subdomainHandle = extractSubdomainHandle(url.hostname);
     if (subdomainHandle && (url.pathname === '/' || url.pathname === '')) {
-      return renderDesignerHtml(request, env, url, siteUrl, appEnv, subdomainHandle, true);
+      return renderDesignerHtml(request, env, url, siteUrl, appEnv, subdomainHandle, true, null, ctx);
     }
 
     // Shareable Calling Card Preview routes (/preview/@<handle>?c=..., /card-preview?c=...)
@@ -775,6 +902,7 @@ export default {
           previewHandle,
           false,
           edgePreview,
+          ctx,
         );
       }
     }
@@ -801,6 +929,7 @@ export default {
         normalizedEdgeHandle || 'atelier',
         false,
         edgePreview,
+        ctx,
       );
     }
 
@@ -898,6 +1027,7 @@ export default {
         env.ASSETS.fetch(new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers })),
         fetchJsonWithTimeout<LookMeta>(
           `${env.CONVEX_SITE_URL.replace(/\/+$/, '')}/api/look?slug=${encodeURIComponent(slug)}`,
+          ctx,
         ),
       ]);
 

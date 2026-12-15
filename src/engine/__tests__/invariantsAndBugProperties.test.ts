@@ -35,15 +35,31 @@ import {
   UserFitProfile,
 } from '../../types/fashion';
 import {
+  buildShopifyCustomLiquidSnippet,
   decodeCardPreviewToken,
   derivePreviewHandle,
   encodeCardPreviewToken,
   sanitizePreviewDraft,
   StudioCardPreviewDraft,
 } from '../cardPreviewCodec';
+import {
+  buildStudioShopifyScriptTag,
+  buildStudioStoreEmbedCode,
+  buildStudioVCard,
+} from '../callingCardKit';
+import {
+  ClimateCondition,
+  computeIdealGsmWindow,
+  recommendClimateCapsule,
+} from '../climateStylist';
 import { trimDesignsForLocalStorageBudget } from '../clientStorageGuard';
-import { buildProductionCutSheet, GradedSize } from '../cutSheetEngine';
+import {
+  buildProductionCutSheet,
+  buildProductionCutSheetUncached,
+  GradedSize,
+} from '../cutSheetEngine';
 import { buildGarmentPatternDxf } from '../dxfPatternExporter';
+import { parseAiPacketToDesign } from '../aiPacketParser';
 import { parseVoiceDesign } from '../fashionNlu';
 import {
   buildFitPassportShareUrl,
@@ -59,9 +75,31 @@ import {
   evaluateGarmentFitUncached,
   extractFitProfileFromUtterance,
 } from '../fitPhysics';
+import { applyPerimeterBackgroundMatte } from '../garmentCutout';
+import { extractDominantPaletteFromRgba } from '../imageOptimizer';
+import {
+  hasPrefetchedChunk,
+  prefetchChunk,
+  resetPrefetchRegistryForTests,
+} from '../instantPrefetch';
 import { assignPreCutHemBlock, resolveMicroBatchForDesign } from '../microBatchEngine';
-import { resolveFaultTolerantRoute, sanitizeExternalHref } from '../routeResolver';
+import { analyzeCapsuleCohesion, composeCompleteOutfits } from '../outfitComposer';
+import {
+  resolveDocumentTitle,
+  resolveFaultTolerantRoute,
+  sanitizeExternalHref,
+} from '../routeResolver';
 import { decodeDesignFromInput, encodeDesignToShareHash } from '../shareCodec';
+import {
+  buildStoreFitShareUrl,
+  evaluateStoreGarmentVerdict,
+  parseStoreFitSpecFromSearch,
+  parseStoreSizeChartText,
+  sanitizeStoreFitSpec,
+  StoreFitCategory,
+  StoreFitSpec,
+} from '../storeFitVerdictEngine';
+import { getVisualProvenance, rankRecommendedStudios } from '../studioRecommender';
 import { toThumbnailUrl } from '../swrCache';
 import { resolvePrimaryNavDirection } from '../viewTransition';
 import {
@@ -305,6 +343,10 @@ describe('Part I · Formal Mathematical Invariants Across Core Pure Engines', ()
         const cachedVis = resolveArtDirectionVisual(design);
         const uncachedVis = resolveArtDirectionVisualUncached(design);
         expect(cachedVis).toEqual(uncachedVis);
+
+        const cachedSheet = buildProductionCutSheet(design, locale);
+        const uncachedSheet = buildProductionCutSheetUncached(design, locale);
+        expect(cachedSheet).toEqual(uncachedSheet);
       }),
       { numRuns: 150 },
     );
@@ -671,6 +713,9 @@ describe('Part I · Formal Mathematical Invariants Across Core Pure Engines', ()
       'passport',
       'fit-id',
       'fit-passport',
+      'fit',
+      'fit-check',
+      'will-it-fit',
       'start',
       'quickstart',
       'launch',
@@ -940,13 +985,366 @@ describe('Part I · Formal Mathematical Invariants Across Core Pure Engines', ()
       { numRuns: 140 },
     );
   });
+
+  it('I-12: Image Pigment Quantizer Totality & 3-Swatch Pairwise Distinctness', () => {
+    fc.assert(
+      fc.property(
+        fc.uint8Array({ minLength: 0, maxLength: 640 }),
+        fc.double({ min: -5, max: 32, noDefaultInfinity: true }),
+        fc.double({ min: -5, max: 32, noDefaultInfinity: true }),
+        (rawBytes, width, height) => {
+          const rgba = new Uint8ClampedArray(rawBytes);
+          const swatches = extractDominantPaletteFromRgba(rgba, width, height);
+          expect(swatches).toHaveLength(3);
+          expect(swatches.map((s) => s.role)).toEqual(['primary', 'secondary', 'accent']);
+          const hexes = swatches.map((s) => s.hex);
+          for (const h of hexes) {
+            expect(/^#[0-9A-F]{6}$/.test(h)).toBe(true);
+          }
+          expect(new Set(hexes).size).toBe(3);
+        },
+      ),
+      { numRuns: 180 },
+    );
+  });
+
+  it('I-13: Climate Stylist Thermal GSM Monotonicity, NaN Totality & Unique-ID Capsule Bound', () => {
+    const arbCond: fc.Arbitrary<ClimateCondition> = fc.constantFrom(
+      'clear',
+      'rain',
+      'wind',
+      'humid',
+    );
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -20, max: 45 }),
+        fc.integer({ min: 0, max: 35 }),
+        arbCond,
+        arbLocale,
+        fc.integer({ min: -2, max: 6 }),
+        (tCold, deltaT, condition, locale, maxPieces) => {
+          const tHot = tCold + deltaT;
+          const [minCold, maxCold] = computeIdealGsmWindow(tCold, condition);
+          const [minHot, maxHot] = computeIdealGsmWindow(tHot, condition);
+          expect(minCold).toBeLessThan(maxCold);
+          expect(minHot).toBeLessThan(maxHot);
+          expect(minCold).toBeGreaterThanOrEqual(minHot);
+          expect(maxCold).toBeGreaterThanOrEqual(maxHot);
+
+          // Duplicate look IDs in input must never produce duplicate IDs in recommended capsule
+          const duplicatedCatalog = [...SEED_GALLERY, SEED_GALLERY[0], SEED_GALLERY[1]];
+          const rec = recommendClimateCapsule(
+            duplicatedCatalog,
+            tCold,
+            condition,
+            locale,
+            maxPieces,
+          );
+          expect(rec.looks.length).toBeLessThanOrEqual(Math.max(0, maxPieces));
+          const ids = rec.looks.map((l) => l.id);
+          expect(new Set(ids).size).toBe(ids.length);
+          expect(rec.comfortScore).toBeGreaterThanOrEqual(35);
+          expect(rec.comfortScore).toBeLessThanOrEqual(99);
+          expect(rec.suggestedTitle).not.toContain('NaN');
+        },
+      ),
+      { numRuns: 140 },
+    );
+  });
+
+  it('I-14: On-Device 2D Garment Cutout Buffer Conservation, Ratio Bound & Core Preservation', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 8, max: 20 }),
+        fc.integer({ min: 8, max: 20 }),
+        fc.tuple(
+          fc.integer({ min: 215, max: 250 }),
+          fc.integer({ min: 215, max: 250 }),
+          fc.integer({ min: 210, max: 248 }),
+        ),
+        fc.tuple(
+          fc.integer({ min: 10, max: 90 }),
+          fc.integer({ min: 10, max: 90 }),
+          fc.integer({ min: 10, max: 90 }),
+        ),
+        fc.double({ min: -20, max: 80 }),
+        fc.double({ min: -10, max: 40 }),
+        fc.constantFrom('stone' as const, 'transparent' as const, 'darkroom' as const),
+        (w, h, [bgR, bgG, bgB], [fgR, fgG, fgB], tol, feather, plate) => {
+          const buf = new Uint8ClampedArray(w * h * 4);
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const idx = (y * w + x) * 4;
+              const inCenter =
+                x >= Math.floor(w * 0.4) &&
+                x <= Math.ceil(w * 0.6) &&
+                y >= Math.floor(h * 0.3) &&
+                y <= Math.ceil(h * 0.65);
+              buf[idx] = inCenter ? fgR : bgR;
+              buf[idx + 1] = inCenter ? fgG : bgG;
+              buf[idx + 2] = inCenter ? fgB : bgB;
+              buf[idx + 3] = 255;
+            }
+          }
+
+          const res = applyPerimeterBackgroundMatte(buf, w, h, {
+            tolerance: tol,
+            featherBand: feather,
+            plate,
+          });
+          expect(res.rgba.length).toBe(buf.length);
+          expect(res.removedRatio).toBeGreaterThanOrEqual(0);
+          expect(res.removedRatio).toBeLessThanOrEqual(1);
+          expect(/^#[0-9A-F]{6}$/.test(res.estimatedBgHex)).toBe(true);
+
+          // High-contrast torso center pixel must remain completely intact!
+          const cx = Math.floor(w * 0.5);
+          const cy = Math.floor(h * 0.5);
+          const cIdx = (cy * w + cx) * 4;
+          expect(res.rgba[cIdx]).toBe(fgR);
+          expect(res.rgba[cIdx + 1]).toBe(fgG);
+          expect(res.rgba[cIdx + 2]).toBe(fgB);
+          expect(res.rgba[cIdx + 3]).toBe(255);
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  it('I-15: AI Packet Materializer Arbitrary JSON Crash-Freedom & 100% Fabric Mass Conservation', () => {
+    const arbHostileAiJson = fc
+      .record({
+        titleEn: fc.option(fc.string({ minLength: 0, maxLength: 50 }), { nil: undefined }),
+        dna: fc.record({
+          category: fc.string({ minLength: 0, maxLength: 16 }),
+          palette: fc.array(
+            fc.oneof(
+              fc.constant(null),
+              fc.constant(42),
+              fc.record({
+                nameEn: fc.string({ minLength: 0, maxLength: 16 }),
+                hex: fc.oneof(arbHexColor, fc.string({ minLength: 0, maxLength: 10 })),
+              }),
+            ),
+            { minLength: 0, maxLength: 5 },
+          ),
+          fabrics: fc.array(
+            fc.oneof(
+              fc.constant(null),
+              fc.record({
+                nameEn: fc.string({ minLength: 0, maxLength: 20 }),
+                percentage: fc.oneof(
+                  fc.constant(undefined),
+                  fc.integer({ min: -300, max: 500 }),
+                  fc.constant(NaN),
+                ),
+                weightGsm: fc.oneof(
+                  fc.constant(undefined),
+                  fc.integer({ min: -500, max: 2000 }),
+                ),
+              }),
+            ),
+            { minLength: 0, maxLength: 5 },
+          ),
+        }),
+      })
+      .map((obj) => JSON.stringify(obj));
+
+    fc.assert(
+      fc.property(arbHostileAiJson, arbLocale, (jsonPacket, locale) => {
+        const res = parseAiPacketToDesign(jsonPacket, '@atelier_ai', locale);
+        expect(res).not.toBeNull();
+        const dna = res!.design.dna;
+        const pctSum = dna.fabrics.reduce((s, f) => s + f.percentage, 0);
+        expect(pctSum).toBe(100);
+        for (const f of dna.fabrics) {
+          expect(f.percentage).toBeGreaterThan(0);
+          expect(f.weightGsm).toBeGreaterThanOrEqual(40);
+          expect(f.weightGsm).toBeLessThanOrEqual(800);
+        }
+        for (const sw of dna.palette) {
+          expect(/^#[0-9A-F]{6}$/.test(sw.hex.toUpperCase())).toBe(true);
+        }
+      }),
+      { numRuns: 150 },
+    );
+  });
+
+  it('I-16: Calling Card vCard 3.0 Structural Integrity & Embed Snippet Attribute Injection Immunity', () => {
+    fc.assert(
+      fc.property(
+        fc.string({ minLength: 1, maxLength: 48 }),
+        fc.string({ minLength: 1, maxLength: 48 }),
+        fc.string({ minLength: 0, maxLength: 120 }),
+        fc.boolean(),
+        arbLocale,
+        (rawName, rawSpec, rawBio, isPro, locale) => {
+          const adversarialName = `${rawName}" onload="alert(1)" {% raw %}<script>`;
+          const profile: DesignerProfile = {
+            id: 'adv',
+            handle: 'atelier_safe',
+            displayName: adversarialName,
+            bio: `${rawBio}\nLine2;semi,comma\\slash`,
+            location: 'Tokyo;Japan,East',
+            specialty: rawSpec,
+            avatarHex: '#1F3A3D',
+            availableForWork: true,
+            mcpConnected: true,
+            plan: isPro ? 'pro' : 'free',
+          };
+
+          const vcard = buildStudioVCard(profile, 'https://fashiontalk.app', locale);
+          expect(vcard.startsWith('BEGIN:VCARD\r\nVERSION:3.0\r\n')).toBe(true);
+          expect(vcard.endsWith('\r\nEND:VCARD\r\n')).toBe(true);
+          const vcardLines = vcard.trim().split('\r\n');
+          for (const ln of vcardLines) {
+            expect(ln.includes('\n')).toBe(false);
+          }
+
+          const iframe = buildStudioStoreEmbedCode(profile, SEED_GALLERY[0]);
+          const script = buildStudioShopifyScriptTag(profile, SEED_GALLERY[0]);
+          const liquid = buildShopifyCustomLiquidSnippet(profile, 'ft-001" onclick="evil()');
+
+          expect(iframe).not.toContain('<script>');
+          expect(iframe).not.toContain('" onload="');
+          expect(script).not.toContain('" onclick="');
+          expect(liquid).not.toContain('{% raw %}');
+          expect(liquid).not.toContain('" onclick="');
+        },
+      ),
+      { numRuns: 120 },
+    );
+  });
+
+  it('I-17: Outfit Composer 100% Chromatic Ratio Conservation & Capsule Cohesion Bounds', () => {
+    fc.assert(
+      fc.property(arbFashionDesign, arbFitProfile, arbLocale, (design, profile, locale) => {
+        const fit = evaluateGarmentFit(design, profile, locale);
+        const formulas = composeCompleteOutfits(design, profile, fit, locale);
+        expect(formulas.map((f) => f.id)).toEqual(['gallery', 'evening', 'travel']);
+        for (const f of formulas) {
+          const sumPct = f.paletteRatio.reduce((acc, r) => acc + r.pct, 0);
+          expect(sumPct).toBe(100);
+          expect(f.companions.map((c) => c.slot)).toEqual([
+            'underlayer',
+            'bottom',
+            'footwear',
+            'accent',
+          ]);
+        }
+      }),
+      { numRuns: 100 },
+    );
+
+    fc.assert(
+      fc.property(
+        fc.array(arbFashionDesign, { minLength: 0, maxLength: 6 }),
+        arbLocale,
+        (capsuleLooks, locale) => {
+          const rep = analyzeCapsuleCohesion(capsuleLooks, locale);
+          if (capsuleLooks.length === 0) {
+            expect(rep.cohesionScore).toBe(0);
+          } else {
+            expect(rep.cohesionScore).toBeGreaterThanOrEqual(66);
+            expect(rep.cohesionScore).toBeLessThanOrEqual(98);
+            expect(rep.minGsm).toBeLessThanOrEqual(rep.maxGsm);
+            expect(rep.uniqueCategories).toBeGreaterThanOrEqual(1);
+          }
+        },
+      ),
+      { numRuns: 80 },
+    );
+  });
+
+  it('I-18: Any-Store Fit Verdict Monotonicity, /fit URL Bijection & Metric/Imperial NLU Equivalence', () => {
+    const arbStoreCat: fc.Arbitrary<StoreFitCategory> = fc.constantFrom(
+      'coat',
+      'trench',
+      'dress',
+      'blazer',
+      'top',
+    );
+    const arbStoreSpec: fc.Arbitrary<StoreFitSpec> = fc.record({
+      category: arbStoreCat,
+      garmentLengthCm: fc.integer({ min: 30, max: 165 }),
+      modelHeightCm: fc.integer({ min: 150, max: 200 }),
+      viewerHeightCm: fc.integer({ min: 145, max: 205 }),
+      viewerBuild: arbBuild,
+      shoulderCm: fc.option(fc.integer({ min: 32, max: 64 }), { nil: undefined }),
+      hasStretch: fc.boolean(),
+      label: fc.option(fc.string({ minLength: 0, maxLength: 24 }), { nil: undefined }),
+    });
+
+    // 1. /fit stateless URL round-trip bijection
+    fc.assert(
+      fc.property(arbStoreSpec, (spec) => {
+        const clean = sanitizeStoreFitSpec(spec);
+        const url = buildStoreFitShareUrl(spec, 'https://staging.fashiontalk.app');
+        const parsedUrl = new URL(url);
+        expect(parseStoreFitSpecFromSearch(parsedUrl.search)).toEqual(clean);
+        const route = resolveFaultTolerantRoute(parsedUrl.pathname, parsedUrl.search);
+        expect(route).toEqual({ kind: 'store-fit', spec: clean });
+      }),
+      { numRuns: 150 },
+    );
+
+    // 2. Floor-clearance monotonicity in viewer height and garment length
+    fc.assert(
+      fc.property(
+        arbStoreSpec,
+        fc.integer({ min: 148, max: 195 }),
+        fc.integer({ min: 1, max: 20 }),
+        fc.integer({ min: 40, max: 135 }),
+        fc.integer({ min: 1, max: 18 }),
+        arbLocale,
+        (baseSpec, h1, dh, len1, dLen, locale) => {
+          const h2 = Math.min(200, h1 + dh);
+          const vShort = evaluateStoreGarmentVerdict(
+            { ...baseSpec, viewerHeightCm: h1, garmentLengthCm: len1 },
+            SEED_GALLERY,
+            locale,
+          );
+          const vTall = evaluateStoreGarmentVerdict(
+            { ...baseSpec, viewerHeightCm: h2, garmentLengthCm: len1 },
+            SEED_GALLERY,
+            locale,
+          );
+          expect(vTall.floorClearanceCm).toBeGreaterThanOrEqual(vShort.floorClearanceCm);
+          expect(vTall.buyerHemRatio).toBeLessThanOrEqual(vShort.buyerHemRatio);
+
+          const len2 = Math.min(155, len1 + dLen);
+          const vLongerGarment = evaluateStoreGarmentVerdict(
+            { ...baseSpec, viewerHeightCm: h1, garmentLengthCm: len2 },
+            SEED_GALLERY,
+            locale,
+          );
+          expect(vLongerGarment.floorClearanceCm).toBeLessThanOrEqual(vShort.floorClearanceCm);
+          expect(vShort.confidenceScore).toBeGreaterThanOrEqual(42);
+          expect(vShort.confidenceScore).toBeLessThanOrEqual(98);
+        },
+      ),
+      { numRuns: 120 },
+    );
+
+    // 3. Size-chart NLU parser inch vs cm equivalence
+    fc.assert(
+      fc.property(fc.integer({ min: 18, max: 56 }), (inches) => {
+        const expectedCm = Math.round(inches * 2.54);
+        const fromIn = parseStoreSizeChartText(`Wool Coat — Back length: ${inches}"`);
+        const fromCm = parseStoreSizeChartText(`大衣 衣长: ${expectedCm}cm`);
+        expect(fromIn.garmentLengthCm).toBe(expectedCm);
+        expect(fromCm.garmentLengthCm).toBe(expectedCm);
+      }),
+      { numRuns: 80 },
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------
 // PART II: Property-Based Regression Suite for Every Historical Bug Fixed
 // ---------------------------------------------------------------------------
 
-describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B12)', () => {
+describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B19)', () => {
   it('Bug B1 (Nested /looks/ai-lab/*.jpg 404 Thumbnail Rewrite): preserves subdirectories & is idempotent', () => {
     fc.assert(
       fc.property(
@@ -1253,6 +1651,135 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
         },
       ),
       { numRuns: 100 },
+    );
+  });
+
+  it('Bug B13 (Stale SPA document.title After Leaving /@handle Card): navigating back to Explore/Studios/Saved immediately drops @handle title', () => {
+    fc.assert(
+      fc.property(
+        fc.stringMatching(/^[a-z][a-z0-9_]{2,18}$/),
+        fc.string({ minLength: 2, maxLength: 32 }).filter((s) => s.trim().length >= 2),
+        fc.constantFrom('stage' as const, 'designers' as const, 'closet' as const, 'protocol' as const),
+        arbLocale,
+        (handle, displayName, nextView, locale) => {
+          const cardTitle = resolveDocumentTitle(
+            {
+              view: 'designer-card',
+              designerHandle: handle,
+              designerDisplayName: displayName,
+            },
+            locale,
+          );
+          expect(cardTitle).toContain(`@${handle}`);
+
+          const afterReturnTitle = resolveDocumentTitle(
+            {
+              view: nextView,
+              designerHandle: null,
+              designerDisplayName: null,
+              studioLookTitle: null,
+            },
+            locale,
+          );
+          expect(afterReturnTitle).not.toContain(`@${handle}`);
+          expect(afterReturnTitle).toContain('FASHION TALK');
+        },
+      ),
+      { numRuns: 120 },
+    );
+  });
+
+  it('Bug B14 & B15 (Solid Warm-Oat #D8CEBE Duplicate Swatch & Short-Buffer #NANNANNAN Crash): always yields 3 distinct valid hexes', () => {
+    // Exact counterexample C7a: solid rgb(216, 206, 190) = #D8CEBE previously collided with fallbacks[1]
+    const w = 12;
+    const h = 12;
+    const solidOat = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < solidOat.length; i += 4) {
+      solidOat[i] = 216;
+      solidOat[i + 1] = 206;
+      solidOat[i + 2] = 190;
+      solidOat[i + 3] = 255;
+    }
+    const oatPalette = extractDominantPaletteFromRgba(solidOat, w, h);
+    expect(new Set(oatPalette.map((s) => s.hex)).size).toBe(3);
+
+    // Exact counterexample C7b: short buffer with declared larger dimensions previously produced #NANNANNAN
+    const shortBuf = new Uint8ClampedArray(8);
+    const safeShort = extractDominantPaletteFromRgba(shortBuf, 64, 64);
+    expect(safeShort.every((s) => /^#[0-9A-F]{6}$/.test(s.hex))).toBe(true);
+    expect(new Set(safeShort.map((s) => s.hex)).size).toBe(3);
+  });
+
+  it('Bug B16, B17 & B18 (Null AI JSON Elements, NaN°C Climate Title, AI-Lab Provenance & Multi-@ Studio Grouping, Idempotent Prefetch)', () => {
+    // B16: [null] inside palette & fabrics + omitted percentages
+    const pkt = parseAiPacketToDesign(
+      JSON.stringify({
+        titleEn: 'Null-Guarded Silk Coat',
+        dna: {
+          category: 'coat',
+          palette: [null, { nameEn: 'Ink', hex: '#1F3A3D' }],
+          fabrics: [null, { nameEn: 'Silk' }, { nameEn: 'Organza' }],
+        },
+      }),
+      '@lin_atelier',
+      'en',
+    );
+    expect(pkt).not.toBeNull();
+    expect(pkt!.design.dna.fabrics.reduce((s, f) => s + f.percentage, 0)).toBe(100);
+
+    // B17a: NaN tempC never renders "NaN°C"
+    const nanCapsule = recommendClimateCapsule(SEED_GALLERY, Number.NaN, 'rain', 'en', 3);
+    expect(nanCapsule.suggestedTitle).not.toContain('NaN');
+
+    // B17b: /looks/ai-lab/*.jpg classified as Creator AI Render & @@handle properly matched in rankRecommendedStudios
+    const aiLabDesign: FashionDesign = {
+      ...SEED_GALLERY[0],
+      authorHandle: '@@lin_atelier',
+      customImageUrl: '/looks/ai-lab/trench-v2-linen.jpg',
+    };
+    expect(getVisualProvenance(aiLabDesign, 'en').kind).toBe('ai_byok');
+    const ranked = rankRecommendedStudios({
+      designers: [
+        {
+          id: 'd1',
+          handle: 'lin_atelier',
+          displayName: 'Lin Shen Atelier',
+          bio: 'Silk outerwear',
+          location: 'Tokyo',
+          specialty: 'Silk',
+          avatarHex: '#1F3A3D',
+          availableForWork: true,
+          mcpConnected: true,
+          plan: 'free',
+          lookCount: 1,
+          totalLikes: 10,
+          previews: [],
+        },
+      ],
+      allLooks: [aiLabDesign],
+      likedIds: new Set(),
+      fitProfile: { heightCm: 162, unit: 'cm', build: 'petite', fitPref: 'relaxed' },
+      locale: 'en',
+    });
+    expect(ranked.featured?.looks).toHaveLength(1);
+
+    // B19: Speculative chunk prefetcher idempotence under arbitrary repeated pointer events
+    fc.assert(
+      fc.property(fc.integer({ min: 2, max: 25 }), (repeatCalls) => {
+        resetPrefetchRegistryForTests();
+        let invocations = 0;
+        const loader = () => {
+          invocations += 1;
+          return Promise.resolve({});
+        };
+        expect(prefetchChunk('store-fit', loader)).toBe(true);
+        expect(hasPrefetchedChunk('store-fit')).toBe(true);
+        for (let i = 1; i < repeatCalls; i++) {
+          expect(prefetchChunk('store-fit', loader)).toBe(false);
+        }
+        expect(invocations).toBe(1);
+      }),
+      { numRuns: 40 },
     );
   });
 });

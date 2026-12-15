@@ -279,8 +279,6 @@ export type PosterFormat = 'xhs-3x4' | 'story-9x16' | 'cover-16x9';
 
 export type PosterTheme = 'vogue-ivory' | 'dazed-noir' | 'atelier-archive';
 
-export type ActiveTab = 'gallery' | 'studio' | 'archive' | 'agent';
-
 export type BodyBuild = 'petite' | 'balanced' | 'broad' | 'curvy' | 'tall';
 export type FitPreference = 'tailored' | 'relaxed' | 'oversized';
 export type HeightUnit = 'cm' | 'ft';

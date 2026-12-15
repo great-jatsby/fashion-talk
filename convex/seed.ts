@@ -671,19 +671,6 @@ export const seedInitialShowcase = internalMutation({
       }
     }
 
-    const existingTheme = await ctx.db.query('runwayThemes').take(1);
-    if (existingTheme.length === 0) {
-      await ctx.db.insert('runwayThemes', {
-        issueCode: 'ISSUE 01',
-        titleZh: '雨夜都市 × 东方解构',
-        titleEn: 'RAINY METROPOLIS × NEO-DECONSTRUCTION',
-        promptHintZh: '试着说出：一件适合雨夜散步的半透明墨青色立领解构风衣…',
-        promptHintEn: 'Try speaking: a translucent rain-night ink-teal trench with Song collar…',
-        active: true,
-        createdAt: Date.now(),
-      });
-    }
-
     return { insertedLooks, updatedLooks, insertedComments, insertedDesigners };
   },
 });

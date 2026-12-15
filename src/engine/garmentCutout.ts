@@ -37,13 +37,21 @@ function rgbToHex(r: number, g: number, b: number): string {
  */
 export function applyPerimeterBackgroundMatte(
   sourceRgba: Uint8ClampedArray,
-  width: number,
-  height: number,
+  rawWidth: number,
+  rawHeight: number,
   options: CutoutOptions = {},
 ): CutoutPixelResult {
-  const tolerance = options.tolerance ?? 44;
-  const featherBand = options.featherBand ?? 20;
+  const tolerance =
+    typeof options.tolerance === 'number' && Number.isFinite(options.tolerance)
+      ? Math.max(0, options.tolerance)
+      : 44;
+  const featherBand =
+    typeof options.featherBand === 'number' && Number.isFinite(options.featherBand)
+      ? Math.max(0, options.featherBand)
+      : 20;
   const plate = options.plate ?? 'stone';
+  const width = Math.floor(Number.isFinite(rawWidth) ? rawWidth : 0);
+  const height = Math.floor(Number.isFinite(rawHeight) ? rawHeight : 0);
   const totalPixels = width * height;
   const out = new Uint8ClampedArray(sourceRgba);
 

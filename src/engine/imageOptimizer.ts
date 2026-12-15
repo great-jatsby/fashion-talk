@@ -10,7 +10,8 @@ export interface OptimizedStudioPhoto {
 }
 
 function rgbToHex(r: number, g: number, b: number): string {
-  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+  const clamp = (n: number) =>
+    Number.isFinite(n) ? Math.max(0, Math.min(255, Math.round(n))) : 0;
   return (
     '#' +
     [clamp(r), clamp(g), clamp(b)]
@@ -58,15 +59,18 @@ export function extractDominantPaletteFromRgba(
 ): ColorSwatch[] {
   const buckets = new Map<string, { r: number; g: number; b: number; count: number }>();
 
-  const x0 = Math.floor(width * 0.18);
-  const x1 = Math.ceil(width * 0.82);
-  const y0 = Math.floor(height * 0.15);
-  const y1 = Math.ceil(height * 0.88);
-  const step = Math.max(1, Math.floor(Math.min(width, height) / 48));
+  const safeW = Math.max(0, Math.floor(Number.isFinite(width) ? width : 0));
+  const safeH = Math.max(0, Math.floor(Number.isFinite(height) ? height : 0));
+  const x0 = Math.floor(safeW * 0.18);
+  const x1 = Math.ceil(safeW * 0.82);
+  const y0 = Math.floor(safeH * 0.15);
+  const y1 = Math.ceil(safeH * 0.88);
+  const step = Math.max(1, Math.floor(Math.min(safeW, safeH) / 48));
 
   for (let y = y0; y < y1; y += step) {
     for (let x = x0; x < x1; x += step) {
-      const idx = (y * width + x) * 4;
+      const idx = (y * safeW + x) * 4;
+      if (idx + 3 >= data.length) break;
       const a = data[idx + 3];
       if (a < 128) continue;
       const r = data[idx];
@@ -102,13 +106,19 @@ export function extractDominantPaletteFromRgba(
     if (picked.length === 3) break;
   }
 
-  while (picked.length < 3) {
-    const fallbacks = [
-      { r: 20, g: 19, b: 18 },
-      { r: 216, g: 206, b: 190 },
-      { r: 143, g: 36, b: 41 },
-    ];
-    picked.push(fallbacks[picked.length]);
+  const fallbacks = [
+    { r: 20, g: 19, b: 18 },
+    { r: 216, g: 206, b: 190 },
+    { r: 143, g: 36, b: 41 },
+    { r: 31, g: 58, b: 61 },
+    { r: 85, g: 94, b: 74 },
+  ];
+  for (const fb of fallbacks) {
+    if (picked.length >= 3) break;
+    const fbHex = rgbToHex(fb.r, fb.g, fb.b);
+    if (!picked.some((p) => rgbToHex(p.r, p.g, p.b) === fbHex)) {
+      picked.push(fb);
+    }
   }
 
   const roles: Array<'primary' | 'secondary' | 'accent'> = ['primary', 'secondary', 'accent'];

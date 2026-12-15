@@ -1,0 +1,528 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Check,
+  CheckCircle2,
+  ClipboardPaste,
+  Copy,
+  Ruler,
+  Scissors,
+  Share2,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { ENV_CONFIG } from '../config/creator';
+import { pick } from '../data/i18n';
+import { getLocalizedTitle } from '../data/lookLocalization';
+import { cmToFeetInches, formatBuildLabel } from '../engine/fitPhysics';
+import { resolveArtDirectionVisual } from '../engine/visualDirector';
+import {
+  evaluateStoreGarmentVerdict,
+  parseStoreSizeChartText,
+  STORE_CATEGORY_DEFAULT_LENGTH,
+  StoreFitCategory,
+  StoreFitSpec,
+} from '../engine/storeFitVerdictEngine';
+import { BodyBuild, FashionDesign, Locale, UserFitProfile } from '../types/fashion';
+import { GarmentImage } from './GarmentImage';
+
+interface StoreFitVerdictModalProps {
+  open: boolean;
+  onClose: () => void;
+  locale: Locale;
+  fitProfile: UserFitProfile;
+  onUpdateFitProfile: (next: UserFitProfile) => void;
+  catalogLooks: FashionDesign[];
+  initialSpec?: StoreFitSpec | null;
+  onInspectLook: (look: FashionDesign) => void;
+  onOpenFitPassport?: () => void;
+  onNotify: (msg: string) => void;
+}
+
+const CATEGORIES: Array<{ id: StoreFitCategory; en: string; es: string; zh: string }> = [
+  { id: 'coat', en: 'Coat', es: 'Abrigo', zh: '大衣' },
+  { id: 'trench', en: 'Trench', es: 'Gabardina', zh: '风衣' },
+  { id: 'dress', en: 'Dress', es: 'Vestido', zh: '连衣裙' },
+  { id: 'blazer', en: 'Blazer', es: 'Blazer', zh: '西装' },
+  { id: 'top', en: 'Knit / Top', es: 'Top / Punto', zh: '针织/衬衫' },
+];
+
+const QUICK_SIZE_CHART_SAMPLES = [
+  {
+    id: 'zara-maxi',
+    badgeEn: '124cm Maxi Wool Coat',
+    badgeEs: 'Abrigo Maxi 124cm',
+    badgeZh: '124cm 超长羊毛大衣',
+    raw: 'Oversized Double-Faced Wool Coat — Back length: 124cm, Shoulder: 50cm. Model is 178cm.',
+  },
+  {
+    id: 'cos-trench',
+    badgeEn: '112cm Midi Trench',
+    badgeEs: 'Gabardina Midi 112cm',
+    badgeZh: '112cm 经典中长风衣',
+    raw: ' tailored cotton-silk trench coat, center back length 112 cm, shoulder width 43 cm, model height 177 cm',
+  },
+  {
+    id: 'us-inch-dress',
+    badgeEn: '51.5" Slip Gown (Inches)',
+    badgeEs: 'Vestido 51.5" (Pulgadas)',
+    badgeZh: '51.5 英寸海淘真丝长裙',
+    raw: 'Bias silk maxi slip dress — Length: 51.5", Shoulder: 15.5", Model is 5\'10',
+  },
+];
+
+const BUILDS: BodyBuild[] = ['petite', 'balanced', 'broad', 'curvy', 'tall'];
+
+export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
+  open,
+  onClose,
+  locale,
+  fitProfile,
+  onUpdateFitProfile,
+  catalogLooks,
+  initialSpec,
+  onInspectLook,
+  onOpenFitPassport,
+  onNotify,
+}) => {
+  const [category, setCategory] = useState<StoreFitCategory>(initialSpec?.category ?? 'coat');
+  const [garmentLengthCm, setGarmentLengthCm] = useState<number>(
+    initialSpec?.garmentLengthCm ?? 120,
+  );
+  const [modelHeightCm, setModelHeightCm] = useState<number>(initialSpec?.modelHeightCm ?? 178);
+  const [shoulderCm, setShoulderCm] = useState<number | undefined>(initialSpec?.shoulderCm);
+  const [hasStretch, setHasStretch] = useState<boolean>(initialSpec?.hasStretch ?? false);
+  const [pasteText, setPasteText] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedTicket, setCopiedTicket] = useState(false);
+
+  const siteOrigin =
+    typeof window !== 'undefined' && window.location.origin.startsWith('http')
+      ? window.location.origin
+      : ENV_CONFIG.siteUrl;
+
+  const verdict = useMemo(
+    () =>
+      evaluateStoreGarmentVerdict(
+        {
+          category,
+          garmentLengthCm,
+          modelHeightCm,
+          viewerHeightCm: fitProfile.heightCm,
+          viewerBuild: fitProfile.build,
+          shoulderCm,
+          hasStretch,
+          label: initialSpec?.label,
+        },
+        catalogLooks,
+        locale,
+        fitProfile.unit,
+        siteOrigin,
+      ),
+    [
+      category,
+      garmentLengthCm,
+      modelHeightCm,
+      fitProfile.heightCm,
+      fitProfile.build,
+      fitProfile.unit,
+      shoulderCm,
+      hasStretch,
+      initialSpec?.label,
+      catalogLooks,
+      locale,
+      siteOrigin,
+    ],
+  );
+
+  if (!open) return null;
+
+  const applyParsedSpec = (raw: string) => {
+    setPasteText(raw);
+    const parsed = parseStoreSizeChartText(raw, {
+      heightCm: fitProfile.heightCm,
+      build: fitProfile.build,
+    });
+    if (parsed.category) setCategory(parsed.category);
+    if (parsed.garmentLengthCm !== undefined) setGarmentLengthCm(parsed.garmentLengthCm);
+    if (parsed.modelHeightCm !== undefined) setModelHeightCm(parsed.modelHeightCm);
+    if (parsed.shoulderCm !== undefined) setShoulderCm(parsed.shoulderCm);
+    if (parsed.hasStretch !== undefined) setHasStretch(parsed.hasStretch);
+  };
+
+  const handleCopyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(verdict.shareUrl);
+    } catch {
+      // fallback ignored
+    }
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
+    onNotify(
+      pick(locale, {
+        en: 'Group-chat fit verdict link copied! Friends can test this exact piece on their height.',
+        es: '¡Enlace de veredicto copiado para compartir con tus amigas!',
+        zh: '买前实测对比链接已复制！发给闺蜜即可测同一件衣服在她身上的落点。',
+      }),
+    );
+  };
+
+  const handleCopyTailorTicket = async () => {
+    if (!verdict.tailorTicket) return;
+    try {
+      await navigator.clipboard.writeText(verdict.tailorTicket);
+    } catch {
+      // ignore
+    }
+    setCopiedTicket(true);
+    setTimeout(() => setCopiedTicket(false), 2000);
+    onNotify(
+      pick(locale, {
+        en: 'Alteration ticket copied for your tailor or studio DM.',
+        es: 'Nota de ajuste copiada para tu sastre o atelier.',
+        zh: '裁缝改衣口令已复制，可直接发给客服或改衣师。',
+      }),
+    );
+  };
+
+  const badgeStyles =
+    verdict.decision === 'buy'
+      ? 'bg-[var(--signal-sage)]/12 text-[var(--signal-sage)] border-[var(--signal-sage)]/30'
+      : verdict.decision === 'tailor'
+        ? 'bg-[var(--signal-ochre)]/14 text-[var(--signal-ochre)] border-[var(--signal-ochre)]/30'
+        : 'bg-[var(--signal-vermilion)]/12 text-[var(--signal-vermilion)] border-[var(--signal-vermilion)]/30';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/55 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="store-fit-verdict-title"
+      onClick={onClose}
+    >
+      <div
+        className="gallery-modal w-full max-w-[740px] max-h-[92vh] overflow-y-auto p-5 sm:p-7 space-y-5 animate-modal-pop"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1.5 font-mono-tech text-[10.5px] uppercase tracking-[0.16em] text-[var(--signal-vermilion)]">
+              <Ruler className="w-3.5 h-3.5" />
+              {pick(locale, {
+                en: 'ANY-STORE BUY OR TAILOR VERDICT · /FIT',
+                es: 'VEREDICTO UNIVERSAL DE TALLA · /FIT',
+                zh: '全网网购衣长防踩雷判决器 · /FIT',
+              })}
+            </span>
+            <h2 id="store-fit-verdict-title" className="font-editorial text-2xl sm:text-3xl leading-tight">
+              {pick(locale, {
+                en: 'Will That Store Piece Actually Fit Your Height?',
+                es: '¿Cómo Te Quedará Esa Prenda en Tu Altura Real?',
+                zh: '把任意网店尺码表贴进来，3 秒算出买还是退',
+              })}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close verdict calculator"
+            className="w-8 h-8 rounded-full ft-wash flex items-center justify-center ft-muted hover:text-[var(--ink)] cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* 1-Paste Magic Store Size-Chart Parser + Sample Pills */}
+        <div className="p-3.5 rounded-2xl ft-wash space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11.5px] font-medium inline-flex items-center gap-1.5">
+              <ClipboardPaste className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
+              {pick(locale, {
+                en: 'Paste any store size-chart line (cm or inches)',
+                es: 'Pega cualquier línea de guía de tallas (cm o pulgadas)',
+                zh: '直接粘贴淘宝 / Zara / COS / 海淘尺码表（自动识别 cm 与英寸）',
+              })}
+            </span>
+          </div>
+          <input
+            type="text"
+            value={pasteText}
+            onChange={(e) => applyParsedSpec(e.target.value)}
+            placeholder={pick(locale, {
+              en: 'e.g. Back length: 118cm, Shoulder 47cm, Model is 178cm (or 46.5" length)…',
+              es: 'ej. Largo: 118cm, Hombros 47cm, Modelo 178cm…',
+              zh: '例如：衣长 118cm 肩宽 47 模特身高 178（或 Length: 46.5"）…',
+            })}
+            className="w-full px-3.5 py-2 rounded-xl ft-card text-[12.5px] placeholder:text-[var(--ink-muted)] focus:outline-none"
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            {QUICK_SIZE_CHART_SAMPLES.map((sample) => (
+              <button
+                key={sample.id}
+                type="button"
+                onClick={() => applyParsedSpec(sample.raw)}
+                className="px-2.5 py-1 rounded-full ft-card text-[11px] ft-secondary hover:text-[var(--ink)] cursor-pointer"
+              >
+                {pick(locale, {
+                  en: sample.badgeEn,
+                  es: sample.badgeEs,
+                  zh: sample.badgeZh,
+                })}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Category Pills + Sliders */}
+        <div className="space-y-4">
+          <div className="grid grid-cols-5 gap-1.5">
+            {CATEGORIES.map((c) => {
+              const active = category === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    setCategory(c.id);
+                    setGarmentLengthCm(STORE_CATEGORY_DEFAULT_LENGTH[c.id]);
+                  }}
+                  className={`py-2 px-2 rounded-full text-xs cursor-pointer truncate ${
+                    active ? 'ft-btn-primary font-medium' : 'ft-pill'
+                  }`}
+                >
+                  {pick(locale, c)}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Listed Garment Length */}
+            <div className="p-3.5 rounded-2xl ft-card space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="ft-secondary">
+                  {pick(locale, { en: 'Store Garment Length', es: 'Largo de Prenda', zh: '商品标注衣长' })}
+                </span>
+                <span className="font-mono-tech font-semibold">
+                  {garmentLengthCm} cm ({(garmentLengthCm / 2.54).toFixed(1)}&quot;)
+                </span>
+              </div>
+              <input
+                type="range"
+                min={36}
+                max={155}
+                value={garmentLengthCm}
+                onChange={(e) => setGarmentLengthCm(Number(e.target.value))}
+                className="atelier-slider"
+                aria-label="Store garment length in cm"
+              />
+            </div>
+
+            {/* Your Real Height */}
+            <div className="p-3.5 rounded-2xl ft-card space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="ft-secondary">
+                  {pick(locale, { en: 'Your Height', es: 'Tu Estatura', zh: '你的真实身高' })}
+                </span>
+                <span className="font-mono-tech font-semibold">
+                  {fitProfile.heightCm} cm ({cmToFeetInches(fitProfile.heightCm)})
+                </span>
+              </div>
+              <input
+                type="range"
+                min={148}
+                max={200}
+                value={fitProfile.heightCm}
+                onChange={(e) =>
+                  onUpdateFitProfile({ ...fitProfile, heightCm: Number(e.target.value) })
+                }
+                className="atelier-slider"
+                aria-label="Your height in cm"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {BUILDS.map((b) => (
+                <button
+                  key={b}
+                  type="button"
+                  onClick={() => onUpdateFitProfile({ ...fitProfile, build: b })}
+                  className={`px-2.5 py-1 rounded-full text-[11px] cursor-pointer ${
+                    fitProfile.build === b ? 'ft-pill-active font-medium' : 'ft-pill'
+                  }`}
+                >
+                  {formatBuildLabel(b, locale)}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setHasStretch((v) => !v)}
+              className={`px-3 py-1 rounded-full text-[11px] cursor-pointer ${
+                hasStretch ? 'ft-btn-primary' : 'ft-pill'
+              }`}
+            >
+              {hasStretch
+                ? pick(locale, { en: 'Stretch / Knit', es: 'Con Elasticidad', zh: '含弹力/针织' })
+                : pick(locale, { en: 'Woven Non-Stretch', es: 'Sin Elasticidad', zh: '梭织无弹力' })}
+            </button>
+          </div>
+        </div>
+
+        {/* Verdict Hero Card */}
+        <div className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${badgeStyles}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2 font-semibold text-sm sm:text-base">
+              {verdict.decision === 'buy' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              )}
+              <span>{verdict.headline}</span>
+            </div>
+            <span className="font-mono-tech text-xs px-2.5 py-0.5 rounded-full bg-black/8">
+              {verdict.floorClearanceCm >= 0
+                ? pick(locale, {
+                    en: `${verdict.floorClearanceCm}cm floor clearance`,
+                    es: `${verdict.floorClearanceCm}cm al suelo`,
+                    zh: `离地 ${verdict.floorClearanceCm}cm`,
+                  })
+                : pick(locale, {
+                    en: `Drags ${Math.abs(verdict.floorClearanceCm)}cm`,
+                    es: `Arrastra ${Math.abs(verdict.floorClearanceCm)}cm`,
+                    zh: `拖地 ${Math.abs(verdict.floorClearanceCm)}cm`,
+                  })}
+            </span>
+          </div>
+
+          <p className="text-[13px] text-[var(--ink)] leading-relaxed">{verdict.summary}</p>
+
+          {verdict.shoulderNote && (
+            <p className="text-xs ft-secondary leading-relaxed">{verdict.shoulderNote}</p>
+          )}
+
+          {verdict.tailorTicket && (
+            <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-mono-tech text-[var(--ink)] inline-flex items-center gap-1.5">
+                <Scissors className="w-3.5 h-3.5 shrink-0" />
+                {verdict.tailorTicket}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleCopyTailorTicket()}
+                className="px-3 py-1 rounded-full ft-card text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+              >
+                {copiedTicket ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                <span>
+                  {pick(locale, {
+                    en: 'Copy Tailor Note',
+                    es: 'Copiar Nota',
+                    zh: '复制改衣口令',
+                  })}
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Better-Fitting Indie Studio Alternatives */}
+        {verdict.betterIndieMatches.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold ft-secondary">
+                {pick(locale, {
+                  en: `Pre-Calibrated Indie Pieces for ${fitProfile.heightCm}cm`,
+                  es: `Piezas Independientes Calibradas para ${fitProfile.heightCm}cm`,
+                  zh: `天然契合 ${fitProfile.heightCm}cm 身高的独立设计师单品`,
+                })}
+              </span>
+              {onOpenFitPassport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenFitPassport();
+                  }}
+                  className="text-[11.5px] font-medium text-[var(--signal-vermilion)] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>
+                    {pick(locale, {
+                      en: 'My Full cm Passport →',
+                      es: 'Mi Pasaporte cm →',
+                      zh: '查看完整黄金衣长护照 →',
+                    })}
+                  </span>
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {verdict.betterIndieMatches.map((m) => {
+                const vis = resolveArtDirectionVisual(m.design);
+                return (
+                  <button
+                    key={m.design.id}
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onInspectLook(m.design);
+                    }}
+                    className="p-2.5 rounded-2xl ft-card hover:border-[var(--ink)] flex items-center gap-3 text-left cursor-pointer group"
+                  >
+                    <div className="w-11 h-14 rounded-xl overflow-hidden shrink-0 ft-wash">
+                      <GarmentImage
+                        src={vis.thumbnailUrl}
+                        fallbackSrc={vis.imageUrl}
+                        primaryHex={m.design.dna.palette[0]?.hex}
+                        alt={getLocalizedTitle(m.design, locale)}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold truncate">
+                        {getLocalizedTitle(m.design, locale)}
+                      </p>
+                      <p className="text-[11px] font-mono-tech text-[var(--signal-sage)]">
+                        {m.recommendedSize} · {m.fitScore}% Fit · {m.design.authorHandle}
+                      </p>
+                    </div>
+                    <ArrowUpRight className="w-4 h-4 ft-muted group-hover:text-[var(--ink)] shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Viral Group-Chat Share Footer */}
+        <div className="pt-2 border-t border-[var(--whisper-line)] flex flex-wrap items-center justify-between gap-2.5">
+          <button
+            type="button"
+            onClick={() => void handleCopyShareLink()}
+            className="px-4 py-2.5 rounded-full ft-btn-primary text-xs font-medium inline-flex items-center gap-2 cursor-pointer"
+          >
+            {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+            <span>
+              {pick(locale, {
+                en: 'Copy Group-Chat Verdict Link (/fit)',
+                es: 'Copiar Enlace de Veredicto (/fit)',
+                zh: '复制闺蜜群实测对比链接 (/fit)',
+              })}
+            </span>
+          </button>
+          <span className="text-[11px] ft-muted">
+            {pick(locale, {
+              en: 'Unfurls live 1200×630 verdict card · $0 AI tokens',
+              es: 'Tarjeta OG 1200×630 dinámica · $0 tokens IA',
+              zh: '自带动态社交预览大卡 · 零 Token 确定性物理换算',
+            })}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+};
