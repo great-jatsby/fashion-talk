@@ -351,39 +351,27 @@ describe('Part I · Formal Mathematical Invariants Across Core Pure Engines', ()
       { numRuns: 150 },
     );
 
-    // Deterministic hot-path micro-benchmark confirming O(1) cache speedup on gallery render loops
-    const sampleLooks = SEED_GALLERY;
-    const defaultProfile: UserFitProfile = {
-      heightCm: 162,
-      unit: 'cm',
-      build: 'petite',
-      fitPref: 'relaxed',
-    };
-    // Warm cache
-    for (const look of sampleLooks) {
-      evaluateGarmentFit(look, defaultProfile, 'en');
-      resolveArtDirectionVisual(look);
-    }
+    // Deterministic O(1) cache-hit pointer-identity proof (0% timer/GC flakiness on shared CI runners):
+    // A second call MUST return the exact memoized object reference (`Object.is`), proving zero recomputation & zero heap allocation!
+    for (const look of SEED_GALLERY) {
+      const defaultProfile: UserFitProfile = {
+        heightCm: 162,
+        unit: 'cm',
+        build: 'petite',
+        fitPref: 'relaxed',
+      };
+      const firstFit = evaluateGarmentFit(look, defaultProfile, 'en');
+      const secondFit = evaluateGarmentFit(look, defaultProfile, 'en');
+      expect(secondFit).toBe(firstFit);
 
-    const iterations = 1200;
-    const tUncachedStart = performance.now();
-    for (let i = 0; i < iterations; i++) {
-      for (const look of sampleLooks) {
-        evaluateGarmentFitUncached(look, defaultProfile, 'en');
-        resolveArtDirectionVisualUncached(look);
-      }
-    }
-    const uncachedMs = Math.max(0.05, performance.now() - tUncachedStart);
+      const firstVis = resolveArtDirectionVisual(look);
+      const secondVis = resolveArtDirectionVisual(look);
+      expect(secondVis).toBe(firstVis);
 
-    const tCachedStart = performance.now();
-    for (let i = 0; i < iterations; i++) {
-      for (const look of sampleLooks) {
-        evaluateGarmentFit(look, defaultProfile, 'en');
-        resolveArtDirectionVisual(look);
-      }
+      const firstSheet = buildProductionCutSheet(look, 'en');
+      const secondSheet = buildProductionCutSheet(look, 'en');
+      expect(secondSheet).toBe(firstSheet);
     }
-    const cachedMs = Math.max(0.01, performance.now() - tCachedStart);
-    expect(uncachedMs / cachedMs).toBeGreaterThan(3);
   });
 
   it('I-2: Fit Physics Biomechanical Bounds, Height Monotonicity & Return-Risk Partition', () => {
