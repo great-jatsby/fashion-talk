@@ -2,7 +2,16 @@
   "name": "fashion-talk",
   "private": true,
   "version": "1.0.0",
-  "description": "Fashion Talk (声织) — Voice-first open fashion design atelier & public-good editorial showcase.",
+  "description": "Open-source garment fit physics atelier, 1:1 cm .DXF CAD pattern generator, digital studio calling cards & 12-tool MCP server ($0 AI token cost).",
+  "license": "MIT AND CC-BY-4.0",
+  "homepage": "https://fashiontalk.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/great-jatsby/fashion-talk.git"
+  },
+  "bugs": {
+    "url": "https://github.com/great-jatsby/fashion-talk/issues"
+  },
   "type": "module",
   "scripts": {
     "quickstart": "node scripts/quickstart.mjs",
@@ -19,7 +28,11 @@
     "deploy:staging": "npm run build:staging && npx wrangler deploy --env staging",
     "deploy:prod": "node scripts/guard-prod-deploy.mjs && npm run build:prod && npx wrangler deploy --env production",
     "intake:validate": "node scripts/ingest-intake-card.mjs",
-    "media:r2": "node scripts/upload-demo-to-r2.mjs"
+    "media:r2": "node scripts/upload-demo-to-r2.mjs",
+    "oss:status": "node scripts/github-oss-lockdown.mjs --status",
+    "oss:prep": "node scripts/github-oss-lockdown.mjs --prep",
+    "oss:lockdown": "node scripts/github-oss-lockdown.mjs --lockdown",
+    "oss:go-public": "node scripts/github-oss-lockdown.mjs --go-public"
   },
   "dependencies": {
     "convex": "^1.51.1",
