@@ -6,10 +6,10 @@ import {
   CheckCircle2,
   ClipboardPaste,
   Copy,
-  Ruler,
+  Download,
+  Loader2,
   Scissors,
   Share2,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { ENV_CONFIG } from '../config/creator';
@@ -18,7 +18,9 @@ import { getLocalizedTitle } from '../data/lookLocalization';
 import { cmToFeetInches, formatBuildLabel } from '../engine/fitPhysics';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import {
+  evaluateMultiSizeStoreTable,
   evaluateStoreGarmentVerdict,
+  parseMultiSizeStoreTable,
   parseStoreSizeChartText,
   resolveStoreFitInitialViewer,
   STORE_CATEGORY_DEFAULT_LENGTH,
@@ -26,6 +28,7 @@ import {
   StoreFitSpec,
 } from '../engine/storeFitVerdictEngine';
 import { BodyBuild, FashionDesign, Locale, UserFitProfile } from '../types/fashion';
+import { TailorRuleIcon } from './AtelierIcons';
 import { GarmentImage } from './GarmentImage';
 
 interface StoreFitVerdictModalProps {
@@ -52,18 +55,18 @@ const CATEGORIES: Array<{ id: StoreFitCategory; en: string; es: string; zh: stri
 
 const QUICK_SIZE_CHART_SAMPLES = [
   {
+    id: 'multi-size-table',
+    badgeEn: 'XS–L Multi-Size Table ★',
+    badgeEs: 'Tabla XS–L Completa ★',
+    badgeZh: 'XS–L 整张尺码表自动选码 ★',
+    raw: 'Double-Faced Wool Coat — XS: Back length 104cm Shoulder 42cm / S: Back length 112cm Shoulder 44cm / M: Back length 118cm Shoulder 46cm / L: Back length 124cm Shoulder 48cm. Model is 178cm.',
+  },
+  {
     id: 'zara-maxi',
-    badgeEn: '124cm Maxi Wool Coat',
+    badgeEn: '124cm Maxi Coat',
     badgeEs: 'Abrigo Maxi 124cm',
     badgeZh: '124cm 超长羊毛大衣',
     raw: 'Oversized Double-Faced Wool Coat — Back length: 124cm, Shoulder: 50cm. Model is 178cm.',
-  },
-  {
-    id: 'cos-trench',
-    badgeEn: '112cm Midi Trench',
-    badgeEs: 'Gabardina Midi 112cm',
-    badgeZh: '112cm 经典中长风衣',
-    raw: ' tailored cotton-silk trench coat, center back length 112 cm, shoulder width 43 cm, model height 177 cm',
   },
   {
     id: 'us-inch-dress',
@@ -104,8 +107,10 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
   const [shoulderCm, setShoulderCm] = useState<number | undefined>(initialSpec?.shoulderCm);
   const [hasStretch, setHasStretch] = useState<boolean>(initialSpec?.hasStretch ?? false);
   const [pasteText, setPasteText] = useState('');
+  const [selectedSizeLabel, setSelectedSizeLabel] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedTicket, setCopiedTicket] = useState(false);
+  const [exportingPng, setExportingPng] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -173,6 +178,20 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
     ],
   );
 
+  const multiSizeSummary = useMemo(
+    () =>
+      pasteText.trim()
+        ? evaluateMultiSizeStoreTable(
+            pasteText,
+            { heightCm: viewerHeightCm, build: viewerBuild, unit: fitProfile.unit },
+            catalogLooks,
+            locale,
+            siteOrigin,
+          )
+        : null,
+    [pasteText, viewerHeightCm, viewerBuild, fitProfile.unit, catalogLooks, locale, siteOrigin],
+  );
+
   if (!open) return null;
 
   const applyParsedSpec = (raw: string) => {
@@ -182,10 +201,61 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       build: viewerBuild,
     });
     if (parsed.category) setCategory(parsed.category);
-    if (parsed.garmentLengthCm !== undefined) setGarmentLengthCm(parsed.garmentLengthCm);
     if (parsed.modelHeightCm !== undefined) setModelHeightCm(parsed.modelHeightCm);
-    if (parsed.shoulderCm !== undefined) setShoulderCm(parsed.shoulderCm);
     if (parsed.hasStretch !== undefined) setHasStretch(parsed.hasStretch);
+
+    const multi = parseMultiSizeStoreTable(raw);
+    if (multi.length >= 2) {
+      const summary = evaluateMultiSizeStoreTable(
+        raw,
+        { heightCm: viewerHeightCm, build: viewerBuild, unit: fitProfile.unit },
+        catalogLooks,
+        locale,
+        siteOrigin,
+      );
+      if (summary) {
+        setSelectedSizeLabel(summary.winningSizeLabel);
+        setGarmentLengthCm(summary.winningRow.garmentLengthCm);
+        setShoulderCm(summary.winningRow.shoulderCm);
+        return;
+      }
+    }
+
+    setSelectedSizeLabel(null);
+    if (parsed.garmentLengthCm !== undefined) setGarmentLengthCm(parsed.garmentLengthCm);
+    if (parsed.shoulderCm !== undefined) setShoulderCm(parsed.shoulderCm);
+  };
+
+  const handleDownloadVerdictPng = async () => {
+    if (exportingPng) return;
+    setExportingPng(true);
+    try {
+      const { renderStoreFitVerdictPng } = await import('../engine/viralCardRenderer');
+      const winBadge = multiSizeSummary
+        ? pick(locale, {
+            en: `BEST SIZE: ${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}CM)`,
+            es: `MEJOR TALLA: ${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}CM)`,
+            zh: `最佳推荐尺码：${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}CM)`,
+          })
+        : null;
+      const png = await renderStoreFitVerdictPng(verdict, locale, winBadge);
+      if (!png) return;
+      const a = document.createElement('a');
+      a.href = png;
+      a.download = `fashion-talk-fit-verdict-${viewerHeightCm}cm-${garmentLengthCm}cm.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      onNotify(
+        pick(locale, {
+          en: '4:5 Visual Proportion Verdict PNG saved — ready for Stories, iMessage, or Xiaohongshu!',
+          es: 'Tarjeta visual 4:5 PNG guardada para compartir.',
+          zh: '4:5 模特 vs 我落点对比图已保存，可直接发小红书 / 闺蜜群 / IG Story！',
+        }),
+      );
+    } finally {
+      setExportingPng(false);
+    }
   };
 
   const handleCopyShareLink = async () => {
@@ -246,7 +316,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
             <span className="inline-flex items-center gap-1.5 font-mono-tech text-[10.5px] uppercase tracking-[0.16em] text-[var(--signal-vermilion)]">
-              <Ruler className="w-3.5 h-3.5" />
+              <TailorRuleIcon className="w-3.5 h-3.5" />
               {pick(locale, {
                 en: 'ANY-STORE BUY OR TAILOR VERDICT · /FIT',
                 es: 'VEREDICTO UNIVERSAL DE TALLA · /FIT',
@@ -310,6 +380,52 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
               </button>
             ))}
           </div>
+
+          {multiSizeSummary && (
+            <div className="p-3 rounded-xl ft-card border border-[var(--signal-sage)]/35 space-y-2 animate-page-enter">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-[var(--signal-sage)]">
+                  {pick(locale, {
+                    en: `★ Best Size for ${viewerHeightCm}cm: Size ${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}cm · ${multiSizeSummary.winningRow.verdict.confidenceScore}% Match)`,
+                    es: `★ Mejor Talla para ${viewerHeightCm}cm: ${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}cm · ${multiSizeSummary.winningRow.verdict.confidenceScore}%)`,
+                    zh: `★ ${viewerHeightCm}cm 最佳尺码：${multiSizeSummary.winningSizeLabel} 码（衣长 ${multiSizeSummary.winningRow.garmentLengthCm}cm · ${multiSizeSummary.winningRow.verdict.confidenceScore}% 契合）`,
+                  })}
+                </span>
+                <span className="font-mono-tech text-[10.5px] ft-muted">
+                  {multiSizeSummary.rows.length}{' '}
+                  {pick(locale, { en: 'sizes graded', es: 'tallas', zh: '个尺码已对比' })}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {multiSizeSummary.rows.map((row) => {
+                  const isWinner = row.sizeLabel === multiSizeSummary.winningSizeLabel;
+                  const isSelected =
+                    (selectedSizeLabel ?? multiSizeSummary.winningSizeLabel) === row.sizeLabel &&
+                    garmentLengthCm === row.garmentLengthCm;
+                  return (
+                    <button
+                      key={row.sizeLabel}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSizeLabel(row.sizeLabel);
+                        setGarmentLengthCm(row.garmentLengthCm);
+                        if (row.shoulderCm !== undefined) setShoulderCm(row.shoulderCm);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-mono-tech cursor-pointer inline-flex items-center gap-1 ${
+                        isSelected ? 'ft-btn-primary' : 'ft-pill'
+                      }`}
+                    >
+                      <span>{row.sizeLabel}</span>
+                      {isWinner && <span className="text-[#E0A458]">★</span>}
+                      <span className="opacity-75">
+                        {row.garmentLengthCm}cm · {row.verdict.confidenceScore}%
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Category Pills + Sliders */}
@@ -498,21 +614,20 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
               {onOpenFitPassport && (
                 <button
                   type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenFitPassport();
-                  }}
-                  className="text-[11.5px] font-medium text-[var(--signal-vermilion)] inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Sparkles className="w-3 h-3" />
-                  <span>
-                    {pick(locale, {
-                      en: 'My Full cm Passport →',
-                      es: 'Mi Pasaporte cm →',
-                      zh: '查看完整黄金衣长护照 →',
-                    })}
-                  </span>
-                </button>
+                    onClick={() => {
+                      onClose();
+                      onOpenFitPassport();
+                    }}
+                    className="text-[11.5px] font-medium text-[var(--signal-vermilion)] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>
+                      {pick(locale, {
+                        en: 'My Full cm Passport →',
+                        es: 'Mi Pasaporte cm →',
+                        zh: '查看完整黄金衣长护照 →',
+                      })}
+                    </span>
+                  </button>
               )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -553,27 +668,49 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
           </div>
         )}
 
-        {/* Viral Group-Chat Share Footer */}
+        {/* Viral Group-Chat & 4:5 Visual Verdict PNG Share Footer */}
         <div className="pt-2 border-t border-[var(--whisper-line)] flex flex-wrap items-center justify-between gap-2.5">
-          <button
-            type="button"
-            onClick={() => void handleCopyShareLink()}
-            className="px-4 py-2.5 rounded-full ft-btn-primary text-xs font-medium inline-flex items-center gap-2 cursor-pointer"
-          >
-            {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
-            <span>
-              {pick(locale, {
-                en: 'Copy Group-Chat Verdict Link (/fit)',
-                es: 'Copiar Enlace de Veredicto (/fit)',
-                zh: '复制闺蜜群实测对比链接 (/fit)',
-              })}
-            </span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyShareLink()}
+              className="px-4 py-2.5 rounded-full ft-btn-primary text-xs font-medium inline-flex items-center gap-2 cursor-pointer"
+            >
+              {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+              <span>
+                {pick(locale, {
+                  en: 'Copy Group-Chat Link (/fit)',
+                  es: 'Copiar Enlace (/fit)',
+                  zh: '复制闺蜜群实测链接 (/fit)',
+                })}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={exportingPng}
+              onClick={() => void handleDownloadVerdictPng()}
+              className="px-4 py-2.5 rounded-full ft-pill text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {exportingPng ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {pick(locale, {
+                  en: 'Save 4:5 Verdict Card',
+                  es: 'Guardar Tarjeta 4:5 PNG',
+                  zh: '保存 4:5 落点对比图',
+                })}
+              </span>
+            </button>
+          </div>
           <span className="text-[11px] ft-muted">
             {pick(locale, {
-              en: 'Unfurls live 1200×630 verdict card · $0 AI tokens',
-              es: 'Tarjeta OG 1200×630 dinámica · $0 tokens IA',
-              zh: '自带动态社交预览大卡 · 零 Token 确定性物理换算',
+              en: '178cm model vs your height · $0 AI tokens',
+              es: 'Modelo 178cm vs tu altura · $0 tokens IA',
+              zh: '官图模特 vs 你的身高 · 零 Token 物理换算',
             })}
           </span>
         </div>

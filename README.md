@@ -6,7 +6,7 @@
 [![CI & Staging/Prod Guard](https://github.com/great-jatsby/fashion-talk/actions/workflows/ci.yml/badge.svg)](https://github.com/great-jatsby/fashion-talk/actions/workflows/ci.yml)
 [![License: MIT + CC-BY-4.0](https://img.shields.io/badge/License-MIT%20%2B%20CC--BY--4.0-2D5944?style=flat-square)](./LICENSE)
 [![Platform AI Token Burn: $0](https://img.shields.io/badge/Platform%20AI%20Token%20Burn-%240-A64636?style=flat-square)](./COST_ARCHITECTURE.md)
-[![Formal Invariants: 25 Proved · 66 Tests](https://img.shields.io/badge/Formal%20Invariants-25%20Proved%20%C2%B7%2066%20Tests-1F3A3D?style=flat-square)](./docs/FORMAL_INVARIANTS.md)
+[![Formal Invariants: 28 Proved · 69 Tests](https://img.shields.io/badge/Formal%20Invariants-28%20Proved%20%C2%B7%2069%20Tests-1F3A3D?style=flat-square)](./docs/FORMAL_INVARIANTS.md)
 
 ![Fashion Talk — Open-Source Garment Fit Physics, 1:1 .DXF CAD & 12-Tool MCP Server](./docs/assets/github-social-preview.png)
 
@@ -47,7 +47,7 @@ npm install
 npm run quickstart
 ```
 
-Run full typechecking and all **66 deterministic + `fast-check` generative property tests** (`< 1.5s`):
+Run full typechecking and all **69 deterministic + `fast-check` generative property tests** (`< 1.5s`):
 
 ```bash
 npm run typecheck && npm test
@@ -119,7 +119,7 @@ Add to `claude_desktop_config.json` or `.cursor/mcp.json` (full tool reference i
 
 ## Formal Verification & Property-Based Testing
 
-Core engines are verified via **25 formal mathematical invariants** (`I-1`–`I-25`) and **38 `fast-check` generative property suites** (`66` total tests) encoding historical edge-case counterexamples (`C1`–`C20` / `B1`–`B26`):
+Core engines are verified via **28 formal mathematical invariants** (`I-1`–`I-28`) and **41 `fast-check` generative property suites** (`69` total tests) encoding historical edge-case counterexamples (`C1`–`C25` / `B1`–`B32`):
 
 - **Observational Equivalence**: Two-tier `L1 WeakMap` + `L2 prefix-free Map` memoizers and O(1) `WeakMap` search haystacks match uncached evaluators identically across arbitrary Unicode/delimiter inputs (`~20 ns/call`).
 - **Biomechanical, Thermal & CAD Monotonicity**: Strict `XS < S < M < L < XL` linear grading, non-increasing `hemRatioBuyer` in height (`145–205 cm`), continuous monotonic thermal GSM windows (`-5..36°C`), balanced `POLYLINE`/`SEQEND` AC1009 `.DXF` geometry, and `100%` fabric mass conservation.

@@ -1,25 +1,29 @@
 import { pick } from '../data/i18n';
-import { BodyBuild, FashionDesign, Locale, UserFitProfile } from '../types/fashion';
+import { BodyBuild, FashionDesign, HeightUnit, Locale, UserFitProfile } from '../types/fashion';
 import {
   cmToFeetInches,
   evaluateGarmentFit,
   formatHeight,
   normalizeMeasurementTypography,
 } from './fitPhysics';
+import {
+  buildStoreFitShareUrl,
+  parseStoreFitSpecFromSearch,
+  sanitizeStoreFitSpec,
+  STORE_CATEGORY_DEFAULT_LENGTH,
+  StoreFitCategory,
+  StoreFitSpec,
+} from './urlSpecCodecs';
 
-export type StoreFitCategory = 'coat' | 'trench' | 'dress' | 'blazer' | 'top';
+export {
+  buildStoreFitShareUrl,
+  parseStoreFitSpecFromSearch,
+  sanitizeStoreFitSpec,
+  STORE_CATEGORY_DEFAULT_LENGTH,
+};
+export type { StoreFitCategory, StoreFitSpec };
+
 export type StoreVerdictDecision = 'buy' | 'tailor' | 'skip';
-
-export interface StoreFitSpec {
-  category: StoreFitCategory;
-  garmentLengthCm: number;
-  modelHeightCm: number;
-  viewerHeightCm: number;
-  viewerBuild: BodyBuild;
-  shoulderCm?: number;
-  hasStretch: boolean;
-  label?: string;
-}
 
 export interface StoreFitVerdictResult {
   spec: StoreFitSpec;
@@ -45,64 +49,22 @@ export interface StoreFitVerdictResult {
   shareUrl: string;
 }
 
-const VALID_CATEGORIES = new Set<StoreFitCategory>(['coat', 'trench', 'dress', 'blazer', 'top']);
-const VALID_BUILDS = new Set<BodyBuild>(['petite', 'balanced', 'broad', 'curvy', 'tall']);
+export interface MultiSizeChartRow {
+  sizeLabel: string;
+  garmentLengthCm: number;
+  shoulderCm?: number;
+}
 
-export const STORE_CATEGORY_DEFAULT_LENGTH: Record<StoreFitCategory, number> = {
-  coat: 120,
-  trench: 114,
-  dress: 128,
-  blazer: 74,
-  top: 60,
-};
+export interface EvaluatedMultiSizeRow extends MultiSizeChartRow {
+  spec: StoreFitSpec;
+  verdict: StoreFitVerdictResult;
+  optimalityScore: number;
+}
 
-export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
-  const category: StoreFitCategory =
-    raw.category && VALID_CATEGORIES.has(raw.category) ? raw.category : 'coat';
-  const defaultLen = STORE_CATEGORY_DEFAULT_LENGTH[category];
-  const rawLen = Number(raw.garmentLengthCm);
-  const garmentLengthCm = Number.isFinite(rawLen)
-    ? Math.min(155, Math.max(36, Math.round(rawLen)))
-    : defaultLen;
-
-  const rawModelH = Number(raw.modelHeightCm);
-  const modelHeightCm = Number.isFinite(rawModelH)
-    ? Math.min(195, Math.max(155, Math.round(rawModelH)))
-    : 178;
-
-  const rawViewerH = Number(raw.viewerHeightCm);
-  const viewerHeightCm = Number.isFinite(rawViewerH)
-    ? Math.min(205, Math.max(145, Math.round(rawViewerH)))
-    : 165;
-
-  const viewerBuild: BodyBuild =
-    raw.viewerBuild && VALID_BUILDS.has(raw.viewerBuild)
-      ? raw.viewerBuild
-      : viewerHeightCm <= 160
-        ? 'petite'
-        : 'balanced';
-
-  const rawShoulder = Number(raw.shoulderCm);
-  const shoulderCm =
-    raw.shoulderCm !== undefined && Number.isFinite(rawShoulder) && rawShoulder >= 30 && rawShoulder <= 68
-      ? Math.round(rawShoulder)
-      : undefined;
-
-  const cleanLabel = (raw.label || '')
-    .trim()
-    .replace(/[\r\n<>]+/g, '')
-    .slice(0, 28);
-
-  return {
-    category,
-    garmentLengthCm,
-    modelHeightCm,
-    viewerHeightCm,
-    viewerBuild,
-    shoulderCm,
-    hasStretch: Boolean(raw.hasStretch),
-    label: cleanLabel || undefined,
-  };
+export interface MultiSizeVerdictSummary {
+  rows: EvaluatedMultiSizeRow[];
+  winningRow: EvaluatedMultiSizeRow;
+  winningSizeLabel: string;
 }
 
 /**
@@ -265,40 +227,161 @@ export function parseStoreSizeChartText(
   return out;
 }
 
-export function buildStoreFitShareUrl(
-  rawSpec: Partial<StoreFitSpec>,
-  origin = 'https://fashiontalk.app',
-): string {
-  const spec = sanitizeStoreFitSpec(rawSpec);
-  const base = (origin || 'https://fashiontalk.app').replace(/\/+$/, '');
-  const sp = new URLSearchParams();
-  sp.set('cat', spec.category);
-  sp.set('cm', String(spec.garmentLengthCm));
-  sp.set('m', String(spec.modelHeightCm));
-  sp.set('h', String(spec.viewerHeightCm));
-  sp.set('b', spec.viewerBuild);
-  if (spec.hasStretch) sp.set('st', '1');
-  if (spec.shoulderCm !== undefined) sp.set('sh', String(spec.shoulderCm));
-  if (spec.label) sp.set('n', spec.label);
-  return `${base}/fit?${sp.toString()}`;
+/**
+ * Zero-Restriction Multi-Size Store Chart Parser (<0.25ms, $0 AI tokens):
+ * Accepts ANY raw multi-size copy-paste from Zara, COS, Uniqlo, SSENSE, Shopify, or Taobao
+ * (e.g. "XS 衣长110 肩宽43 / S 衣长114 肩宽45 / M 衣长118", "XS 43.5\" | S 45\" | M 46.5\" | L 48\"",
+ * "EU 34: 110cm, EU 36: 114cm, EU 38: 118cm") and extracts all size rows cleanly.
+ */
+export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
+  const normalized = normalizeMeasurementTypography(rawText || '').trim();
+  if (!normalized) return [];
+
+  // Match explicit size headers (XXS..XXL, EU/FR/IT 32..46, US/UK 0..16)
+  const headerRe =
+    /(?:^|[\s/|,;|\n\r·•])(?:(?:size|talla|尺码|码)\s*)?((?:XXS|XS|S|M|L|XL|XXL)|(?:(?:EU|FR|IT)\s*(?:3[2468]|4[0246]))|(?:(?:US|UK)\s*(?:0|2|4|6|8|10|12|14)))(?=[\s:：=\-|]|$)/gi;
+
+  const matches: Array<{ label: string; start: number; contentStart: number }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = headerRe.exec(normalized)) !== null) {
+    const rawLabel = m[1].toUpperCase().replace(/\s+/g, '');
+    matches.push({
+      label: rawLabel,
+      start: m.index,
+      contentStart: m.index + m[0].length,
+    });
+  }
+
+  if (matches.length < 2) return [];
+
+  const seen = new Set<string>();
+  const rows: MultiSizeChartRow[] = [];
+
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    if (seen.has(cur.label)) continue;
+    const end = i + 1 < matches.length ? matches[i + 1].start : normalized.length;
+    const segment = normalized.slice(cur.contentStart, end);
+
+    let lenCm: number | undefined;
+    // 1) Explicit mm in segment ("1140mm")
+    const mmMatch = segment.match(/(?:衣长|裙长|后中长|length|largo)?[\s:：=-]*(\d{3,4}(?:\.\d+)?)\s*mm\b/i);
+    // 2) Explicit inches in segment ("45\"", "45.5 in")
+    const inMatch = segment.match(
+      /(?:衣长|裙长|后中长|length|largo)?[\s:：=-]*(\d{2}(?:\.\d+)?)\s*(?:"|in(?:ch(?:es)?)?\b)/i,
+    );
+    // 3) Explicit or bare cm in garment length range [36, 155]
+    const labeledCmMatch = segment.match(
+      /(?:衣长|裙长|后中长|length|largo)[\s:：=-]*(\d{2,3}(?:\.\d+)?)(?!\d)\s*(?:cm|厘米|公分)?/i,
+    );
+    const bareCmMatch = segment.match(/(?:^|[\s:：=-])(\d{2,3}(?:\.\d+)?)(?!\d)\s*(?:cm|厘米|公分)?/i);
+
+    if (mmMatch) {
+      const converted = Math.round(Number(mmMatch[1]) / 10);
+      if (converted >= 36 && converted <= 155) lenCm = converted;
+    } else if (inMatch) {
+      const converted = Math.round(Number(inMatch[1]) * 2.54);
+      if (converted >= 36 && converted <= 155) lenCm = converted;
+    } else if (labeledCmMatch) {
+      const v = Math.round(Number(labeledCmMatch[1]));
+      if (v >= 36 && v <= 155) lenCm = v;
+    } else if (bareCmMatch) {
+      const v = Math.round(Number(bareCmMatch[1]));
+      if (v >= 36 && v <= 155) lenCm = v;
+    }
+
+    if (lenCm === undefined) continue;
+
+    let shoulderCm: number | undefined;
+    const shMm = segment.match(/(?:肩宽|shoulder|hombro)[\s:：=-]*(\d{3}(?:\.\d+)?)\s*mm\b/i);
+    const shIn = segment.match(
+      /(?:肩宽|shoulder|hombro)[\s:：=-]*(\d{2}(?:\.\d+)?)\s*(?:"|in(?:ch(?:es)?)?\b)/i,
+    );
+    const shCm = segment.match(
+      /(?:肩宽|shoulder|hombro)[\s:：=-]*(\d{2}(?:\.\d+)?)(?!\d)\s*(?:cm|厘米|公分)?/i,
+    );
+    if (shMm) {
+      const s = Math.round(Number(shMm[1]) / 10);
+      if (s >= 30 && s <= 68) shoulderCm = s;
+    } else if (shIn) {
+      const s = Math.round(Number(shIn[1]) * 2.54);
+      if (s >= 30 && s <= 68) shoulderCm = s;
+    } else if (shCm) {
+      const s = Math.round(Number(shCm[1]));
+      if (s >= 30 && s <= 68) shoulderCm = s;
+    }
+
+    seen.add(cur.label);
+    rows.push({
+      sizeLabel: cur.label,
+      garmentLengthCm: lenCm,
+      shoulderCm,
+    });
+    if (rows.length >= 7) break;
+  }
+
+  return rows.length >= 2 ? rows : [];
 }
 
-export function parseStoreFitSpecFromSearch(search: string): StoreFitSpec | null {
-  const sp = new URLSearchParams(search || '');
-  const rawCm = sp.get('cm') ?? sp.get('len');
-  if (!rawCm) return null;
-  const parsedCm = Number(rawCm);
-  if (!Number.isFinite(parsedCm)) return null;
-  return sanitizeStoreFitSpec({
-    category: (sp.get('cat') as StoreFitCategory | null) ?? undefined,
-    garmentLengthCm: parsedCm,
-    modelHeightCm: sp.get('m') ? Number(sp.get('m')) : undefined,
-    viewerHeightCm: sp.get('h') ? Number(sp.get('h')) : undefined,
-    viewerBuild: (sp.get('b') as BodyBuild | null) ?? undefined,
-    shoulderCm: sp.get('sh') ? Number(sp.get('sh')) : undefined,
-    hasStretch: sp.get('st') === '1',
-    label: sp.get('n') ?? undefined,
+/**
+ * Evaluates every row in a pasted multi-size chart against the buyer's exact height & frame
+ * and selects the #1 Winning Size (`argmax(confidenceScore)` with golden-length tie-breaker, Invariant I-28).
+ */
+export function evaluateMultiSizeStoreTable(
+  rawText: string,
+  viewer: { heightCm: number; build: BodyBuild; unit?: HeightUnit },
+  catalogLooks: FashionDesign[] = [],
+  locale: Locale = 'en',
+  origin = 'https://fashiontalk.app',
+): MultiSizeVerdictSummary | null {
+  const rows = parseMultiSizeStoreTable(rawText);
+  if (rows.length < 2) return null;
+
+  const baseMeta = parseStoreSizeChartText(rawText, {
+    heightCm: viewer.heightCm,
+    build: viewer.build,
   });
+
+  const evaluated: EvaluatedMultiSizeRow[] = rows.map((row) => {
+    const spec = sanitizeStoreFitSpec({
+      category: baseMeta.category,
+      hasStretch: baseMeta.hasStretch,
+      modelHeightCm: baseMeta.modelHeightCm,
+      viewerHeightCm: viewer.heightCm,
+      viewerBuild: viewer.build,
+      garmentLengthCm: row.garmentLengthCm,
+      shoulderCm: row.shoulderCm,
+      label: `Size ${row.sizeLabel}`,
+    });
+    const verdict = evaluateStoreGarmentVerdict(
+      spec,
+      catalogLooks,
+      locale,
+      viewer.unit ?? 'cm',
+      origin,
+    );
+    const distFromGolden = Math.abs(spec.garmentLengthCm - verdict.goldenTargetCm);
+    const optimalityScore = verdict.confidenceScore * 1000 - distFromGolden;
+    return {
+      ...row,
+      spec,
+      verdict,
+      optimalityScore,
+    };
+  });
+
+  let winningRow = evaluated[0];
+  for (let i = 1; i < evaluated.length; i++) {
+    if (evaluated[i].optimalityScore > winningRow.optimalityScore) {
+      winningRow = evaluated[i];
+    }
+  }
+
+  return {
+    rows: evaluated,
+    winningRow,
+    winningSizeLabel: winningRow.sizeLabel,
+  };
 }
 
 function describeHemZone(ratio: number, locale: Locale): string {

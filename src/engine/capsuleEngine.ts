@@ -11,14 +11,24 @@
  */
 
 import { pick } from '../data/i18n';
-import { getLocalizedTitle } from '../data/lookLocalization';
 import { BodyBuild, FashionDesign, Locale, UserFitProfile } from '../types/fashion';
 import { ClimateCondition } from './climateStylist';
-import { PassportAesthetic } from './fitPassportEngine';
 import { cmToFeetInches, evaluateGarmentFit } from './fitPhysics';
-import { resolveArtDirectionVisual } from './visualDirector';
+import {
+  buildCapsuleShareUrl,
+  CapsuleCityId,
+  CapsuleSpec,
+  parseCapsuleSpecFromSearch,
+  PassportAesthetic,
+  sanitizeCapsuleSpec,
+} from './urlSpecCodecs';
 
-export type CapsuleCityId = 'tokyo' | 'paris' | 'milan' | 'nyc' | 'kyoto';
+export {
+  buildCapsuleShareUrl,
+  parseCapsuleSpecFromSearch,
+  sanitizeCapsuleSpec,
+};
+export type { CapsuleCityId, CapsuleSpec };
 
 export interface CapsuleCityDestination {
   id: CapsuleCityId;
@@ -96,16 +106,6 @@ export const CAPSULE_DESTINATIONS: CapsuleCityDestination[] = [
   },
 ];
 
-export interface CapsuleSpec {
-  heightCm: number;
-  build: BodyBuild;
-  cityId: CapsuleCityId;
-  tempC: number;
-  condition: ClimateCondition;
-  vibe: PassportAesthetic;
-  ownerName?: string;
-}
-
 export interface CapsuleSlotPiece {
   slotRole: 'outer' | 'mid' | 'statement';
   slotLabel: string;
@@ -134,11 +134,6 @@ export interface HeightCityCapsuleResult {
   aiStylistPrompt: string;
 }
 
-const VALID_CITIES = new Set<CapsuleCityId>(['tokyo', 'paris', 'milan', 'nyc', 'kyoto']);
-const VALID_BUILDS = new Set<BodyBuild>(['petite', 'balanced', 'broad', 'curvy', 'tall']);
-const VALID_CONDS = new Set<ClimateCondition>(['clear', 'rain', 'wind', 'humid']);
-const VALID_VIBES = new Set<PassportAesthetic>(['eastern', 'tailoring', 'architectural', 'linen']);
-
 /**
  * Continuous, monotonically non-increasing thermal GSM window with respect to temperature `tempC`!
  * For any t1 < t2 and fixed condition, midpoint(window(t1)) >= midpoint(window(t2)).
@@ -157,80 +152,6 @@ export function computeMonotonicCapsuleGsmWindow(
   const minGsm = Math.max(50, center - halfSpan);
   const maxGsm = Math.min(600, center + halfSpan);
   return [minGsm, maxGsm];
-}
-
-export function sanitizeCapsuleSpec(raw: Partial<CapsuleSpec>): CapsuleSpec {
-  const cityId: CapsuleCityId =
-    raw.cityId && VALID_CITIES.has(raw.cityId) ? raw.cityId : 'tokyo';
-  const preset = CAPSULE_DESTINATIONS.find((c) => c.id === cityId) ?? CAPSULE_DESTINATIONS[0];
-
-  const rawH = Number(raw.heightCm);
-  const heightCm = Number.isFinite(rawH) ? Math.min(205, Math.max(145, Math.round(rawH))) : 165;
-
-  const build: BodyBuild =
-    raw.build && VALID_BUILDS.has(raw.build)
-      ? raw.build
-      : heightCm <= 160
-        ? 'petite'
-        : 'balanced';
-
-  const rawTemp = Number(raw.tempC);
-  const tempC =
-    raw.tempC !== undefined && Number.isFinite(rawTemp)
-      ? Math.min(36, Math.max(-5, Math.round(rawTemp)))
-      : preset.tempC;
-
-  const condition: ClimateCondition =
-    raw.condition && VALID_CONDS.has(raw.condition) ? raw.condition : preset.condition;
-
-  const vibe: PassportAesthetic =
-    raw.vibe && VALID_VIBES.has(raw.vibe) ? raw.vibe : preset.defaultVibe;
-
-  const cleanName = (raw.ownerName || '')
-    .trim()
-    .replace(/[\r\n<>]+/g, '')
-    .slice(0, 20);
-
-  return {
-    heightCm,
-    build,
-    cityId,
-    tempC,
-    condition,
-    vibe,
-    ownerName: cleanName || undefined,
-  };
-}
-
-export function buildCapsuleShareUrl(rawSpec: Partial<CapsuleSpec>, origin: string): string {
-  const s = sanitizeCapsuleSpec(rawSpec);
-  const base = (origin || 'https://fashiontalk.app').replace(/\/+$/, '');
-  const sp = new URLSearchParams();
-  sp.set('h', String(s.heightCm));
-  sp.set('b', s.build);
-  sp.set('city', s.cityId);
-  sp.set('c', String(s.tempC));
-  sp.set('cond', s.condition);
-  sp.set('vibe', s.vibe);
-  if (s.ownerName) sp.set('n', s.ownerName);
-  return `${base}/capsule?${sp.toString()}`;
-}
-
-export function parseCapsuleSpecFromSearch(search: string): CapsuleSpec | null {
-  const sp = new URLSearchParams(search || '');
-  const hasSignal = sp.has('city') || sp.has('c') || sp.has('h') || sp.has('vibe');
-  if (!hasSignal) return null;
-  const rawTemp = sp.get('c');
-  const rawH = sp.get('h');
-  return sanitizeCapsuleSpec({
-    heightCm: rawH !== null && rawH !== '' ? Number(rawH) : undefined,
-    build: (sp.get('b') as BodyBuild | null) ?? undefined,
-    cityId: (sp.get('city') as CapsuleCityId | null) ?? undefined,
-    tempC: rawTemp !== null && rawTemp !== '' ? Number(rawTemp) : undefined,
-    condition: (sp.get('cond') as ClimateCondition | null) ?? undefined,
-    vibe: (sp.get('vibe') as PassportAesthetic | null) ?? undefined,
-    ownerName: sp.get('n') ?? undefined,
-  });
 }
 
 /**
@@ -468,166 +389,4 @@ export function buildHeightCityCapsule(
     shareUrl,
     aiStylistPrompt,
   };
-}
-
-/**
- * Renders a crisp 1080×1350 (4:5 Portrait) Editorial Capsule Moodboard PNG for Instagram / Xiaohongshu / TikTok!
- */
-export async function renderCapsuleMoodboardPng(
-  capsule: HeightCityCapsuleResult,
-  locale: Locale,
-): Promise<string | null> {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = 1080;
-  canvas.height = 1350;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  ctx.fillStyle = '#F3F1EC';
-  ctx.fillRect(0, 0, 1080, 1350);
-
-  // Outer hairline frame
-  ctx.strokeStyle = 'rgba(24, 24, 26, 0.14)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(42, 42, 996, 1266);
-
-  // Top badge
-  ctx.fillStyle = '#18181A';
-  ctx.beginPath();
-  ctx.roundRect(76, 78, 250, 44, 22);
-  ctx.fill();
-  ctx.fillStyle = '#FAF9F7';
-  ctx.font = '600 20px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText(capsule.capsuleCode, 100, 107);
-
-  ctx.fillStyle = '#A64636';
-  ctx.font = '600 20px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText(
-    `${capsule.avgFitScore}% FIT · ${capsule.avgThermalScore}% GSM COMFORT`,
-    350,
-    107,
-  );
-
-  // Headline
-  ctx.fillStyle = '#18181A';
-  ctx.font = '600 48px Georgia, "Cormorant Garamond", serif';
-  ctx.fillText(capsule.headline.slice(0, 40), 76, 184);
-
-  ctx.fillStyle = '#5B5750';
-  ctx.font = '400 22px -apple-system, BlinkMacSystemFont, sans-serif';
-  ctx.fillText(capsule.subline.slice(0, 74), 76, 226);
-
-  // 3 Piece Columns
-  const loadImg = (src: string) =>
-    new Promise<HTMLImageElement | null>((resolve) => {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
-      img.src = src;
-    });
-
-  const imgs = await Promise.all(
-    capsule.pieces.map((p) => {
-      const vis = resolveArtDirectionVisual(p.design);
-      return loadImg(vis.imageUrl);
-    }),
-  );
-
-  capsule.pieces.forEach((piece, idx) => {
-    const x = 76 + idx * 316;
-    const y = 268;
-    const w = 296;
-    const h = 420;
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h + 178, 22);
-    ctx.fill();
-
-    const img = imgs[idx];
-    if (img) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(x + 12, y + 12, w - 24, h - 12, 14);
-      ctx.clip();
-      const scale = Math.max((w - 24) / img.width, (h - 12) / img.height);
-      const dw = img.width * scale;
-      const dh = img.height * scale;
-      ctx.drawImage(img, x + 12 + (w - 24 - dw) / 2, y + 12, dw, dh);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = piece.design.dna.palette[0]?.hex || '#D8CEBE';
-      ctx.beginPath();
-      ctx.roundRect(x + 12, y + 12, w - 24, h - 12, 14);
-      ctx.fill();
-    }
-
-    ctx.fillStyle = '#A64636';
-    ctx.font = '600 16px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(piece.slotLabel.slice(0, 24), x + 20, y + h + 38);
-
-    ctx.fillStyle = '#18181A';
-    ctx.font = '600 22px Georgia, serif';
-    ctx.fillText(getLocalizedTitle(piece.design, locale).slice(0, 18), x + 20, y + h + 74);
-
-    ctx.fillStyle = '#2D5944';
-    ctx.font = '600 17px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(
-      `${piece.recommendedSize} · ${piece.fitScore}% Fit · ${piece.weightGsm}g`,
-      x + 20,
-      y + h + 112,
-    );
-
-    ctx.fillStyle = '#7E7A72';
-    ctx.font = '400 16px -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillText(`${piece.design.authorHandle} · ${piece.hemZoneLabel}`, x + 20, y + h + 146);
-  });
-
-  // Harmony Palette Bar
-  ctx.fillStyle = '#18181A';
-  ctx.font = '600 18px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText(
-    pick(locale, {
-      en: 'CAPSULE CHROMATIC HARMONY',
-      es: 'ARMONÍA CROMÁTICA DE CÁPSULA',
-      zh: '胶囊衣橱色彩和谐度色卡',
-    }),
-    76,
-    938,
-  );
-
-  capsule.harmonySwatches.forEach((hex, idx) => {
-    const sx = 76 + idx * 140;
-    ctx.fillStyle = hex;
-    ctx.beginPath();
-    ctx.roundRect(sx, 958, 124, 54, 14);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(24,24,26,0.14)';
-    ctx.stroke();
-    ctx.fillStyle = '#55534E';
-    ctx.font = '500 15px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(hex, sx + 14, 1034);
-  });
-
-  // Footer CTA
-  ctx.fillStyle = '#18181A';
-  ctx.beginPath();
-  ctx.roundRect(76, 1140, 928, 96, 48);
-  ctx.fill();
-
-  ctx.fillStyle = '#FAF9F7';
-  ctx.font = '600 24px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText(
-    pick(locale, {
-      en: `Build your ${capsule.spec.heightCm}cm height-calibrated capsule → fashiontalk.app/capsule`,
-      es: `Crea tu cápsula para tu altura → fashiontalk.app/capsule`,
-      zh: `10 秒生成你的身高×城市防踩雷胶囊衣橱 → fashiontalk.app/capsule`,
-    }),
-    118,
-    1197,
-  );
-
-  return canvas.toDataURL('image/png');
 }

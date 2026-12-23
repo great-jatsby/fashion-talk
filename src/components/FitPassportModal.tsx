@@ -26,7 +26,6 @@ import {
   computeSilhouettePassport,
   FitPassportSpec,
   PassportAesthetic,
-  renderFitPassportPng,
   resolveTwinUrlHydration,
 } from '../engine/fitPassportEngine';
 import { formatBuildLabel } from '../engine/fitPhysics';
@@ -178,6 +177,7 @@ export const FitPassportModal: React.FC<FitPassportModalProps> = ({
     if (exportingPng) return;
     setExportingPng(true);
     try {
+      const { renderFitPassportPng } = await import('../engine/viralCardRenderer');
       const dataUrl = await renderFitPassportPng(passport, locale);
       if (!dataUrl) return;
       const a = document.createElement('a');

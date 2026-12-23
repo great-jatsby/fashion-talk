@@ -1,9 +1,14 @@
 import { pick } from '../data/i18n';
 import { Locale } from '../types/fashion';
 import { decodeCardPreviewToken } from './cardPreviewCodec';
-import { CapsuleSpec, parseCapsuleSpecFromSearch } from './capsuleEngine';
-import { FitPassportSpec, parseFitPassportFromSearch } from './fitPassportEngine';
-import { parseStoreFitSpecFromSearch, StoreFitSpec } from './storeFitVerdictEngine';
+import {
+  CapsuleSpec,
+  FitPassportSpec,
+  parseCapsuleSpecFromSearch,
+  parseFitPassportFromSearch,
+  parseStoreFitSpecFromSearch,
+  StoreFitSpec,
+} from './urlSpecCodecs';
 
 export type QuickstartTab = 'preview' | 'use' | 'deploy';
 

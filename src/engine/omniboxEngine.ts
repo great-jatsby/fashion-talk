@@ -21,6 +21,8 @@ import { BodyBuild, FashionDesign, HeightUnit, UserFitProfile } from '../types/f
 import { extractFitProfileFromUtterance, normalizeMeasurementTypography } from './fitPhysics';
 import { extractLookSlugFromInput } from './shareCodec';
 import {
+  MultiSizeChartRow,
+  parseMultiSizeStoreTable,
   parseStoreSizeChartText,
   sanitizeStoreFitSpec,
   StoreFitSpec,
@@ -69,6 +71,8 @@ export type OmniboxIntent =
   | {
       kind: 'store-size-chart';
       spec: StoreFitSpec;
+      multiSizeRows?: MultiSizeChartRow[];
+      rawChartText: string;
       filterQuery: string;
     }
   | {
@@ -137,8 +141,10 @@ export function classifyOmniboxInput(
     };
   }
 
-  // 3. E-commerce Size-Chart Paste Detection (explicit length keyword OR `<36..144>cm <garment>` / `<14..60>"`)
+  // 3. E-commerce Single or Multi-Size Chart Paste Detection
+  const multiRows = parseMultiSizeStoreTable(normalized);
   const hasExplicitChartKeyword =
+    multiRows.length >= 2 ||
     /(?:back\s*length|center\s*back|garment\s*length|total\s*length|length\s*[:：=]|largo\s*[:：=]|衣长|裙长|后中长|肩宽|model\s+is\s+\d|模特身高)/i.test(
       lower,
     );
@@ -148,19 +154,24 @@ export function classifyOmniboxInput(
   });
 
   // Distinguish "158cm trench" (a 158cm tall shopper searching trenches!) from "118cm trench" (a 118cm long garment!)
+  const candidateLenCm = multiRows[0]?.garmentLengthCm ?? parsedChart.garmentLengthCm;
   const hasGarmentLengthBelowHumanRange =
-    parsedChart.garmentLengthCm !== undefined &&
-    (hasExplicitChartKeyword || parsedChart.garmentLengthCm <= 144);
+    candidateLenCm !== undefined &&
+    (hasExplicitChartKeyword || candidateLenCm <= 144);
 
   if (hasGarmentLengthBelowHumanRange) {
     const spec = sanitizeStoreFitSpec({
       ...parsedChart,
+      garmentLengthCm: candidateLenCm,
+      shoulderCm: multiRows[0]?.shoulderCm ?? parsedChart.shoulderCm,
       viewerHeightCm: currentProfile.heightCm,
       viewerBuild: currentProfile.build,
     });
     return {
       kind: 'store-size-chart',
       spec,
+      multiSizeRows: multiRows.length >= 2 ? multiRows : undefined,
+      rawChartText: trimmed,
       filterQuery: spec.category,
     };
   }

@@ -136,29 +136,3 @@ export const MEDIA_CONFIG = {
     (import.meta.env.VITE_DEMO_VIDEO_URL || '').trim().startsWith('http'),
   ),
 };
-
-/**
- * Safely appends `client_reference_id` (@handle) and `prefilled_email` onto live
- * `buy.stripe.com` Payment Links so Convex's Stripe webhook upgrades the exact studio automatically!
- */
-export function decorateStripeCheckoutUrl(
-  baseUrl: string,
-  opts?: { referenceId?: string | null; handle?: string | null; email?: string | null },
-): string {
-  if (!baseUrl || !opts) return baseUrl;
-  try {
-    const parsed = new URL(baseUrl);
-    if (!parsed.hostname.endsWith('stripe.com')) return baseUrl;
-    const explicitRef = (opts.referenceId || '').trim();
-    const cleanHandle = (opts.handle || '').replace(/^@+/, '').trim().toLowerCase();
-    if (explicitRef) {
-      parsed.searchParams.set('client_reference_id', explicitRef);
-    } else if (cleanHandle) {
-      parsed.searchParams.set('client_reference_id', cleanHandle);
-    }
-    if (opts.email?.trim()) parsed.searchParams.set('prefilled_email', opts.email.trim());
-    return parsed.toString();
-  } catch {
-    return baseUrl;
-  }
-}

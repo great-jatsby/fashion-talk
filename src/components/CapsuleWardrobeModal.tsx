@@ -21,7 +21,6 @@ import {
   CAPSULE_DESTINATIONS,
   CapsuleCityId,
   CapsuleSpec,
-  renderCapsuleMoodboardPng,
   resolveCapsuleInitialViewer,
 } from '../engine/capsuleEngine';
 import { PassportAesthetic } from '../engine/fitPassportEngine';
@@ -207,6 +206,7 @@ export const CapsuleWardrobeModal: React.FC<CapsuleWardrobeModalProps> = ({
     if (exportingPng) return;
     setExportingPng(true);
     try {
+      const { renderCapsuleMoodboardPng } = await import('../engine/viralCardRenderer');
       const png = await renderCapsuleMoodboardPng(capsule, locale);
       if (!png) return;
       const a = document.createElement('a');

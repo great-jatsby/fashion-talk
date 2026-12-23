@@ -240,33 +240,6 @@ export function buildChineseImagePromptFromDNA(dna: GarmentDNA, voiceQuote: stri
   return `高定时尚杂志全身大片，模特身穿一件${colors}的${catZh[dna.category]}，面料为${fabrics}，风格关键词：${dna.styleTags.join('、')}。灵感语境：「${voiceQuote.slice(0, 80)}」。中画幅胶片质感，建筑自然光影，织物肌理极度清晰，Vogue / SSENSE 编辑部构图，3:4 竖版。`;
 }
 
-export const COUTURE_MUSE_DICE = {
-  zh: [
-    '一件像江南梅雨天青瓦一样温润的半透明真丝风衣，宋代立领配做旧黄铜盘扣，腰带自然垂到脚踝',
-    '如果极简建筑师来做冬季羽绒服：银雾灰几何折纸廓形短斗篷，高护颈立领配哑光黑织带',
-    '一条深勃艮第釉红无袖立体压褶长裙，肩线不对称，腰侧有一处克制的三角形镂空',
-    '回收旧牛仔拼接的落肩毛边长风衣，深浅靛蓝错位拼贴，赤铜双针明线配抽象银线袖口刺绣',
-    '松烟苔绿粗针羊绒毛衣，超大不对称漏斗翻领，锁骨处微镂空，超长微喇叭罗纹袖',
-    '暗夜曜石黑植鞣小羊皮宝塔肩长外套，一道斜切氧化银金属拉链，下摆露出哑光黑羊毛叠层',
-  ],
-  en: [
-    'Translucent rain-mist ink-teal heavy silk trench with Song mandarin collar, aged brass frog buttons, ankle-grazing belt',
-    'If an architect designed winter outerwear: silver-mist origami sculpted puffer cape jacket with tall stand collar',
-    'Glazed burgundy micro-pleated sleeveless couture maxi dress with asymmetric neckline and crisp triangular waist cutout',
-    'Upcycled raw indigo selvedge denim patchwork midi coat with artisan frayed seams, copper topstitch, silver cuff embroidery',
-    'Moss-olive chunky ribbed cashmere sweater with sculptural asymmetric draped funnel neck, subtle collarbone cutout, flared sleeves',
-    'Obsidian vegetable-tanned lambskin long coat with sharp pagoda shoulders, diagonal oxidized silver zip, layered matte wool hem',
-  ],
-  es: [
-    'Gabardina de seda verde tinta con organza translúcida, cuello Mao estilo Song, botones anudados y cinturón hasta el tobillo',
-    'Chaqueta plumífera arquitectónica en nailon gris niebla con paneles geométricos de origami y cuello alto protector',
-    'Vestido largo carmesí esmaltado con microplisado radial, escote asimétrico sin mangas y sutil abertura geométrica en la cintura',
-    'Abrigo amplio de mezclilla índigo reciclada en patchwork con costuras deshilachadas, pespuntes en cobre y bordado plateado',
-    'Suéter grueso de cachemir verde musgo con cuello embudo asimétrico, abertura sutil en la clavícula y mangas acampanadas',
-    'Abrigo largo de piel negra obsidiana curtida vegetalmente con hombros arquitectónicos y cremallera diagonal en plata oxidada',
-  ],
-};
-
 export function buildImagePromptFromDNA(dna: GarmentDNA, voiceQuote: string): string {
   const colorDesc = dna.palette.map((c) => `${c.nameEn} (${c.hex})`).join(', ');
   const fabricDesc = dna.fabrics.map((f) => `${f.percentage}% ${f.nameEn}`).join(' + ');

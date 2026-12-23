@@ -1,0 +1,298 @@
+/**
+ * Ultra-Lightweight Zero-Dependency URL Spec Codecs (~3 kB, 0 Canvas/Catalog Imports)
+ *
+ * Keeps `routeResolver.ts` and the critical first-paint `index.js` bundle completely free of
+ * heavy garment catalogs, visual directors, and Canvas 2D PNG renderers while preserving 100%
+ * canonical bijection across `/twin`, `/fit`, and `/capsule` deep links.
+ */
+
+import { BodyBuild } from '../types/fashion';
+import type { ClimateCondition } from './climateStylist';
+
+export type PassportAesthetic = 'eastern' | 'tailoring' | 'architectural' | 'linen';
+export type StoreFitCategory = 'coat' | 'trench' | 'dress' | 'blazer' | 'top';
+export type CapsuleCityId = 'tokyo' | 'paris' | 'milan' | 'nyc' | 'kyoto';
+
+export interface FitPassportSpec {
+  heightCm: number;
+  build: BodyBuild;
+  aesthetic: PassportAesthetic;
+  displayName?: string;
+}
+
+export interface StoreFitSpec {
+  category: StoreFitCategory;
+  garmentLengthCm: number;
+  modelHeightCm: number;
+  viewerHeightCm: number;
+  viewerBuild: BodyBuild;
+  shoulderCm?: number;
+  hasStretch: boolean;
+  label?: string;
+}
+
+export interface CapsuleSpec {
+  heightCm: number;
+  build: BodyBuild;
+  cityId: CapsuleCityId;
+  tempC: number;
+  condition: ClimateCondition;
+  vibe: PassportAesthetic;
+  ownerName?: string;
+}
+
+const VALID_BUILDS = new Set<BodyBuild>(['petite', 'balanced', 'broad', 'curvy', 'tall']);
+const VALID_AESTHETICS = new Set<PassportAesthetic>([
+  'eastern',
+  'tailoring',
+  'architectural',
+  'linen',
+]);
+const VALID_STORE_CATEGORIES = new Set<StoreFitCategory>([
+  'coat',
+  'trench',
+  'dress',
+  'blazer',
+  'top',
+]);
+const VALID_CITIES = new Set<CapsuleCityId>(['tokyo', 'paris', 'milan', 'nyc', 'kyoto']);
+const VALID_CONDS = new Set<ClimateCondition>(['clear', 'rain', 'wind', 'humid']);
+
+export const STORE_CATEGORY_DEFAULT_LENGTH: Record<StoreFitCategory, number> = {
+  coat: 120,
+  trench: 114,
+  dress: 128,
+  blazer: 74,
+  top: 60,
+};
+
+const CITY_DEFAULTS: Record<
+  CapsuleCityId,
+  { tempC: number; condition: ClimateCondition; defaultVibe: PassportAesthetic }
+> = {
+  tokyo: { tempC: 14, condition: 'rain', defaultVibe: 'eastern' },
+  paris: { tempC: 19, condition: 'clear', defaultVibe: 'tailoring' },
+  milan: { tempC: 7, condition: 'wind', defaultVibe: 'architectural' },
+  nyc: { tempC: 2, condition: 'wind', defaultVibe: 'architectural' },
+  kyoto: { tempC: 26, condition: 'humid', defaultVibe: 'linen' },
+};
+
+// ---------------------------------------------------------------------------
+// 1. Fit Twin Passport (/twin) URL Codec
+// ---------------------------------------------------------------------------
+
+export function sanitizeFitPassportSpec(raw: Partial<FitPassportSpec>): FitPassportSpec {
+  const numericHeight = Number.isFinite(raw.heightCm) ? Math.round(Number(raw.heightCm)) : 165;
+  const heightCm = Math.min(205, Math.max(145, numericHeight));
+  const build: BodyBuild =
+    raw.build && VALID_BUILDS.has(raw.build) ? raw.build : heightCm <= 160 ? 'petite' : 'balanced';
+  const aesthetic: PassportAesthetic =
+    raw.aesthetic && VALID_AESTHETICS.has(raw.aesthetic) ? raw.aesthetic : 'eastern';
+  const cleanName = (raw.displayName || '')
+    .trim()
+    .replace(/[\r\n<>]+/g, '')
+    .slice(0, 20);
+  return {
+    heightCm,
+    build,
+    aesthetic,
+    displayName: cleanName || undefined,
+  };
+}
+
+export function buildFitPassportShareUrl(spec: FitPassportSpec, origin: string): string {
+  const clean = sanitizeFitPassportSpec(spec);
+  const base = (origin || 'https://fashiontalk.app').replace(/\/+$/, '');
+  const sp = new URLSearchParams();
+  sp.set('h', String(clean.heightCm));
+  sp.set('b', clean.build);
+  sp.set('a', clean.aesthetic);
+  if (clean.displayName) {
+    sp.set('n', clean.displayName);
+  }
+  return `${base}/twin?${sp.toString()}`;
+}
+
+export function parseFitPassportFromSearch(search: string): FitPassportSpec | null {
+  const sp = new URLSearchParams(search || '');
+  const rawH = sp.get('h');
+  if (!rawH) return null;
+  const parsedH = Number(rawH);
+  if (!Number.isFinite(parsedH)) return null;
+  return sanitizeFitPassportSpec({
+    heightCm: parsedH,
+    build: (sp.get('b') as BodyBuild | null) ?? undefined,
+    aesthetic: (sp.get('a') as PassportAesthetic | null) ?? undefined,
+    displayName: sp.get('n') ?? undefined,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 2. Any-Store Fit Verdict (/fit) URL Codec
+// ---------------------------------------------------------------------------
+
+export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
+  const category: StoreFitCategory =
+    raw.category && VALID_STORE_CATEGORIES.has(raw.category) ? raw.category : 'coat';
+  const defaultLen = STORE_CATEGORY_DEFAULT_LENGTH[category];
+  const rawLen = Number(raw.garmentLengthCm);
+  const garmentLengthCm = Number.isFinite(rawLen)
+    ? Math.min(155, Math.max(36, Math.round(rawLen)))
+    : defaultLen;
+
+  const rawModelH = Number(raw.modelHeightCm);
+  const modelHeightCm = Number.isFinite(rawModelH)
+    ? Math.min(195, Math.max(155, Math.round(rawModelH)))
+    : 178;
+
+  const rawViewerH = Number(raw.viewerHeightCm);
+  const viewerHeightCm = Number.isFinite(rawViewerH)
+    ? Math.min(205, Math.max(145, Math.round(rawViewerH)))
+    : 165;
+
+  const viewerBuild: BodyBuild =
+    raw.viewerBuild && VALID_BUILDS.has(raw.viewerBuild)
+      ? raw.viewerBuild
+      : viewerHeightCm <= 160
+        ? 'petite'
+        : 'balanced';
+
+  const rawShoulder = Number(raw.shoulderCm);
+  const shoulderCm =
+    raw.shoulderCm !== undefined &&
+    Number.isFinite(rawShoulder) &&
+    rawShoulder >= 30 &&
+    rawShoulder <= 68
+      ? Math.round(rawShoulder)
+      : undefined;
+
+  const cleanLabel = (raw.label || '')
+    .trim()
+    .replace(/[\r\n<>]+/g, '')
+    .slice(0, 28);
+
+  return {
+    category,
+    garmentLengthCm,
+    modelHeightCm,
+    viewerHeightCm,
+    viewerBuild,
+    shoulderCm,
+    hasStretch: Boolean(raw.hasStretch),
+    label: cleanLabel || undefined,
+  };
+}
+
+export function buildStoreFitShareUrl(
+  rawSpec: Partial<StoreFitSpec>,
+  origin = 'https://fashiontalk.app',
+): string {
+  const s = sanitizeStoreFitSpec(rawSpec);
+  const base = (origin || 'https://fashiontalk.app').replace(/\/+$/, '');
+  const sp = new URLSearchParams();
+  sp.set('cat', s.category);
+  sp.set('cm', String(s.garmentLengthCm));
+  sp.set('m', String(s.modelHeightCm));
+  sp.set('h', String(s.viewerHeightCm));
+  sp.set('b', s.viewerBuild);
+  if (s.hasStretch) sp.set('st', '1');
+  if (s.shoulderCm !== undefined) sp.set('sh', String(s.shoulderCm));
+  if (s.label) sp.set('n', s.label);
+  return `${base}/fit?${sp.toString()}`;
+}
+
+export function parseStoreFitSpecFromSearch(search: string): StoreFitSpec | null {
+  const sp = new URLSearchParams(search || '');
+  const rawCm = sp.get('cm') ?? sp.get('len');
+  if (!rawCm) return null;
+  const parsedCm = Number(rawCm);
+  if (!Number.isFinite(parsedCm)) return null;
+  return sanitizeStoreFitSpec({
+    category: (sp.get('cat') as StoreFitCategory | null) ?? undefined,
+    garmentLengthCm: parsedCm,
+    modelHeightCm: sp.get('m') ? Number(sp.get('m')) : undefined,
+    viewerHeightCm: sp.get('h') ? Number(sp.get('h')) : undefined,
+    viewerBuild: (sp.get('b') as BodyBuild | null) ?? undefined,
+    shoulderCm: sp.get('sh') ? Number(sp.get('sh')) : undefined,
+    hasStretch: sp.get('st') === '1',
+    label: sp.get('n') ?? undefined,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 3. Height × City Capsule (/capsule) URL Codec
+// ---------------------------------------------------------------------------
+
+export function sanitizeCapsuleSpec(raw: Partial<CapsuleSpec>): CapsuleSpec {
+  const cityId: CapsuleCityId =
+    raw.cityId && VALID_CITIES.has(raw.cityId) ? raw.cityId : 'tokyo';
+  const preset = CITY_DEFAULTS[cityId];
+
+  const rawH = Number(raw.heightCm);
+  const heightCm = Number.isFinite(rawH) ? Math.min(205, Math.max(145, Math.round(rawH))) : 165;
+
+  const build: BodyBuild =
+    raw.build && VALID_BUILDS.has(raw.build)
+      ? raw.build
+      : heightCm <= 160
+        ? 'petite'
+        : 'balanced';
+
+  const rawTemp = Number(raw.tempC);
+  const tempC =
+    raw.tempC !== undefined && Number.isFinite(rawTemp)
+      ? Math.min(36, Math.max(-5, Math.round(rawTemp)))
+      : preset.tempC;
+
+  const condition: ClimateCondition =
+    raw.condition && VALID_CONDS.has(raw.condition) ? raw.condition : preset.condition;
+
+  const vibe: PassportAesthetic =
+    raw.vibe && VALID_AESTHETICS.has(raw.vibe) ? raw.vibe : preset.defaultVibe;
+
+  const cleanName = (raw.ownerName || '')
+    .trim()
+    .replace(/[\r\n<>]+/g, '')
+    .slice(0, 20);
+
+  return {
+    heightCm,
+    build,
+    cityId,
+    tempC,
+    condition,
+    vibe,
+    ownerName: cleanName || undefined,
+  };
+}
+
+export function buildCapsuleShareUrl(rawSpec: Partial<CapsuleSpec>, origin: string): string {
+  const s = sanitizeCapsuleSpec(rawSpec);
+  const base = (origin || 'https://fashiontalk.app').replace(/\/+$/, '');
+  const sp = new URLSearchParams();
+  sp.set('h', String(s.heightCm));
+  sp.set('b', s.build);
+  sp.set('city', s.cityId);
+  sp.set('c', String(s.tempC));
+  sp.set('cond', s.condition);
+  sp.set('vibe', s.vibe);
+  if (s.ownerName) sp.set('n', s.ownerName);
+  return `${base}/capsule?${sp.toString()}`;
+}
+
+export function parseCapsuleSpecFromSearch(search: string): CapsuleSpec | null {
+  const sp = new URLSearchParams(search || '');
+  const hasSignal = sp.has('city') || sp.has('c') || sp.has('h') || sp.has('vibe');
+  if (!hasSignal) return null;
+  const rawTemp = sp.get('c');
+  const rawH = sp.get('h');
+  return sanitizeCapsuleSpec({
+    heightCm: rawH !== null && rawH !== '' ? Number(rawH) : undefined,
+    build: (sp.get('b') as BodyBuild | null) ?? undefined,
+    cityId: (sp.get('city') as CapsuleCityId | null) ?? undefined,
+    tempC: rawTemp !== null && rawTemp !== '' ? Number(rawTemp) : undefined,
+    condition: (sp.get('cond') as ClimateCondition | null) ?? undefined,
+    vibe: (sp.get('vibe') as PassportAesthetic | null) ?? undefined,
+    ownerName: sp.get('n') ?? undefined,
+  });
+}

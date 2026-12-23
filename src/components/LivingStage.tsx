@@ -3,23 +3,16 @@ import {
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
-  BookOpen,
   CheckCircle2,
-  Compass,
   Heart,
-  IdCard,
   Loader2,
   Play,
   Plus,
-  Ruler,
   Search,
-  Sparkles,
   Upload,
   Volume2,
   VolumeX,
-  Wand2,
   X,
-  Zap,
 } from 'lucide-react';
 import { CREATOR_CONFIG } from '../config/creator';
 import {
@@ -38,6 +31,7 @@ import { prefetchChunk } from '../engine/instantPrefetch';
 import { classifyOmniboxInput, getDesignSearchHaystack } from '../engine/omniboxEngine';
 import type { QuickstartTab } from '../engine/routeResolver';
 import {
+  evaluateMultiSizeStoreTable,
   evaluateStoreGarmentVerdict,
   StoreFitSpec,
 } from '../engine/storeFitVerdictEngine';
@@ -48,11 +42,13 @@ import { useVoicePlayback } from '../hooks/useVoicePlayback';
 import {
   BYOKConfig,
   FashionDesign,
+  GarmentDNA,
   Locale,
   StudioBackdrop,
   UserFitProfile,
 } from '../types/fashion';
 import { AiCoutureShowcase } from './AiCoutureShowcase';
+import { CapsuleTriptychIcon, TailorRuleIcon } from './AtelierIcons';
 import { GarmentImage } from './GarmentImage';
 import type { PhotoCreationPayload } from './NewDesignModal';
 import type { SupportModalFocus } from './SupportProjectModal';
@@ -86,7 +82,16 @@ function matchesCategoryFilter(design: FashionDesign, catId: string): boolean {
   return true;
 }
 
+const designLineCache = new WeakMap<
+  FashionDesign,
+  { dnaRef: GarmentDNA; byLocale: Partial<Record<Locale, string>> }
+>();
+
 function summarizeDesignPointLine(design: FashionDesign, locale: Locale): string {
+  const hit = designLineCache.get(design);
+  if (hit && hit.dnaRef === design.dna && hit.byLocale[locale]) {
+    return hit.byLocale[locale]!;
+  }
   const fab = design.dna.fabrics[0];
   const fabName = fab ? (locale === 'zh' ? fab.name : fab.nameEn) : design.dna.primaryTexture;
   const gsm = fab?.weightGsm ?? 220;
@@ -100,7 +105,13 @@ function summarizeDesignPointLine(design: FashionDesign, locale: Locale): string
     crew: { en: 'Clean crew neck', es: 'Cuello redondo', zh: '极简圆领' },
   };
   const collarText = pick(locale, collarMap[design.dna.collar] ?? collarMap.lapel);
-  return `${collarText} · ${fabName} (${gsm}g)`;
+  const formatted = `${collarText} · ${fabName} (${gsm}g)`;
+  if (hit && hit.dnaRef === design.dna) {
+    hit.byLocale[locale] = formatted;
+  } else {
+    designLineCache.set(design, { dnaRef: design.dna, byLocale: { [locale]: formatted } });
+  }
+  return formatted;
 }
 
 export interface LivingStageProps {
@@ -365,15 +376,26 @@ export const LivingStage: React.FC<LivingStageProps> = ({
     return fitProfile;
   }, [omniboxIntent, fitProfile]);
 
+  const inlineMultiSizeSummary = useMemo(() => {
+    if (omniboxIntent.kind !== 'store-size-chart' || !omniboxIntent.multiSizeRows) return null;
+    return evaluateMultiSizeStoreTable(
+      omniboxIntent.rawChartText,
+      { heightCm: fitProfile.heightCm, build: fitProfile.build, unit: fitProfile.unit },
+      feedLooks,
+      locale,
+    );
+  }, [omniboxIntent, fitProfile, feedLooks, locale]);
+
   const inlineStoreVerdict = useMemo(() => {
     if (omniboxIntent.kind !== 'store-size-chart') return null;
+    if (inlineMultiSizeSummary) return inlineMultiSizeSummary.winningRow.verdict;
     return evaluateStoreGarmentVerdict(
       omniboxIntent.spec,
       feedLooks,
       locale,
       fitProfile.unit,
     );
-  }, [omniboxIntent, feedLooks, locale, fitProfile.unit]);
+  }, [omniboxIntent, inlineMultiSizeSummary, feedLooks, locale, fitProfile.unit]);
 
   const inlineHeightPassport = useMemo(() => {
     if (omniboxIntent.kind !== 'height-calibration') return null;
@@ -565,7 +587,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
       {routeRecoveryNotice && (
         <div className="px-4 py-3 rounded-2xl ft-card flex items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[var(--signal-vermilion)] shrink-0" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--signal-vermilion)] shrink-0" />
             <span>{routeRecoveryNotice}</span>
           </div>
           {onDismissRouteRecovery && (
@@ -673,8 +695,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                   onClick={() => onOpenQuickLaunch('preview')}
                   className="sm:hidden px-3 py-2 rounded-full ft-btn-primary text-[11.5px] font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
                 >
-                  <Zap className="w-3 h-3" />
-                  <span>{pick(locale, { en: '1-Click', es: '1-Clic', zh: '一键' })}</span>
+                  <span>{pick(locale, { en: 'Start', es: '1-Clic', zh: '一键' })}</span>
                 </button>
               )}
 
@@ -690,6 +711,42 @@ export const LivingStage: React.FC<LivingStageProps> = ({
               )}
             </div>
 
+            {/* 1-Tap Zero-Typing Instant Try Micro-Chips (visible only while Omnibox is empty) */}
+            {!searchQuery && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-mono-tech text-[10px] uppercase tracking-[0.12em] ft-muted mr-0.5">
+                  {pick(locale, { en: 'Try:', es: 'Prueba:', zh: '点一下即测:' })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('158cm')}
+                  className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer"
+                >
+                  158cm (5&apos;2&quot;)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSearchQuery('XS: 104cm / S: 112cm / M: 118cm / L: 124cm wool coat')
+                  }
+                  className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer"
+                >
+                  {pick(locale, {
+                    en: 'XS–L Coat Size Table',
+                    es: 'Tabla Abrigo XS–L',
+                    zh: 'XS–L 大衣尺码表自动选码',
+                  })}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('@atelier_sora')}
+                  className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer font-mono-tech"
+                >
+                  @atelier_sora
+                </button>
+              </div>
+            )}
+
             {/* Instant Zero-Modal Inline Omnibox Smart Response Cards */}
             {inlineStoreVerdict && omniboxIntent.kind === 'store-size-chart' && (
               <div className="rounded-2xl ft-card p-3.5 border border-[var(--signal-sage)]/35 space-y-2 animate-page-enter">
@@ -700,26 +757,56 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                     ) : (
                       <AlertTriangle className="w-3.5 h-3.5 text-[var(--signal-vermilion)] shrink-0" />
                     )}
-                    <span>{inlineStoreVerdict.headline}</span>
+                    <span>
+                      {inlineMultiSizeSummary
+                        ? pick(locale, {
+                            en: `★ Pick Size ${inlineMultiSizeSummary.winningSizeLabel} (${inlineMultiSizeSummary.winningRow.garmentLengthCm}cm) · ${inlineStoreVerdict.confidenceScore}% Match`,
+                            es: `★ Mejor Talla: ${inlineMultiSizeSummary.winningSizeLabel} (${inlineMultiSizeSummary.winningRow.garmentLengthCm}cm) · ${inlineStoreVerdict.confidenceScore}%`,
+                            zh: `★ 推荐选 ${inlineMultiSizeSummary.winningSizeLabel} 码（衣长 ${inlineMultiSizeSummary.winningRow.garmentLengthCm}cm）· ${inlineStoreVerdict.confidenceScore}% 契合`,
+                          })
+                        : inlineStoreVerdict.headline}
+                    </span>
                   </span>
                   <span className="font-mono-tech text-[10.5px] ft-muted shrink-0">
-                    {omniboxIntent.spec.garmentLengthCm}cm · {fitProfile.heightCm}cm
+                    {inlineStoreVerdict.spec.garmentLengthCm}cm · {fitProfile.heightCm}cm
                   </span>
                 </div>
+                {inlineMultiSizeSummary && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {inlineMultiSizeSummary.rows.map((r) => (
+                      <span
+                        key={r.sizeLabel}
+                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono-tech ${
+                          r.sizeLabel === inlineMultiSizeSummary.winningSizeLabel
+                            ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] font-semibold'
+                            : 'ft-wash ft-muted'
+                        }`}
+                      >
+                        {r.sizeLabel} {r.garmentLengthCm}cm ({r.verdict.confidenceScore}%)
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <p className="text-[11.5px] ft-secondary leading-relaxed line-clamp-2">
                   {inlineStoreVerdict.summary}
                 </p>
                 {onOpenStoreFitVerdict && (
                   <button
                     type="button"
-                    onClick={() => onOpenStoreFitVerdict(omniboxIntent.spec)}
+                    onClick={() =>
+                      onOpenStoreFitVerdict(
+                        inlineMultiSizeSummary
+                          ? inlineMultiSizeSummary.winningRow.spec
+                          : omniboxIntent.spec,
+                      )
+                    }
                     className="text-xs font-medium text-[var(--signal-vermilion)] hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
                     <span>
                       {pick(locale, {
-                        en: 'Open Full Fit Verdict & Group-Chat Share Card (/fit) →',
-                        es: 'Abrir Veredicto Completo y Tarjeta (/fit) →',
-                        zh: '展开完整改衣建议与群聊分享卡 (/fit) →',
+                        en: 'Open Full Fit Verdict & Save 4:5 Share Card (/fit) →',
+                        es: 'Abrir Veredicto Completo y Tarjeta 4:5 (/fit) →',
+                        zh: '展开完整改衣建议与 4:5 落点对比图 (/fit) →',
                       })}
                     </span>
                   </button>
@@ -851,7 +938,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                 onClick={() => onOpenStoreFitVerdict()}
                 className="px-4 py-2.5 rounded-full ft-card hover:border-[var(--signal-sage)] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
-                <Ruler className="w-3.5 h-3.5 text-[var(--signal-sage)]" />
+                <TailorRuleIcon className="w-3.5 h-3.5 text-[var(--signal-sage)]" />
                 <span>
                   {pick(locale, {
                     en: 'Any-Store Fit Check',
@@ -869,7 +956,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                 onClick={onOpenCapsuleBuilder}
                 className="px-4 py-2.5 rounded-full ft-card hover:border-[var(--signal-vermilion)] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
-                <Compass className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
+                <CapsuleTriptychIcon className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
                 <span>
                   {pick(locale, {
                     en: '3-Piece City Capsule',
@@ -930,38 +1017,42 @@ export const LivingStage: React.FC<LivingStageProps> = ({
         </div>
       </section>
 
-      {/* 1.5 ZERO-LOGIN VIRAL & QUICK LAUNCH TILES */}
+      {/* 1.5 EDITORIAL MONOGRAPH INDEX PLATES (Typography-led, zero clunky SaaS icon boxes!) */}
       {onOpenQuickLaunch && (
-        <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3">
+        <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
           {onOpenFitPassport && (
             <button
               type="button"
               onPointerEnter={() => prefetchChunk('fit-passport')}
               onClick={onOpenFitPassport}
-              className="px-4 py-3.5 rounded-2xl ft-card hover:border-[var(--signal-vermilion)] text-left flex items-center justify-between gap-3 transition-colors cursor-pointer group"
+              className="px-4 py-3.5 rounded-2xl ft-card hover:ring-1 hover:ring-[var(--ink)]/25 text-left flex flex-col justify-between gap-2 transition-all cursor-pointer group"
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl ft-wash flex items-center justify-center shrink-0">
-                  <Sparkles className="w-4 h-4 text-[var(--signal-vermilion)]" />
+              <div className="flex items-center justify-between gap-2 w-full">
+                <span className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[var(--signal-vermilion)]">
+                  {pick(locale, {
+                    en: '01 · PROPORTION',
+                    es: '01 · PROPORCIÓN',
+                    zh: '01 · 身高比例护照',
+                  })}
                 </span>
-                <div className="min-w-0">
-                  <h3 className="text-[13.5px] font-semibold leading-snug truncate">
-                    {pick(locale, {
-                      en: 'Fit Twin Passport',
-                      es: 'Pasaporte Fit Twin',
-                      zh: '10 秒黄金衣长护照',
-                    })}
-                  </h3>
-                  <p className="text-[11.5px] ft-muted truncate">
-                    {pick(locale, {
-                      en: 'Exact cm sweet-spots & Friend Duel link',
-                      es: 'Largos ideales en cm y Duelo con Amigas',
-                      zh: '专属黄金衣长 cm 与好友身高差同框',
-                    })}
-                  </p>
-                </div>
+                <ArrowUpRight className="w-3.5 h-3.5 ft-muted group-hover:text-[var(--ink)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
               </div>
-              <ArrowUpRight className="w-4 h-4 text-[var(--signal-vermilion)] shrink-0 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+              <div className="min-w-0">
+                <h3 className="text-[14px] font-semibold leading-snug truncate">
+                  {pick(locale, {
+                    en: 'Fit Twin Passport',
+                    es: 'Pasaporte Fit Twin',
+                    zh: '10 秒黄金衣长护照',
+                  })}
+                </h3>
+                <p className="text-[11.5px] ft-muted truncate mt-0.5">
+                  {pick(locale, {
+                    en: 'Exact cm sweet-spots & Friend Duel link',
+                    es: 'Largos ideales en cm y Duelo con Amigas',
+                    zh: '专属黄金衣长 cm 与好友身高差同框',
+                  })}
+                </p>
+              </div>
             </button>
           )}
 
@@ -970,30 +1061,34 @@ export const LivingStage: React.FC<LivingStageProps> = ({
               type="button"
               onPointerEnter={() => prefetchChunk('capsule')}
               onClick={onOpenCapsuleBuilder}
-              className="px-4 py-3.5 rounded-2xl ft-card hover:border-[var(--signal-sage)] text-left flex items-center justify-between gap-3 transition-colors cursor-pointer group"
+              className="px-4 py-3.5 rounded-2xl ft-card hover:ring-1 hover:ring-[var(--ink)]/25 text-left flex flex-col justify-between gap-2 transition-all cursor-pointer group"
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl ft-wash flex items-center justify-center shrink-0">
-                  <Compass className="w-4 h-4 text-[var(--signal-sage)]" />
+              <div className="flex items-center justify-between gap-2 w-full">
+                <span className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[var(--signal-sage)]">
+                  {pick(locale, {
+                    en: '02 · CITY CAPSULE',
+                    es: '02 · CÁPSULA CLIMA',
+                    zh: '02 · 城市气候胶囊',
+                  })}
                 </span>
-                <div className="min-w-0">
-                  <h3 className="text-[13.5px] font-semibold leading-snug truncate">
-                    {pick(locale, {
-                      en: 'Height × City Capsule',
-                      es: 'Cápsula Altura × Ciudad',
-                      zh: '身高 × 城市三件套胶囊',
-                    })}
-                  </h3>
-                  <p className="text-[11.5px] ft-muted truncate">
-                    {pick(locale, {
-                      en: 'Tokyo / Paris / Milan no-drag 3-piece pack',
-                      es: '3 piezas calibradas para tu altura y clima',
-                      zh: '东京/巴黎/米兰不拖地黄金克重穿搭卡',
-                    })}
-                  </p>
-                </div>
+                <ArrowUpRight className="w-3.5 h-3.5 ft-muted group-hover:text-[var(--ink)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
               </div>
-              <ArrowUpRight className="w-4 h-4 text-[var(--signal-sage)] shrink-0 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+              <div className="min-w-0">
+                <h3 className="text-[14px] font-semibold leading-snug truncate">
+                  {pick(locale, {
+                    en: 'Height × City Capsule',
+                    es: 'Cápsula Altura × Ciudad',
+                    zh: '身高 × 城市三件套胶囊',
+                  })}
+                </h3>
+                <p className="text-[11.5px] ft-muted truncate mt-0.5">
+                  {pick(locale, {
+                    en: 'Tokyo / Paris / Milan no-drag 3-piece pack',
+                    es: '3 piezas calibradas para tu altura y clima',
+                    zh: '东京/巴黎/米兰不拖地黄金克重穿搭卡',
+                  })}
+                </p>
+              </div>
             </button>
           )}
 
@@ -1001,68 +1096,77 @@ export const LivingStage: React.FC<LivingStageProps> = ({
             type="button"
             onPointerEnter={() => prefetchChunk('quickstart')}
             onClick={() => onOpenQuickLaunch('preview')}
-            className="px-4 py-3.5 rounded-2xl ft-card hover:border-[var(--signal-vermilion)] text-left flex items-center justify-between gap-3 transition-colors cursor-pointer group"
+            className="px-4 py-3.5 rounded-2xl ft-card hover:ring-1 hover:ring-[var(--ink)]/25 text-left flex flex-col justify-between gap-2 transition-all cursor-pointer group"
           >
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl ft-wash flex items-center justify-center shrink-0">
-                <IdCard className="w-4 h-4 text-[var(--signal-vermilion)]" />
+            <div className="flex items-center justify-between gap-2 w-full">
+              <span className="font-mono-tech text-[10px] uppercase tracking-[0.16em] ft-muted">
+                {pick(locale, {
+                  en: '03 · STUDIO CARD',
+                  es: '03 · TARJETA DIGITAL',
+                  zh: '03 · 独立设计师名片',
+                })}
               </span>
-              <div className="min-w-0">
-                <h3 className="text-[13.5px] font-semibold leading-snug truncate">
-                  {pick(locale, {
-                    en: 'Calling Card Preview',
-                    es: 'Vista Previa de Tarjeta',
-                    zh: '免登录数字名片预览',
-                  })}
-                </h3>
-                <p className="text-[11.5px] ft-muted truncate">
-                  {pick(locale, {
-                    en: 'Instant shareable @handle link, no signup',
-                    es: 'Enlace @handle compartible sin registro',
-                    zh: '5 秒生成可分享名片图与专属链接',
-                  })}
-                </p>
-              </div>
+              <ArrowUpRight className="w-3.5 h-3.5 ft-muted group-hover:text-[var(--ink)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
             </div>
-            <ArrowUpRight className="w-4 h-4 text-[var(--signal-vermilion)] shrink-0 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+            <div className="min-w-0">
+              <h3 className="text-[14px] font-semibold leading-snug truncate">
+                {pick(locale, {
+                  en: 'Calling Card Preview',
+                  es: 'Vista Previa de Tarjeta',
+                  zh: '免登录数字名片预览',
+                })}
+              </h3>
+              <p className="text-[11.5px] ft-muted truncate mt-0.5">
+                {pick(locale, {
+                  en: 'Instant shareable @handle link, no signup',
+                  es: 'Enlace @handle compartible sin registro',
+                  zh: '5 秒生成可分享名片图与专属链接',
+                })}
+              </p>
+            </div>
           </button>
 
           <button
             type="button"
             onPointerEnter={() => prefetchChunk('quickstart')}
             onClick={() => onOpenQuickLaunch('deploy')}
-            className="px-4 py-3.5 rounded-2xl ft-card hover:border-[var(--ink)] text-left flex items-center justify-between gap-3 transition-colors cursor-pointer group"
+            className="px-4 py-3.5 rounded-2xl ft-card hover:ring-1 hover:ring-[var(--ink)]/25 text-left flex flex-col justify-between gap-2 transition-all cursor-pointer group"
           >
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl ft-wash flex items-center justify-center shrink-0">
-                <Zap className="w-4 h-4 text-[var(--ink)]" />
+            <div className="flex items-center justify-between gap-2 w-full">
+              <span className="font-mono-tech text-[10px] uppercase tracking-[0.16em] ft-muted">
+                {pick(locale, {
+                  en: '04 · OPEN PROTOCOL',
+                  es: '04 · PROTOCOLO MCP',
+                  zh: '04 · 电商防退货与 MCP',
+                })}
               </span>
-              <div className="min-w-0">
-                <h3 className="text-[13.5px] font-semibold leading-snug truncate">
-                  {pick(locale, {
-                    en: 'Store Widget & 12-Tool MCP',
-                    es: 'Widget Tienda y 12-Tool MCP',
-                    zh: '独立站防退货与 AI 接入',
-                  })}
-                </h3>
-                <p className="text-[11.5px] ft-muted truncate">
-                  {pick(locale, {
-                    en: '1-line Shopify fit widget, .DXF & Cursor MCP',
-                    es: 'Widget Shopify, patrón .DXF y Cursor MCP',
-                    zh: 'Shopify 测码脚本、1:1 .DXF 纸样与 MCP',
-                  })}
-                </p>
-              </div>
+              <ArrowUpRight className="w-3.5 h-3.5 ft-muted group-hover:text-[var(--ink)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
             </div>
-            <ArrowUpRight className="w-4 h-4 ft-muted shrink-0 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+            <div className="min-w-0">
+              <h3 className="text-[14px] font-semibold leading-snug truncate">
+                {pick(locale, {
+                  en: 'Store Widget & 12-Tool MCP',
+                  es: 'Widget Tienda y 12-Tool MCP',
+                  zh: '独立站防退货与 AI 接入',
+                })}
+              </h3>
+              <p className="text-[11.5px] ft-muted truncate mt-0.5">
+                {pick(locale, {
+                  en: '1-line Shopify fit widget, .DXF & Cursor MCP',
+                  es: 'Widget Shopify, patrón .DXF y Cursor MCP',
+                  zh: 'Shopify 测码脚本、1:1 .DXF 纸样与 MCP',
+                })}
+              </p>
+            </div>
           </button>
         </section>
       )}
 
-      {/* 2. Unified Monograph Archive Filter Ribbon */}
-      <section className="pt-4 border-t border-[var(--whisper-line)] space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      {/* 2. Zero-Overlap Two-Tier Editorial Archive Filter Ribbon (Ring-safe, zero mid-word chopping!) */}
+      <section className="pt-5 border-t border-[var(--whisper-line)] space-y-2.5">
+        {/* Tier 1: Garment Silhouette Categories + Active Height Calibration Badge */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="ft-scroll-strip flex sm:flex-wrap items-center gap-1.5 overflow-x-auto sm:overflow-visible no-scrollbar min-w-0">
             {CATEGORY_FILTERS.map((cat) => {
               const active = categoryFilter === cat.id;
               return (
@@ -1080,44 +1184,66 @@ export const LivingStage: React.FC<LivingStageProps> = ({
             })}
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            <span className="inline-flex items-center gap-1 text-[10.5px] font-mono-tech uppercase tracking-[0.14em] ft-muted shrink-0 mr-1">
-              <BookOpen className="w-3 h-3 text-[var(--signal-vermilion)]" />
-              <span>{pick(locale, { en: 'Issues', es: 'Ediciones', zh: '特辑' })}</span>
-            </span>
+          {onOpenFitPassport && (
+            <button
+              type="button"
+              onClick={onOpenFitPassport}
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] text-[11px] font-mono-tech ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer shrink-0"
+            >
+              <TailorRuleIcon className="w-3.5 h-3.5 text-[var(--signal-sage)] shrink-0" />
+              <span>
+                {pick(locale, {
+                  en: `Fit: ${effectiveGalleryFitProfile.heightCm} cm`,
+                  es: `Ajuste: ${effectiveGalleryFitProfile.heightCm} cm`,
+                  zh: `按 ${effectiveGalleryFitProfile.heightCm} cm 测算`,
+                })}
+              </span>
+            </button>
+          )}
+        </div>
 
-            {editorialIssueFilter !== 'all' && (
+        {/* Tier 2: Dedicated Curated Editorial Issues Strip (Full width so issues never collide with categories) */}
+        <div className="ft-scroll-strip flex lg:flex-wrap items-center gap-1.5 overflow-x-auto lg:overflow-visible no-scrollbar">
+          <span className="text-[10px] font-mono-tech uppercase tracking-[0.16em] ft-muted shrink-0 mr-1">
+            {pick(locale, { en: 'Curated Issues', es: 'Ediciones', zh: '策展特辑' })}
+          </span>
+
+          {editorialIssueFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setEditorialIssueFilter('all')}
+              className="px-2.5 py-1 rounded-full ft-pill text-[11.5px] whitespace-nowrap cursor-pointer"
+            >
+              {pick(locale, { en: 'All Looks', es: 'Todas', zh: '全部作品' })}
+            </button>
+          )}
+
+          {EDITORIAL_ISSUES.map((iss, idx) => {
+            const active = editorialIssueFilter === iss.id;
+            return (
               <button
+                key={iss.id}
                 type="button"
-                onClick={() => setEditorialIssueFilter('all')}
-                className="px-2.5 py-1 rounded-full ft-pill text-[11.5px] whitespace-nowrap cursor-pointer"
+                onClick={() =>
+                  setEditorialIssueFilter((cur) => (cur === iss.id ? 'all' : iss.id))
+                }
+                className={`px-3 py-1 rounded-full text-[11.5px] whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
+                  active ? 'ft-pill-active' : 'ft-pill'
+                }`}
               >
-                {pick(locale, { en: 'All', es: 'Todas', zh: '全部' })}
+                <span className="font-mono-tech text-[10px] ft-muted">
+                  0{idx + 1}
+                </span>
+                <span>
+                  {pick(locale, {
+                    en: iss.badgeEn.replace(/^Issue\s*0\d\s*·\s*/i, ''),
+                    es: iss.badgeEs.replace(/^Edición\s*0\d\s*·\s*/i, ''),
+                    zh: iss.badgeZh.replace(/^特辑\s*0\d\s*·\s*/i, ''),
+                  })}
+                </span>
               </button>
-            )}
-
-            {EDITORIAL_ISSUES.map((iss) => {
-              const active = editorialIssueFilter === iss.id;
-              return (
-                <button
-                  key={iss.id}
-                  type="button"
-                  onClick={() =>
-                    setEditorialIssueFilter((cur) => (cur === iss.id ? 'all' : iss.id))
-                  }
-                  className={`px-3 py-1 rounded-full text-[11.5px] whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
-                    active ? 'ft-pill-active' : 'ft-pill'
-                  }`}
-                >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: iss.accentHex }}
-                  />
-                  <span>{pick(locale, { en: iss.badgeEn, es: iss.badgeEs, zh: iss.badgeZh })}</span>
-                </button>
-              );
-            })}
-          </div>
+            );
+          })}
         </div>
 
         {activeIssueObj && (() => {
@@ -1216,7 +1342,6 @@ export const LivingStage: React.FC<LivingStageProps> = ({
               }}
               className="px-5 py-2.5 rounded-full ft-btn-primary text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Sparkles className="w-3.5 h-3.5" />
               <span>
                 {pick(locale, {
                   en: `Generate “${searchQuery.trim().slice(0, 28)}” Instantly →`,
@@ -1285,7 +1410,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                   </button>
 
                   <div className="absolute inset-x-2 bottom-2.5 flex items-center justify-between gap-1.5 pointer-events-none">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#111111]/78 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-medium whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#111111]/78 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-medium max-w-full truncate">
                       <span className="sm:hidden">
                         {pick(locale, {
                           en: `4 Points · ${itemFit.confidenceScore}% Fit`,
@@ -1339,7 +1464,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
         </section>
       )}
 
-      {/* 4. Quiet Utility & Open Ecosystem Footer (Unified on StoreFitVerdictModal + Capsule + MCP) */}
+      {/* 4. Quiet Utility & Open Ecosystem Footer (Clean typography, zero icon clutter) */}
       <footer className="pt-10 border-t border-[var(--whisper-line)] flex flex-col md:flex-row md:items-center justify-between gap-5 text-[12px] ft-secondary">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           {onOpenStoreFitVerdict && (
@@ -1349,7 +1474,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
               onClick={() => onOpenStoreFitVerdict()}
               className="hover:text-[var(--ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Ruler className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
+              <TailorRuleIcon className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
               <span>
                 {pick(locale, {
                   en: 'Check Any Store Size (/fit)',
@@ -1367,7 +1492,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
               onClick={onOpenCapsuleBuilder}
               className="hover:text-[var(--ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Compass className="w-3.5 h-3.5 text-[var(--signal-sage)]" />
+              <CapsuleTriptychIcon className="w-3.5 h-3.5 text-[var(--signal-sage)]" />
               <span>
                 {pick(locale, {
                   en: '3-Piece City Capsule (/capsule)',
@@ -1384,16 +1509,13 @@ export const LivingStage: React.FC<LivingStageProps> = ({
               void import('./AiImportModal');
             }}
             onClick={onOpenAiImportModal}
-            className="hover:text-[var(--ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="hover:text-[var(--ink)] transition-colors cursor-pointer"
           >
-            <Wand2 className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
-            <span>
-              {pick(locale, {
-                en: 'Paste from Your AI',
-                es: 'Importar desde tu IA',
-                zh: '导入个人 AI 方案',
-              })}
-            </span>
+            {pick(locale, {
+              en: 'Paste from Your AI',
+              es: 'Importar desde tu IA',
+              zh: '导入个人 AI 方案',
+            })}
           </button>
 
           <button
@@ -1414,16 +1536,13 @@ export const LivingStage: React.FC<LivingStageProps> = ({
               type="button"
               onPointerEnter={() => prefetchChunk('support')}
               onClick={() => onOpenSupportModal('patron')}
-              className="hover:text-[var(--ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="hover:text-[var(--ink)] transition-colors cursor-pointer"
             >
-              <Heart className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
-              <span>
-                {pick(locale, {
-                  en: 'Support Public-Good & Studio Pro',
-                  es: 'Apoyar Proyecto & Studio Pro',
-                  zh: '公益资助与 Studio Pro',
-                })}
-              </span>
+              {pick(locale, {
+                en: 'Support Public-Good & Studio Pro',
+                es: 'Apoyar Proyecto & Studio Pro',
+                zh: '公益资助与 Studio Pro',
+              })}
             </button>
           )}
         </div>

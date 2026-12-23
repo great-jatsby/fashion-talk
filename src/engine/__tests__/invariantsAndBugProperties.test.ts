@@ -91,6 +91,11 @@ import {
   extractFitProfileFromUtterance,
   normalizeMeasurementTypography,
 } from '../fitPhysics';
+import {
+  computeMastheadWidthBudget,
+  MastheadLayoutState,
+  resolvePinTooltipPlacement,
+} from '../layoutBudget';
 import { classifyOmniboxInput, getDesignSearchHaystack } from '../omniboxEngine';
 import { applyPerimeterBackgroundMatte } from '../garmentCutout';
 import { extractDominantPaletteFromRgba } from '../imageOptimizer';
@@ -113,7 +118,9 @@ import {
 } from '../shareCodec';
 import {
   buildStoreFitShareUrl,
+  evaluateMultiSizeStoreTable,
   evaluateStoreGarmentVerdict,
+  parseMultiSizeStoreTable,
   parseStoreFitSpecFromSearch,
   parseStoreSizeChartText,
   resolveStoreFitInitialViewer,
@@ -2284,5 +2291,119 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
       }),
       { numRuns: 80 },
     );
+  });
+
+  it('I-26 & Bug B28 (C22): Masthead Responsive Non-Overlap Width-Budget Invariant across [360, 2560]px', () => {
+    const arbLayoutState: fc.Arbitrary<MastheadLayoutState> = fc.record({
+      locale: arbLocale,
+      hasSubSpace: fc.boolean(),
+      isAuthed: fc.boolean(),
+      hasMyCount: fc.boolean(),
+      hasQuickLaunch: fc.boolean(),
+    });
+
+    const criticalWidths = [
+      360, 375, 390, 414, 429, 430, 639, 640, 767, 768, 820, 860, 900, 960, 1023, 1024, 1180, 1279,
+      1280, 1440, 1535, 1536, 1920,
+    ];
+
+    fc.assert(
+      fc.property(
+        fc.oneof(fc.constantFrom(...criticalWidths), fc.integer({ min: 360, max: 2560 })),
+        arbLayoutState,
+        (widthPx, state) => {
+          const budget = computeMastheadWidthBudget(widthPx, state);
+          expect(budget.mode).toBe(widthPx < 768 ? 'mobile-dock' : 'desktop-tabs');
+          expect(budget.totalRequiredPx).toBeLessThanOrEqual(widthPx);
+          expect(budget.freeClearancePx).toBeGreaterThanOrEqual(0);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('I-27 & Bugs B29–B30 (C23–C24): Stage Anatomy Pin Tooltip Edge-Clamping Totality', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ noDefaultInfinity: false, noNaN: false }),
+        fc.double({ noDefaultInfinity: false, noNaN: false }),
+        (x, y) => {
+          const p = resolvePinTooltipPlacement(x, y);
+          expect(['left', 'center', 'right']).toContain(p.horizontal);
+          expect(['above', 'below']).toContain(p.vertical);
+          if (Number.isFinite(x)) {
+            const cx = Math.min(100, Math.max(0, x));
+            if (cx <= 30) expect(p.horizontal).toBe('left');
+            else if (cx >= 70) expect(p.horizontal).toBe('right');
+            else expect(p.horizontal).toBe('center');
+          }
+          if (Number.isFinite(y)) {
+            const cy = Math.min(100, Math.max(0, y));
+            expect(p.vertical).toBe(cy >= 76 ? 'above' : 'below');
+          }
+        },
+      ),
+      { numRuns: 150 },
+    );
+  });
+
+  it('I-28 & Bugs B31–B32 (C25): Multi-Size Store Chart Unit/Typography Invariance & Winning-Size Optimality', () => {
+    const arbDistinctSizes = fc.uniqueArray(
+      fc.constantFrom('XS', 'S', 'M', 'L', 'XL'),
+      { minLength: 2, maxLength: 5 },
+    );
+    const arbDelimiter = fc.constantFrom(' / ', ' | ', '\n', ' · ');
+
+    fc.assert(
+      fc.property(
+        arbDistinctSizes,
+        fc.array(fc.integer({ min: 45, max: 142 }), { minLength: 5, maxLength: 5 }),
+        arbDelimiter,
+        fc.integer({ min: 145, max: 205 }),
+        arbBuild,
+        arbLocale,
+        (sizes, lengths, delim, heightCm, build, loc) => {
+          const pairs = sizes.map((sz, idx) => ({ sz, len: lengths[idx] }));
+          const cmTable = `Wool Coat — ${pairs.map((p) => `${p.sz}: 衣长 ${p.len}cm`).join(delim)}`;
+          const mmTable = `Wool Coat — ${pairs.map((p) => `${p.sz}: 衣长 ${p.len * 10}mm`).join(delim)}`;
+
+          const parsedCm = parseMultiSizeStoreTable(cmTable);
+          const parsedMm = parseMultiSizeStoreTable(mmTable);
+          expect(parsedCm).toHaveLength(pairs.length);
+          expect(parsedMm).toEqual(parsedCm);
+
+          const summary = evaluateMultiSizeStoreTable(
+            cmTable,
+            { heightCm, build, unit: 'cm' },
+            SEED_GALLERY,
+            loc,
+          );
+          expect(summary).not.toBeNull();
+          const maxConfidence = Math.max(...summary!.rows.map((r) => r.verdict.confidenceScore));
+          expect(summary!.winningRow.verdict.confidenceScore).toBe(maxConfidence);
+          for (const row of summary!.rows) {
+            expect(summary!.winningRow.optimalityScore).toBeGreaterThanOrEqual(row.optimalityScore);
+          }
+
+          const omni = classifyOmniboxInput(cmTable, {
+            heightCm,
+            build,
+            unit: 'cm',
+            fitPref: 'tailored',
+          });
+          expect(omni.kind).toBe('store-size-chart');
+          if (omni.kind === 'store-size-chart') {
+            expect(omni.multiSizeRows).toHaveLength(pairs.length);
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
+
+    // Curly-quote multi-size imperial table equivalence
+    const curlyImperial = 'Coat — XS 41.5” | S 44” | M 46.5” | L 49”';
+    const asciiImperial = 'Coat — XS 41.5" | S 44" | M 46.5" | L 49"';
+    expect(parseMultiSizeStoreTable(curlyImperial)).toEqual(parseMultiSizeStoreTable(asciiImperial));
+    expect(parseMultiSizeStoreTable(curlyImperial)).toHaveLength(4);
   });
 });

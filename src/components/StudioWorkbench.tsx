@@ -9,9 +9,7 @@ import {
   Copy,
   Download,
   Eye,
-  FileSpreadsheet,
   Heart,
-  IdCard,
   Loader2,
   MessageSquare,
   Mic,
@@ -56,6 +54,7 @@ import {
   UserFitProfile,
 } from '../types/fashion';
 import { GarmentImage } from './GarmentImage';
+import { PatternBlockIcon, TailorRuleIcon, WovenLabelIcon } from './AtelierIcons';
 import type { SupportModalFocus } from './SupportProjectModal';
 
 const AiPlaybookModal = lazy(() =>
@@ -635,7 +634,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
       />
 
       {stageScrolledPastOnMobile && (
-        <div className="lg:hidden sticky top-14 z-30 -mx-2 px-3 py-2 rounded-2xl floating-island flex items-center justify-between gap-2.5 animate-page-enter">
+        <div className="lg:hidden sticky top-[60px] md:top-[68px] z-30 -mx-2 px-3 py-2 rounded-2xl floating-island flex items-center justify-between gap-2.5 animate-page-enter">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-11 rounded-lg overflow-hidden ft-wash shrink-0 ring-1 ring-black/10 relative">
               <GarmentImage
@@ -761,8 +760,8 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
         </div>
       </div>
 
-      {/* 1-CLICK GUIDED PIPELINE BAR */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+      {/* 1-CLICK GUIDED PIPELINE BAR (Ring-safe gutter, bespoke atelier icons) */}
+      <div className="ft-scroll-strip flex items-center gap-2 overflow-x-auto no-scrollbar">
         <button
           type="button"
           onClick={() =>
@@ -773,16 +772,16 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
               previewImageUrl: visual.imageUrl || undefined,
             })
           }
-          className={`px-3 py-1.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+          className={`px-3.5 py-1.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
             isInCreationSession ? 'ft-pill-active' : 'ft-card'
           }`}
         >
-          <Sparkles className="w-3 h-3 text-[var(--signal-vermilion)] shrink-0" />
+          <span className="font-mono-tech text-[10.5px] text-[var(--signal-vermilion)]">01</span>
           <span>
             {pick(locale, {
-              en: isInCreationSession ? '1 · AI Recipe ✓' : '1 · AI Recipe',
-              es: isInCreationSession ? '1 · Receta IA ✓' : '1 · Receta IA',
-              zh: isInCreationSession ? '1 · AI 配方 ✓' : '1 · AI 配方',
+              en: isInCreationSession ? 'AI Recipe ✓' : 'AI Recipe',
+              es: isInCreationSession ? 'Receta IA ✓' : 'Receta IA',
+              zh: isInCreationSession ? 'AI 配方 ✓' : 'AI 配方',
             })}
           </span>
         </button>
@@ -790,14 +789,14 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
         <button
           type="button"
           onClick={() => setDragCardOpen(true)}
-          className="px-3 py-1.5 rounded-full ft-card text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:border-[var(--signal-sage)] transition-colors"
+          className="px-3.5 py-1.5 rounded-full ft-card text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:border-[var(--signal-sage)] transition-colors"
         >
-          <Ruler className="w-3 h-3 text-[var(--signal-sage)] shrink-0" />
+          <TailorRuleIcon className="w-3.5 h-3.5 text-[var(--signal-sage)] shrink-0" />
           <span>
             {pick(locale, {
-              en: '2 · 158/175cm Fit',
-              es: '2 · Ajuste 158/175cm',
-              zh: '2 · 身高测码卡',
+              en: '158/175cm Fit',
+              es: 'Ajuste 158/175cm',
+              zh: '身高测码卡',
             })}
           </span>
         </button>
@@ -805,14 +804,14 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
         <button
           type="button"
           onClick={() => setCutSheetOpen(true)}
-          className="px-3 py-1.5 rounded-full ft-card text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:border-[var(--ink)] transition-colors"
+          className="px-3.5 py-1.5 rounded-full ft-card text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:border-[var(--ink)] transition-colors"
         >
-          <FileSpreadsheet className="w-3 h-3 shrink-0" />
+          <PatternBlockIcon className="w-3.5 h-3.5 shrink-0" />
           <span>
             {pick(locale, {
-              en: '3 · .DXF & Sample',
-              es: '3 · .DXF y Taller',
-              zh: '3 · 纸样与样衣',
+              en: '.DXF & Sample',
+              es: '.DXF y Taller',
+              zh: '纸样与样衣',
             })}
           </span>
         </button>
@@ -825,12 +824,12 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
             }
             className="px-3.5 py-1.5 rounded-full ft-btn-primary text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
-            <IdCard className="w-3 h-3 shrink-0" />
+            <WovenLabelIcon className="w-3.5 h-3.5 shrink-0" />
             <span>
               {pick(locale, {
-                en: '4 · Card & Deploy →',
-                es: '4 · Tarjeta y Deploy →',
-                zh: '4 · 名片与部署 →',
+                en: 'Card & Deploy →',
+                es: 'Tarjeta y Deploy →',
+                zh: '名片与部署 →',
               })}
             </span>
           </button>
@@ -901,7 +900,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   />
 
                   {(displayedLook.backImageUrl || displayedLook.detailImageUrl) && (
-                    <div className="absolute top-3 right-3 z-20 inline-flex items-center p-0.5 rounded-full bg-[#111111]/78 backdrop-blur-md text-[10.5px] text-white/85">
+                    <div className="absolute bottom-3 right-3 z-20 inline-flex items-center p-0.5 rounded-full bg-[#111111]/82 backdrop-blur-md text-[10.5px] text-white/85 shadow-md">
                       <button
                         type="button"
                         onClick={() => setPhotoSlot('front')}
@@ -1163,9 +1162,9 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenDesignerCard(cleanHandle, true)}
-                    className="inline-flex items-center gap-1 text-[var(--signal-vermilion)] hover:underline font-medium cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-[var(--signal-vermilion)] hover:underline font-medium cursor-pointer"
                   >
-                    <IdCard className="w-3.5 h-3.5" />
+                    <WovenLabelIcon className="w-3.5 h-3.5" />
                     <span>
                       {pick(locale, {
                         en: 'Studio Card →',
@@ -2025,7 +2024,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
               onClick={() => setCutSheetOpen(true)}
               className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] transition-colors cursor-pointer"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
+              <PatternBlockIcon className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
               <span>{pick(locale, { en: 'Size Spec & BOM (XS–XL)', es: 'Ficha de Medidas', zh: '打版推码与用料单' })}</span>
             </button>
 

@@ -284,6 +284,12 @@
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 
+/* Ring-safe horizontal pill scroller: prevents overflow-x-auto from slicing 1.5px active rings or soft shadows */
+.ft-scroll-strip {
+  margin-inline: -4px;
+  padding: 4px;
+}
+
 /* Silk-Page Motion & Choreographed Spatial View Transition System */
 .ft-masthead-layer {
   view-transition-name: ft-masthead;

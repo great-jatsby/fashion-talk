@@ -32,14 +32,13 @@ import {
   encodeCardPreviewToken,
   StudioCardPreviewDraft,
 } from './engine/cardPreviewCodec';
-import type { CapsuleSpec } from './engine/capsuleEngine';
+import type { CapsuleSpec, StoreFitSpec } from './engine/urlSpecCodecs';
 import {
   QuickstartTab,
   resolveDocumentTitle,
   resolveFaultTolerantRoute,
 } from './engine/routeResolver';
 import { schedulePostLcpIdlePrefetch } from './engine/instantPrefetch';
-import type { StoreFitSpec } from './engine/storeFitVerdictEngine';
 import { safeSaveDesignsToLocalStorage } from './engine/clientStorageGuard';
 import {
   readSwrDesigners,
