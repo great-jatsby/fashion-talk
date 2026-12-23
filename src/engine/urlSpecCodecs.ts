@@ -89,9 +89,10 @@ export function sanitizeFitPassportSpec(raw: Partial<FitPassportSpec>): FitPassp
   const aesthetic: PassportAesthetic =
     raw.aesthetic && VALID_AESTHETICS.has(raw.aesthetic) ? raw.aesthetic : 'eastern';
   const cleanName = (raw.displayName || '')
-    .trim()
     .replace(/[\r\n<>]+/g, '')
-    .slice(0, 20);
+    .trim()
+    .slice(0, 20)
+    .trim();
   return {
     heightCm,
     build,
@@ -167,9 +168,10 @@ export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
       : undefined;
 
   const cleanLabel = (raw.label || '')
-    .trim()
     .replace(/[\r\n<>]+/g, '')
-    .slice(0, 28);
+    .trim()
+    .slice(0, 28)
+    .trim();
 
   return {
     category,
@@ -251,9 +253,10 @@ export function sanitizeCapsuleSpec(raw: Partial<CapsuleSpec>): CapsuleSpec {
     raw.vibe && VALID_AESTHETICS.has(raw.vibe) ? raw.vibe : preset.defaultVibe;
 
   const cleanName = (raw.ownerName || '')
-    .trim()
     .replace(/[\r\n<>]+/g, '')
-    .slice(0, 20);
+    .trim()
+    .slice(0, 20)
+    .trim();
 
   return {
     heightCm,

@@ -2405,5 +2405,31 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
     const asciiImperial = 'Coat — XS 41.5" | S 44" | M 46.5" | L 49"';
     expect(parseMultiSizeStoreTable(curlyImperial)).toEqual(parseMultiSizeStoreTable(asciiImperial));
     expect(parseMultiSizeStoreTable(curlyImperial)).toHaveLength(4);
+
+    // Bug B33 (C26, CI seed 1302994857): Post-strip & post-slice whitespace idempotence on URL spec labels ("! >", 20th/28th-char space)
+    expect(
+      parseStoreFitSpecFromSearch(
+        new URL(
+          buildStoreFitShareUrl({ category: 'coat', garmentLengthCm: 36, label: '! >' }),
+        ).search,
+      )?.label,
+    ).toBe('!');
+
+    fc.assert(
+      fc.property(fc.string({ maxLength: 45 }), (rawText) => {
+        const s1 = sanitizeStoreFitSpec({ label: rawText });
+        const s2 = sanitizeStoreFitSpec(s1);
+        expect(s2).toEqual(s1);
+
+        const p1 = sanitizeFitPassportSpec({ displayName: rawText });
+        const p2 = sanitizeFitPassportSpec(p1);
+        expect(p2).toEqual(p1);
+
+        const c1 = sanitizeCapsuleSpec({ ownerName: rawText });
+        const c2 = sanitizeCapsuleSpec(c1);
+        expect(c2).toEqual(c1);
+      }),
+      { numRuns: 150 },
+    );
   });
 });
