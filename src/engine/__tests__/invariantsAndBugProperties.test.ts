@@ -66,19 +66,31 @@ import { buildGarmentPatternDxf } from '../dxfPatternExporter';
 import { parseAiPacketToDesign } from '../aiPacketParser';
 import { parseVoiceDesign } from '../fashionNlu';
 import {
+  buildCapsuleShareUrl,
+  buildHeightCityCapsule,
+  CapsuleCityId,
+  CapsuleSpec,
+  computeMonotonicCapsuleGsmWindow,
+  parseCapsuleSpecFromSearch,
+  sanitizeCapsuleSpec,
+} from '../capsuleEngine';
+import {
   buildFitPassportShareUrl,
   computeFriendTwinDuel,
   computeSilhouettePassport,
   FitPassportSpec,
   parseFitPassportFromSearch,
   PassportAesthetic,
+  resolveTwinUrlHydration,
   sanitizeFitPassportSpec,
 } from '../fitPassportEngine';
 import {
   evaluateGarmentFit,
   evaluateGarmentFitUncached,
   extractFitProfileFromUtterance,
+  normalizeMeasurementTypography,
 } from '../fitPhysics';
+import { classifyOmniboxInput, getDesignSearchHaystack } from '../omniboxEngine';
 import { applyPerimeterBackgroundMatte } from '../garmentCutout';
 import { extractDominantPaletteFromRgba } from '../imageOptimizer';
 import {
@@ -93,12 +105,17 @@ import {
   resolveFaultTolerantRoute,
   sanitizeExternalHref,
 } from '../routeResolver';
-import { decodeDesignFromInput, encodeDesignToShareHash } from '../shareCodec';
+import {
+  buildTechPackMarkdown,
+  decodeDesignFromInput,
+  encodeDesignToShareHash,
+} from '../shareCodec';
 import {
   buildStoreFitShareUrl,
   evaluateStoreGarmentVerdict,
   parseStoreFitSpecFromSearch,
   parseStoreSizeChartText,
+  resolveStoreFitInitialViewer,
   sanitizeStoreFitSpec,
   StoreFitCategory,
   StoreFitSpec,
@@ -1813,6 +1830,431 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
         expect(res.shouldPersistInCache).toBe(true);
         expect(res.status).toBe(200);
         expect(res.cacheControl).toBe('public, max-age=31536000, immutable');
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  it('I-20 & Bug B23 (C16): Share Codec Projection Idempotence & Corrupted/Partial #look= Payload Totality', () => {
+    const toB64Url = (obj: unknown) => {
+      const bytes = new TextEncoder().encode(JSON.stringify(obj));
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return `#look=${btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')}`;
+    };
+
+    const arbCorruptedDna = fc.record(
+      {
+        category: fc.oneof(arbCategory, fc.constant('invalid-cat'), fc.constant(null)),
+        silhouette: fc.oneof(arbSilhouette, fc.constant('unknown'), fc.constant(undefined)),
+        length: fc.oneof(arbLength, fc.constant('mega-long'), fc.constant(123)),
+        collar: fc.oneof(arbCollar, fc.constant(null)),
+        sleeves: fc.oneof(arbSleeves, fc.constant('batwing')),
+        primaryTexture: fc.oneof(arbTexture, fc.constant('plastic')),
+        palette: fc.oneof(
+          fc.constant(undefined),
+          fc.constant(null),
+          fc.constant([]),
+          fc.array(
+            fc.oneof(
+              fc.constant(null),
+              fc.record({ hex: fc.constant('not-hex'), name: fc.constant(42) }),
+              arbColorSwatch,
+            ),
+            { maxLength: 4 },
+          ),
+        ),
+        fabrics: fc.oneof(
+          fc.constant(undefined),
+          fc.constant([]),
+          fc.array(
+            fc.oneof(
+              fc.constant(null),
+              fc.record({
+                name: fc.option(fc.string({ maxLength: 16 }), { nil: undefined }),
+                percentage: fc.oneof(
+                  fc.constant(0),
+                  fc.constant(-40),
+                  fc.constant(NaN),
+                  fc.integer({ min: 1, max: 300 }),
+                ),
+                weightGsm: fc.oneof(
+                  fc.constant(-10),
+                  fc.constant(2000),
+                  fc.integer({ min: 40, max: 600 }),
+                ),
+              }),
+            ),
+            { maxLength: 5 },
+          ),
+        ),
+        details: fc.oneof(fc.constant(null), fc.array(fc.oneof(arbDetail, fc.constant('spikes')))),
+        styleTags: fc.oneof(fc.constant(null), fc.array(fc.oneof(fc.string(), fc.constant(99)))),
+        constructionNotes: fc.oneof(
+          fc.constant(undefined),
+          fc.array(fc.oneof(fc.string(), fc.constant(null))),
+        ),
+      },
+      { requiredKeys: [] },
+    );
+
+    const profile: UserFitProfile = {
+      heightCm: 163,
+      unit: 'cm',
+      build: 'petite',
+      fitPref: 'tailored',
+    };
+
+    // Explicit counterexample C16: {"v":1,"t":"x","dna":{}}
+    const minimalCorrupted = decodeDesignFromInput(toB64Url({ v: 1, t: 'x', dna: {} }));
+    expect(minimalCorrupted).not.toBeNull();
+    expect(minimalCorrupted!.dna.palette.length).toBeGreaterThanOrEqual(1);
+    expect(minimalCorrupted!.dna.fabrics.reduce((s, f) => s + f.percentage, 0)).toBe(100);
+    expect(() => evaluateGarmentFit(minimalCorrupted!, profile, 'en')).not.toThrow();
+    expect(() => buildTechPackMarkdown(minimalCorrupted!)).not.toThrow();
+    expect(() => buildProductionCutSheet(minimalCorrupted!, 'en')).not.toThrow();
+    expect(() => buildGarmentPatternDxf(minimalCorrupted!)).not.toThrow();
+
+    fc.assert(
+      fc.property(fc.string({ maxLength: 24 }), arbCorruptedDna, arbLocale, (title, rawDna, loc) => {
+        const hash = toB64Url({ v: 1, t: title, dna: rawDna });
+        const decoded = decodeDesignFromInput(hash);
+        expect(decoded).not.toBeNull();
+        const d = decoded!;
+        expect(d.dna.palette.length).toBeGreaterThanOrEqual(1);
+        for (const sw of d.dna.palette) {
+          expect(sw.hex).toMatch(/^#[0-9A-Fa-f]{6}$/);
+        }
+        expect(d.dna.fabrics.length).toBeGreaterThanOrEqual(1);
+        expect(d.dna.fabrics.reduce((acc, f) => acc + f.percentage, 0)).toBe(100);
+
+        const fit = evaluateGarmentFit(d, profile, loc);
+        expect(fit.confidenceScore).toBeGreaterThanOrEqual(54);
+        expect(fit.confidenceScore).toBeLessThanOrEqual(97);
+        expect(buildTechPackMarkdown(d).length).toBeGreaterThan(40);
+        expect(buildProductionCutSheet(d, loc).measurements.length).toBeGreaterThanOrEqual(4);
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  it('I-21 & Bug B24 (C17): Size-Chart Smart-Quote Typography, Millimeter (mm) & Zero-Prefix Invariance', () => {
+    // 1. iOS/macOS curly double-quotes & double-primes never misparse inches as centimeters (C17b: 51.5” -> 131cm, NEVER 52cm!)
+    const arbHalfInches = fc.integer({ min: 28, max: 120 }).map((n) => n / 2); // 14.0 .. 60.0 in
+    const arbCurlyDoubleQuote = fc.constantFrom('”', '″', '＂', '“');
+
+    fc.assert(
+      fc.property(arbHalfInches, arbCurlyDoubleQuote, (inches, quoteChar) => {
+        const asciiParsed = parseStoreSizeChartText(`Length: ${inches}"`);
+        const curlyParsed = parseStoreSizeChartText(`Length: ${inches}${quoteChar}`);
+        const bareCurlyParsed = parseStoreSizeChartText(`${inches}${quoteChar} maxi dress`);
+        const expectedCm = Math.round(inches * 2.54);
+        expect(asciiParsed.garmentLengthCm).toBe(expectedCm);
+        expect(curlyParsed.garmentLengthCm).toBe(expectedCm);
+        expect(bareCurlyParsed.garmentLengthCm).toBe(expectedCm);
+      }),
+      { numRuns: 100 },
+    );
+
+    // 2. Millimeter (mm) vs Centimeter (cm) exact equivalence (C17a: 衣长 1180mm === 衣长 118cm)
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 36, max: 155 }),
+        fc.integer({ min: 32, max: 66 }),
+        (lenCm, shoulderCm) => {
+          const fromMm = parseStoreSizeChartText(
+            `衣长: ${lenCm * 10}mm 肩宽: ${shoulderCm * 10}mm`,
+          );
+          const fromCm = parseStoreSizeChartText(`衣长: ${lenCm}cm 肩宽: ${shoulderCm}cm`);
+          expect(fromMm.garmentLengthCm).toBe(lenCm);
+          expect(fromMm.garmentLengthCm).toBe(fromCm.garmentLengthCm);
+          expect(fromMm.shoulderCm).toBe(shoulderCm);
+          expect(fromMm.shoulderCm).toBe(fromCm.shoulderCm);
+        },
+      ),
+      { numRuns: 100 },
+    );
+
+    // 3. Zero-prefix natural garment query ("124cm coat") vs human self-height non-confusion ("I am 158cm")
+    const arbGarmentWord = fc.constantFrom('coat', 'trench', 'dress', 'blazer', 'shirt', '风衣', '大衣');
+    fc.assert(
+      fc.property(fc.integer({ min: 36, max: 144 }), arbGarmentWord, (lenCm, word) => {
+        const parsed = parseStoreSizeChartText(`${lenCm}cm ${word}`);
+        expect(parsed.garmentLengthCm).toBe(lenCm);
+      }),
+      { numRuns: 80 },
+    );
+
+    fc.assert(
+      fc.property(fc.integer({ min: 148, max: 205 }), (humanH) => {
+        expect(parseStoreSizeChartText(`I am ${humanH}cm`).garmentLengthCm).toBeUndefined();
+        expect(parseStoreSizeChartText(`身高 ${humanH}cm`).garmentLengthCm).toBeUndefined();
+      }),
+      { numRuns: 60 },
+    );
+  });
+
+  it('I-22 & Bug B25 (C19): Full [145, 205] cm Utterance Biometric Coverage, Curly-Prime Imperial Parsing & Invalid-Inch Rejection', () => {
+    // 1. Complete [145, 205] cm coverage (including 145..147 and 201..205 boundary integers)
+    fc.assert(
+      fc.property(fc.integer({ min: 145, max: 205 }), (h) => {
+        const en = extractFitProfileFromUtterance(`I am ${h}cm`);
+        const zh = extractFitProfileFromUtterance(`身高${h}厘米`);
+        expect(en.updates.heightCm).toBe(h);
+        expect(zh.updates.heightCm).toBe(h);
+      }),
+      { numRuns: 100 },
+    );
+
+    // 2. Curly apostrophe/prime imperial equivalence on valid [0, 11] inches
+    const arbQuotePair = fc.constantFrom<[string, string]>(
+      ["'", '"'],
+      ['’', '”'],
+      ['′', '″'],
+      ['‘', '“'],
+    );
+    fc.assert(
+      fc.property(
+        fc.constantFrom(4, 5, 6),
+        fc.integer({ min: 0, max: 11 }),
+        arbQuotePair,
+        (feet, inch, [ftMark, inMark]) => {
+          const rawCm = Math.round((feet * 12 + inch) * 2.54);
+          if (rawCm < 145 || rawCm > 205) return;
+          const res = extractFitProfileFromUtterance(`I'm ${feet}${ftMark}${inch}${inMark}`);
+          expect(res.updates.heightCm).toBe(rawCm);
+          expect(res.updates.unit).toBe('ft');
+          expect(normalizeMeasurementTypography(`${feet}${ftMark}${inch}${inMark}`)).toBe(
+            `${feet}'${inch}"`,
+          );
+        },
+      ),
+      { numRuns: 100 },
+    );
+
+    // 3. Out-of-domain inches >= 12 ("5'19") are strictly rejected
+    fc.assert(
+      fc.property(fc.constantFrom(4, 5, 6), fc.integer({ min: 12, max: 59 }), (feet, badInch) => {
+        const res = extractFitProfileFromUtterance(`${feet}'${badInch}"`);
+        expect(res.updates.heightCm).toBeUndefined();
+      }),
+      { numRuns: 60 },
+    );
+  });
+
+  it('I-23 & Bug B26 (C18 & C20b): Height × City Capsule (/capsule) Thermal Monotonicity, 3-Slot Uniqueness, Codec Bijection & Reserved Route Disjointness', () => {
+    const arbCond = fc.constantFrom<ClimateCondition>('clear', 'rain', 'wind', 'humid');
+    const arbCity = fc.constantFrom<CapsuleCityId>('tokyo', 'paris', 'milan', 'nyc', 'kyoto');
+
+    // 1. Continuous monotonic thermal GSM window across [-5, 36]°C
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -5, max: 36 }),
+        fc.integer({ min: -5, max: 36 }),
+        arbCond,
+        (a, b, cond) => {
+          const tCold = Math.min(a, b);
+          const tWarm = Math.max(a, b);
+          const [minCold, maxCold] = computeMonotonicCapsuleGsmWindow(tCold, cond);
+          const [minWarm, maxWarm] = computeMonotonicCapsuleGsmWindow(tWarm, cond);
+          expect(minCold).toBeGreaterThanOrEqual(50);
+          expect(maxCold).toBeLessThanOrEqual(600);
+          expect(minCold).toBeLessThan(maxCold);
+          expect(minCold).toBeGreaterThanOrEqual(minWarm);
+          expect(maxCold).toBeGreaterThanOrEqual(maxWarm);
+        },
+      ),
+      { numRuns: 120 },
+    );
+
+    // 2. 3-slot uniqueness, score bounds & URL/Router round-trip bijection
+    const arbCapsuleSpec: fc.Arbitrary<Partial<CapsuleSpec>> = fc.record({
+      heightCm: fc.integer({ min: 140, max: 212 }),
+      build: arbBuild,
+      cityId: arbCity,
+      tempC: fc.integer({ min: -10, max: 42 }),
+      condition: arbCond,
+      vibe: arbAesthetic,
+      ownerName: fc.option(fc.string({ minLength: 0, maxLength: 26 }), { nil: undefined }),
+    });
+
+    fc.assert(
+      fc.property(arbCapsuleSpec, arbLocale, (rawSpec, loc) => {
+        const clean = sanitizeCapsuleSpec(rawSpec);
+        const shareUrl = buildCapsuleShareUrl(rawSpec, 'https://staging.fashiontalk.app');
+        const parsedUrl = new URL(shareUrl);
+        expect(parseCapsuleSpecFromSearch(parsedUrl.search)).toEqual(clean);
+
+        const routed = resolveFaultTolerantRoute(parsedUrl.pathname, parsedUrl.search);
+        expect(routed).toEqual({ kind: 'capsule', spec: clean });
+
+        const qViewRouted = resolveFaultTolerantRoute('/', `?view=capsule&${parsedUrl.search.slice(1)}`);
+        expect(qViewRouted).toEqual({ kind: 'capsule', spec: clean });
+
+        const res = buildHeightCityCapsule(rawSpec, SEED_GALLERY, loc);
+        expect(res.pieces).toHaveLength(3);
+        expect(res.pieces.map((p) => p.slotRole)).toEqual(['outer', 'mid', 'statement']);
+        const uniqueIds = new Set(res.pieces.map((p) => p.design.id));
+        expect(uniqueIds.size).toBe(3);
+        for (const piece of res.pieces) {
+          expect(piece.fitScore).toBeGreaterThanOrEqual(40);
+          expect(piece.fitScore).toBeLessThanOrEqual(99);
+          expect(piece.thermalScore).toBeGreaterThanOrEqual(40);
+          expect(piece.thermalScore).toBeLessThanOrEqual(99);
+          expect(piece.jointScore).toBeGreaterThanOrEqual(40);
+          expect(piece.jointScore).toBeLessThanOrEqual(99);
+        }
+      }),
+      { numRuns: 80 },
+    );
+
+    // 3. Route–Handle Disjointness for /capsule, /pack, /wardrobe (C20a)
+    for (const seg of ['capsule', 'pack', 'wardrobe']) {
+      expect(RESERVED_HANDLES.has(seg)).toBe(true);
+      expect(validateHandle(seg).valid).toBe(false);
+    }
+  });
+
+  it('I-24: Universal Magic Omnibox Partition Determinism, 144/145cm Disambiguation & WeakMap Haystack Equivalence', () => {
+    const profile: UserFitProfile = {
+      heightCm: 165,
+      unit: 'cm',
+      build: 'balanced',
+      fitPref: 'tailored',
+    };
+
+    // 1. WeakMap search haystack observational equivalence & reference-mutation invalidation
+    fc.assert(
+      fc.property(arbFashionDesign, fc.string({ minLength: 2, maxLength: 20 }), (design, nextTitle) => {
+        const h1 = getDesignSearchHaystack(design);
+        const h2 = getDesignSearchHaystack(design);
+        expect(h1).toBe(h2);
+        expect(h1).toContain(design.dna.category);
+
+        const mutatedTitle: FashionDesign = { ...design, title: `UNIQUE_${nextTitle}` };
+        expect(getDesignSearchHaystack(mutatedTitle)).toContain(`unique_${nextTitle.toLowerCase()}`);
+      }),
+      { numRuns: 80 },
+    );
+
+    // 2. Garment length (<= 144cm) vs human height (145..205cm) disambiguation on "<N>cm coat"
+    fc.assert(
+      fc.property(fc.integer({ min: 36, max: 144 }), (garmentCm) => {
+        const intent = classifyOmniboxInput(`${garmentCm}cm coat`, profile);
+        expect(intent.kind).toBe('store-size-chart');
+        if (intent.kind === 'store-size-chart') {
+          expect(intent.spec.garmentLengthCm).toBe(garmentCm);
+          expect(intent.spec.category).toBe('coat');
+        }
+      }),
+      { numRuns: 70 },
+    );
+
+    fc.assert(
+      fc.property(fc.integer({ min: 145, max: 205 }), (humanCm) => {
+        const intent = classifyOmniboxInput(`${humanCm}cm trench`, profile);
+        expect(intent.kind).toBe('height-calibration');
+        if (intent.kind === 'height-calibration') {
+          expect(intent.heightCm).toBe(humanCm);
+          expect(intent.residualSearchQuery).toContain('trench');
+        }
+      }),
+      { numRuns: 70 },
+    );
+
+    // 3. @handle, #look= share hash, and arbitrary strings totality (zero dead ends)
+    fc.assert(
+      fc.property(fc.stringMatching(/^[a-zA-Z0-9_-]{3,20}$/), (rawHandle) => {
+        const intent = classifyOmniboxInput(`@${rawHandle}`, profile);
+        expect(intent.kind).toBe('studio-handle');
+        if (intent.kind === 'studio-handle') {
+          expect(intent.handle).toBe(rawHandle.toLowerCase());
+        }
+      }),
+      { numRuns: 50 },
+    );
+
+    fc.assert(
+      fc.property(fc.string({ maxLength: 160 }), (arbitraryInput) => {
+        const intent = classifyOmniboxInput(arbitraryInput, profile);
+        expect([
+          'empty',
+          'share-link',
+          'studio-handle',
+          'store-size-chart',
+          'height-calibration',
+          'search-or-create',
+        ]).toContain(intent.kind);
+      }),
+      { numRuns: 120 },
+    );
+  });
+
+  it('I-25 & Bugs B21 & B22: First-Visit vs Saved-Profile Shared-URL Hydration Coherence (/fit & /twin)', () => {
+    const arbStoreSpec: fc.Arbitrary<StoreFitSpec> = fc
+      .record({
+        category: fc.constantFrom<StoreFitCategory>('trench', 'coat', 'dress', 'blazer', 'top'),
+        garmentLengthCm: fc.integer({ min: 45, max: 148 }),
+        modelHeightCm: fc.integer({ min: 158, max: 190 }),
+        viewerHeightCm: fc.integer({ min: 145, max: 205 }),
+        viewerBuild: arbBuild,
+        hasStretch: fc.boolean(),
+      })
+      .map((s) => sanitizeStoreFitSpec(s));
+
+    const arbSavedProfile: fc.Arbitrary<UserFitProfile> = fc.record({
+      heightCm: fc.integer({ min: 145, max: 205 }),
+      unit: arbUnit,
+      build: arbBuild,
+      fitPref: arbFitPref,
+    });
+
+    // Bug B21: First-time visitor opening /fit?cat=coat&cm=124&h=158 adopts h=158 immediately
+    fc.assert(
+      fc.property(arbStoreSpec, arbSavedProfile, fc.boolean(), (spec, saved, hasSaved) => {
+        const resolved = resolveStoreFitInitialViewer(spec, saved, hasSaved);
+        if (!hasSaved) {
+          expect(resolved.activeHeightCm).toBe(spec.viewerHeightCm);
+          expect(resolved.activeBuild).toBe(spec.viewerBuild);
+          expect(resolved.sharedHeightCm).toBeNull();
+        } else {
+          expect(resolved.activeHeightCm).toBe(saved.heightCm);
+          expect(resolved.activeBuild).toBe(saved.build);
+          expect(resolved.sharedHeightCm).toBe(
+            spec.viewerHeightCm !== saved.heightCm ? spec.viewerHeightCm : null,
+          );
+        }
+      }),
+      { numRuns: 100 },
+    );
+
+    // Bug B22: First-time visitor opening /twin?h=158&b=petite (without n=) adopts FT-158P self-mode, while n=Sora activates Duel
+    const arbTwinSpec: fc.Arbitrary<FitPassportSpec> = fc
+      .record({
+        heightCm: fc.integer({ min: 145, max: 205 }),
+        build: arbBuild,
+        aesthetic: arbAesthetic,
+        displayName: fc.option(fc.stringMatching(/^[A-Za-z]{2,12}$/), { nil: undefined }),
+      })
+      .map((s) => sanitizeFitPassportSpec(s));
+
+    fc.assert(
+      fc.property(arbTwinSpec, arbSavedProfile, fc.boolean(), (twinSpec, saved, hasSaved) => {
+        const hydrated = resolveTwinUrlHydration(twinSpec, saved, hasSaved);
+        const hasName = Boolean(twinSpec.displayName?.trim());
+        const differs =
+          hasSaved && (saved.heightCm !== twinSpec.heightCm || saved.build !== twinSpec.build);
+
+        if (hasName || differs) {
+          expect(hydrated.mode).toBe('duel');
+          expect(hydrated.duelFriendSpec).toEqual(twinSpec);
+          expect(hydrated.adoptedProfile).toEqual(saved);
+        } else {
+          expect(hydrated.mode).toBe('self');
+          expect(hydrated.duelFriendSpec).toBeNull();
+          expect(hydrated.adoptedProfile.heightCm).toBe(twinSpec.heightCm);
+          expect(hydrated.adoptedProfile.build).toBe(twinSpec.build);
+        }
       }),
       { numRuns: 100 },
     );

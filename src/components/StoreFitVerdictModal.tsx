@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -20,6 +20,7 @@ import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import {
   evaluateStoreGarmentVerdict,
   parseStoreSizeChartText,
+  resolveStoreFitInitialViewer,
   STORE_CATEGORY_DEFAULT_LENGTH,
   StoreFitCategory,
   StoreFitSpec,
@@ -32,6 +33,7 @@ interface StoreFitVerdictModalProps {
   onClose: () => void;
   locale: Locale;
   fitProfile: UserFitProfile;
+  hasSavedFitProfile?: boolean;
   onUpdateFitProfile: (next: UserFitProfile) => void;
   catalogLooks: FashionDesign[];
   initialSpec?: StoreFitSpec | null;
@@ -79,6 +81,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
   onClose,
   locale,
   fitProfile,
+  hasSavedFitProfile = false,
   onUpdateFitProfile,
   catalogLooks,
   initialSpec,
@@ -86,16 +89,50 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
   onOpenFitPassport,
   onNotify,
 }) => {
+  const initialViewer = useMemo(
+    () => resolveStoreFitInitialViewer(initialSpec, fitProfile, hasSavedFitProfile),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [initialSpec],
+  );
   const [category, setCategory] = useState<StoreFitCategory>(initialSpec?.category ?? 'coat');
   const [garmentLengthCm, setGarmentLengthCm] = useState<number>(
     initialSpec?.garmentLengthCm ?? 120,
   );
   const [modelHeightCm, setModelHeightCm] = useState<number>(initialSpec?.modelHeightCm ?? 178);
+  const [viewerHeightCm, setViewerHeightCm] = useState<number>(initialViewer.activeHeightCm);
+  const [viewerBuild, setViewerBuild] = useState<BodyBuild>(initialViewer.activeBuild);
   const [shoulderCm, setShoulderCm] = useState<number | undefined>(initialSpec?.shoulderCm);
   const [hasStretch, setHasStretch] = useState<boolean>(initialSpec?.hasStretch ?? false);
   const [pasteText, setPasteText] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedTicket, setCopiedTicket] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    if (initialSpec) {
+      setCategory(initialSpec.category);
+      setGarmentLengthCm(initialSpec.garmentLengthCm);
+      setModelHeightCm(initialSpec.modelHeightCm);
+      setShoulderCm(initialSpec.shoulderCm);
+      setHasStretch(initialSpec.hasStretch);
+      const resolved = resolveStoreFitInitialViewer(initialSpec, fitProfile, hasSavedFitProfile);
+      setViewerHeightCm(resolved.activeHeightCm);
+      setViewerBuild(resolved.activeBuild);
+    } else {
+      setViewerHeightCm(fitProfile.heightCm);
+      setViewerBuild(fitProfile.build);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialSpec]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   const siteOrigin =
     typeof window !== 'undefined' && window.location.origin.startsWith('http')
@@ -109,8 +146,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
           category,
           garmentLengthCm,
           modelHeightCm,
-          viewerHeightCm: fitProfile.heightCm,
-          viewerBuild: fitProfile.build,
+          viewerHeightCm,
+          viewerBuild,
           shoulderCm,
           hasStretch,
           label: initialSpec?.label,
@@ -124,8 +161,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       category,
       garmentLengthCm,
       modelHeightCm,
-      fitProfile.heightCm,
-      fitProfile.build,
+      viewerHeightCm,
+      viewerBuild,
       fitProfile.unit,
       shoulderCm,
       hasStretch,
@@ -141,8 +178,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
   const applyParsedSpec = (raw: string) => {
     setPasteText(raw);
     const parsed = parseStoreSizeChartText(raw, {
-      heightCm: fitProfile.heightCm,
-      build: fitProfile.build,
+      heightCm: viewerHeightCm,
+      build: viewerBuild,
     });
     if (parsed.category) setCategory(parsed.category);
     if (parsed.garmentLengthCm !== undefined) setGarmentLengthCm(parsed.garmentLengthCm);
@@ -327,20 +364,35 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                   {pick(locale, { en: 'Your Height', es: 'Tu Estatura', zh: '你的真实身高' })}
                 </span>
                 <span className="font-mono-tech font-semibold">
-                  {fitProfile.heightCm} cm ({cmToFeetInches(fitProfile.heightCm)})
+                  {viewerHeightCm} cm ({cmToFeetInches(viewerHeightCm)})
                 </span>
               </div>
               <input
                 type="range"
-                min={148}
-                max={200}
-                value={fitProfile.heightCm}
-                onChange={(e) =>
-                  onUpdateFitProfile({ ...fitProfile, heightCm: Number(e.target.value) })
-                }
+                min={145}
+                max={205}
+                value={viewerHeightCm}
+                onChange={(e) => {
+                  const nextH = Number(e.target.value);
+                  setViewerHeightCm(nextH);
+                  onUpdateFitProfile({ ...fitProfile, heightCm: nextH, build: viewerBuild });
+                }}
                 className="atelier-slider"
                 aria-label="Your height in cm"
               />
+              {initialViewer.sharedHeightCm && initialViewer.sharedHeightCm !== viewerHeightCm && (
+                <button
+                  type="button"
+                  onClick={() => setViewerHeightCm(initialViewer.sharedHeightCm!)}
+                  className="text-[11px] text-[var(--signal-vermilion)] hover:underline cursor-pointer"
+                >
+                  {pick(locale, {
+                    en: `Switch to shared link’s ${initialViewer.sharedHeightCm}cm height →`,
+                    es: `Probar la estatura del enlace (${initialViewer.sharedHeightCm}cm) →`,
+                    zh: `切换查看分享链接中的 ${initialViewer.sharedHeightCm}cm 落点 →`,
+                  })}
+                </button>
+              )}
             </div>
           </div>
 
@@ -350,9 +402,12 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                 <button
                   key={b}
                   type="button"
-                  onClick={() => onUpdateFitProfile({ ...fitProfile, build: b })}
+                  onClick={() => {
+                    setViewerBuild(b);
+                    onUpdateFitProfile({ ...fitProfile, heightCm: viewerHeightCm, build: b });
+                  }}
                   className={`px-2.5 py-1 rounded-full text-[11px] cursor-pointer ${
-                    fitProfile.build === b ? 'ft-pill-active font-medium' : 'ft-pill'
+                    viewerBuild === b ? 'ft-pill-active font-medium' : 'ft-pill'
                   }`}
                 >
                   {formatBuildLabel(b, locale)}
@@ -435,9 +490,9 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold ft-secondary">
                 {pick(locale, {
-                  en: `Pre-Calibrated Indie Pieces for ${fitProfile.heightCm}cm`,
-                  es: `Piezas Independientes Calibradas para ${fitProfile.heightCm}cm`,
-                  zh: `天然契合 ${fitProfile.heightCm}cm 身高的独立设计师单品`,
+                  en: `Pre-Calibrated Indie Pieces for ${viewerHeightCm}cm`,
+                  es: `Piezas Independientes Calibradas para ${viewerHeightCm}cm`,
+                  zh: `天然契合 ${viewerHeightCm}cm 身高的独立设计师单品`,
                 })}
               </span>
               {onOpenFitPassport && (

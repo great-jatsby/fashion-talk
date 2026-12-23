@@ -59,7 +59,7 @@ const VALID_AESTHETICS = new Set<PassportAesthetic>([
 
 export function sanitizeFitPassportSpec(raw: Partial<FitPassportSpec>): FitPassportSpec {
   const numericHeight = Number.isFinite(raw.heightCm) ? Math.round(Number(raw.heightCm)) : 165;
-  const heightCm = Math.min(200, Math.max(148, numericHeight));
+  const heightCm = Math.min(205, Math.max(145, numericHeight));
   const build: BodyBuild =
     raw.build && VALID_BUILDS.has(raw.build) ? raw.build : heightCm <= 160 ? 'petite' : 'balanced';
   const aesthetic: PassportAesthetic =
@@ -73,6 +73,58 @@ export function sanitizeFitPassportSpec(raw: Partial<FitPassportSpec>): FitPassp
     build,
     aesthetic,
     displayName: cleanName || undefined,
+  };
+}
+
+/**
+ * Pure Hydration & Duel Resolution Invariant (Bug B22 Fix):
+ * - When a visitor opens `/twin?h=158&b=petite&a=eastern` WITHOUT `n=<FriendName>` AND has NOT
+ *   explicitly saved their own fit profile yet, adopt the URL spec directly so the modal badge
+ *   displays `FT-158P-NE` (zero confusing "You 168cm vs 158cm" phantom self-duel!).
+ * - When `n=<FriendName>` IS present (e.g. `n=Sora`) OR the visitor ALREADY has a distinct saved
+ *   height profile, activate Friend Proportion Duel (`mode: 'duel'`).
+ */
+export function resolveTwinUrlHydration(
+  incomingSpec: FitPassportSpec | null | undefined,
+  savedProfile: UserFitProfile,
+  hasSavedFitProfile: boolean,
+): {
+  mode: 'self' | 'duel';
+  adoptedProfile: UserFitProfile;
+  adoptedAesthetic: PassportAesthetic;
+  duelFriendSpec: FitPassportSpec | null;
+} {
+  if (!incomingSpec) {
+    return {
+      mode: 'self',
+      adoptedProfile: savedProfile,
+      adoptedAesthetic: 'eastern',
+      duelFriendSpec: null,
+    };
+  }
+  const hasExplicitFriendName = Boolean(incomingSpec.displayName?.trim());
+  const differsFromSaved =
+    hasSavedFitProfile &&
+    (savedProfile.heightCm !== incomingSpec.heightCm || savedProfile.build !== incomingSpec.build);
+
+  if (hasExplicitFriendName || differsFromSaved) {
+    return {
+      mode: 'duel',
+      adoptedProfile: savedProfile,
+      adoptedAesthetic: incomingSpec.aesthetic,
+      duelFriendSpec: incomingSpec,
+    };
+  }
+
+  return {
+    mode: 'self',
+    adoptedProfile: {
+      ...savedProfile,
+      heightCm: incomingSpec.heightCm,
+      build: incomingSpec.build,
+    },
+    adoptedAesthetic: incomingSpec.aesthetic,
+    duelFriendSpec: null,
   };
 }
 

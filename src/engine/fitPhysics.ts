@@ -75,17 +75,23 @@ export function formatBuildLabel(build: string, locale: Locale): string {
  * Parses plain-language global human input ("I'm 5'4 broad shoulders, will this fit?",
  * "mido 163cm", "我身高162肩宽") so everyday shoppers never need fashion jargon.
  */
+export function normalizeMeasurementTypography(input: string): string {
+  return (input || '')
+    .replace(/[\u201C\u201D\u2033\uFF02]/g, '"')
+    .replace(/[\u2018\u2019\u2032\uFF07]/g, "'");
+}
+
 export function extractFitProfileFromUtterance(
   utterance: string,
 ): {
   updates: Partial<UserFitProfile>;
   isFitQuestion: boolean;
 } {
-  const lower = utterance.toLowerCase();
+  const lower = normalizeMeasurementTypography(utterance).toLowerCase();
   const updates: Partial<UserFitProfile> = {};
 
-  // Match height in cm (e.g. 163cm, 163 cm, 身高163, mido 165)
-  const cmMatch = lower.match(/(?:^|\D)(1[4-9]\d|200)\s*(?:cm|厘米|公分)?(?:\D|$)/);
+  // Match height in cm across full [145, 205] domain (e.g. 158cm, 163 cm, 203cm, 身高163, mido 165)
+  const cmMatch = lower.match(/(?:^|\D)(14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)?(?:\D|$)/);
   if (cmMatch && /(?:cm|厘米|公分|身高|height|mido|tall|矮|高|穿|fit|size|尺码)/i.test(lower)) {
     const val = Number(cmMatch[1]);
     if (val >= 145 && val <= 205) {
@@ -94,15 +100,17 @@ export function extractFitProfileFromUtterance(
     }
   }
 
-  // Match imperial feet/inches (e.g. 5'4, 5' 10", 5ft 6)
-  const ftMatch = lower.match(/\b([456])\s*(?:'|ft|foot|feet)\s*(\d{1,2})?\s*"?/i);
+  // Match imperial feet/inches (e.g. 5'4, 5’10”, 5′2″, 5ft 6) with strict inch ∈ [0, 11] domain invariant!
+  const ftMatch = lower.match(/\b([456])\s*(?:'|ft|foot|feet)\s*(\d{1,2})?(?!\d)\s*"?/i);
   if (ftMatch) {
     const ft = Number(ftMatch[1]);
-    const inch = Number(ftMatch[2] || '0');
-    const cm = Math.round((ft * 12 + inch) * 2.54);
-    if (cm >= 145 && cm <= 205) {
-      updates.heightCm = cm;
-      updates.unit = 'ft';
+    const rawInch = ftMatch[2] !== undefined ? Number(ftMatch[2]) : 0;
+    if (Number.isFinite(rawInch) && rawInch >= 0 && rawInch <= 11) {
+      const cm = Math.round((ft * 12 + rawInch) * 2.54);
+      if (cm >= 145 && cm <= 205) {
+        updates.heightCm = cm;
+        updates.unit = 'ft';
+      }
     }
   }
 

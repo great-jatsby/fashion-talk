@@ -1,6 +1,11 @@
 import { pick } from '../data/i18n';
 import { BodyBuild, FashionDesign, Locale, UserFitProfile } from '../types/fashion';
-import { cmToFeetInches, evaluateGarmentFit, formatHeight } from './fitPhysics';
+import {
+  cmToFeetInches,
+  evaluateGarmentFit,
+  formatHeight,
+  normalizeMeasurementTypography,
+} from './fitPhysics';
 
 export type StoreFitCategory = 'coat' | 'trench' | 'dress' | 'blazer' | 'top';
 export type StoreVerdictDecision = 'buy' | 'tailor' | 'skip';
@@ -67,7 +72,7 @@ export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
 
   const rawViewerH = Number(raw.viewerHeightCm);
   const viewerHeightCm = Number.isFinite(rawViewerH)
-    ? Math.min(200, Math.max(148, Math.round(rawViewerH)))
+    ? Math.min(205, Math.max(145, Math.round(rawViewerH)))
     : 165;
 
   const viewerBuild: BodyBuild =
@@ -101,15 +106,54 @@ export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
 }
 
 /**
+ * Resolves initial viewer height/build when opening a shared `/fit?cat=coat&cm=124&h=158` URL (Bug B21 Fix):
+ * - First-time visitors without a saved `fitProfile` adopt the URL's `viewerHeightCm` (`158cm`) so the
+ *   verdict matches the unfurled OG card 1:1 immediately!
+ * - Visitors who already saved their own personal `fitProfile` evaluate against THEIR saved height
+ *   while exposing `sharedViewerHeightCm` for 1-tap switching.
+ */
+export function resolveStoreFitInitialViewer(
+  initialSpec: StoreFitSpec | null | undefined,
+  savedProfile: UserFitProfile,
+  hasSavedFitProfile: boolean,
+): {
+  activeHeightCm: number;
+  activeBuild: BodyBuild;
+  sharedHeightCm: number | null;
+} {
+  if (!initialSpec) {
+    return {
+      activeHeightCm: savedProfile.heightCm,
+      activeBuild: savedProfile.build,
+      sharedHeightCm: null,
+    };
+  }
+  if (!hasSavedFitProfile) {
+    return {
+      activeHeightCm: initialSpec.viewerHeightCm,
+      activeBuild: initialSpec.viewerBuild,
+      sharedHeightCm: null,
+    };
+  }
+  return {
+    activeHeightCm: savedProfile.heightCm,
+    activeBuild: savedProfile.build,
+    sharedHeightCm:
+      initialSpec.viewerHeightCm !== savedProfile.heightCm ? initialSpec.viewerHeightCm : null,
+  };
+}
+
+/**
  * Deterministic Zero-Token E-Commerce Size-Chart Text Parser (<0.2ms):
- * Parses pasted product specs from Zara, COS, SSENSE, Totême, Shopify, or Taobao in EN/ES/ZH,
- * supporting both `cm` and imperial `in` / `"` measurements.
+ * Parses pasted product specs from Zara, COS, SSENSE, Totême, Shopify, Uniqlo, or Taobao in EN/ES/ZH,
+ * supporting `cm`, `mm`, and imperial `in` / `"` / iOS curly `”` / `″` measurements, plus natural
+ * zero-prefix queries like `"124cm maxi coat"` or `"48.5 inch dress"`.
  */
 export function parseStoreSizeChartText(
   rawText: string,
   fallbackViewer?: { heightCm: number; build: BodyBuild },
 ): Partial<StoreFitSpec> {
-  const text = (rawText || '').trim();
+  const text = normalizeMeasurementTypography(rawText || '').trim();
   const lower = text.toLowerCase();
   const out: Partial<StoreFitSpec> = {
     viewerHeightCm: fallbackViewer?.heightCm ?? 165,
@@ -130,57 +174,92 @@ export function parseStoreSizeChartText(
     out.hasStretch = true;
   }
 
-  // 3. Garment length extraction (explicit cm or inches)
-  const lenInchMatch = lower.match(
-    /(?:back\s*length|center\s*back|garment\s*length|total\s*length|length|largo|衣长|裙长|后中长)\s*[:：=]?\s*(\d{2}(?:\.\d+)?)\s*(?:"|''|in\b|inch|inches|pulgadas)/i,
-  ) ?? lower.match(/(\d{2}(?:\.\d+)?)\s*(?:"|in\b|inch|inches)\s*(?:total\s*)?(?:length|long)/i);
+  // 3. Garment length extraction:
+  // Order of precedence prevents unit misparsing (inches -> millimeters -> centimeters -> bare natural "<N>cm <category>"):
+  const lenKeywordPrefix =
+    '(?:back\\s*length|center\\s*back|garment\\s*length|total\\s*length|length|largo|衣长|裙长|后中长)';
+  const inchUnit = '(?:"|\'\'|in\\b|inch|inches|pulgadas)';
 
+  const lenInchMatch =
+    lower.match(new RegExp(`${lenKeywordPrefix}\\s*[:：=]?\\s*(\\d{2}(?:\\.\\d+)?)\\s*${inchUnit}`, 'i')) ??
+    lower.match(new RegExp(`(\\d{2}(?:\\.\\d+)?)\\s*${inchUnit}\\s*(?:total\\s*|back\\s*)?(?:length|long)?`, 'i'));
+
+  const lenMmMatch =
+    lower.match(new RegExp(`${lenKeywordPrefix}\\s*[:：=]?\\s*(\\d{3,4}(?:\\.\\d+)?)\\s*(?:mm|毫米)\\b`, 'i')) ??
+    lower.match(/(\d{3,4}(?:\.\d+)?)\s*(?:mm|毫米)\s*(?:back\s*)?(?:length|largo|衣长|裙长|长)/i);
+
+  // Notice `(?!\d)` prevents `"1180mm"` from truncating to `"118"`!
   const lenCmMatch =
     lower.match(
-      /(?:back\s*length|center\s*back|garment\s*length|total\s*length|length|largo|衣长|裙长|后中长)\s*[:：=]?\s*(\d{2,3}(?:\.\d+)?)\s*(?:cm|厘米|公分)?/i,
+      new RegExp(`${lenKeywordPrefix}\\s*[:：=]?\\s*(\\d{2,3}(?:\\.\\d+)?)(?!\\d)\\s*(?:cm|厘米|公分)?`, 'i'),
     ) ??
-    lower.match(/(\d{2,3}(?:\.\d+)?)\s*(?:cm|厘米)\s*(?:back\s*)?(?:length|largo|衣长|长)/i);
+    lower.match(/(\d{2,3}(?:\.\d+)?)(?!\d)\s*(?:cm|厘米|公分)\s*(?:back\s*)?(?:length|largo|衣长|裙长|长)?/i);
 
   if (lenInchMatch) {
     const inches = Number(lenInchMatch[1]);
-    if (Number.isFinite(inches) && inches >= 14 && inches <= 62) {
-      out.garmentLengthCm = Math.round(inches * 2.54);
+    if (Number.isFinite(inches) && inches >= 14 && inches <= 61) {
+      out.garmentLengthCm = Math.min(155, Math.max(36, Math.round(inches * 2.54)));
+    }
+  } else if (lenMmMatch) {
+    const mm = Number(lenMmMatch[1]);
+    const cm = Math.round(mm / 10);
+    if (Number.isFinite(cm) && cm >= 36 && cm <= 155) {
+      out.garmentLengthCm = cm;
     }
   } else if (lenCmMatch) {
     const val = Number(lenCmMatch[1]);
-    if (Number.isFinite(val) && val >= 36 && val <= 155) {
+    // Only treat bare `<N>cm` without a `length` keyword as garmentLengthCm when it is NOT immediately
+    // preceded by `model/身高/height/mido` (e.g. "I am 158cm" is a human height, NOT a 158cm coat!).
+    const fullHit = lenCmMatch[0];
+    const hitIdx = lower.indexOf(fullHit);
+    const prefixCtx = hitIdx > 0 ? lower.slice(Math.max(0, hitIdx - 18), hitIdx) : '';
+    const looksLikeHumanHeight =
+      !new RegExp(lenKeywordPrefix, 'i').test(fullHit) &&
+      /(?:model|modelo|模特|身高|height|mido|i am|i'm|im )\s*$/i.test(prefixCtx);
+    if (!looksLikeHumanHeight && Number.isFinite(val) && val >= 36 && val <= 155) {
       out.garmentLengthCm = Math.round(val);
     }
   }
 
-  // 4. Shoulder width extraction
+  // 4. Shoulder width extraction (`in`, `mm`, `cm`)
+  const shoulderPrefix = '(?:across\\s*shoulder|shoulder\\s*width|shoulders?|hombros?|肩宽)';
   const shoulderInchMatch = lower.match(
-    /(?:across\s*shoulder|shoulder\s*width|shoulders?|hombros?|肩宽)\s*[:：=]?\s*(\d{2}(?:\.\d+)?)\s*(?:"|in\b|inch|inches)/i,
+    new RegExp(`${shoulderPrefix}\\s*[:：=]?\\s*(\\d{2}(?:\\.\\d+)?)\\s*${inchUnit}`, 'i'),
+  );
+  const shoulderMmMatch = lower.match(
+    new RegExp(`${shoulderPrefix}\\s*[:：=]?\\s*(\\d{3}(?:\\.\\d+)?)\\s*(?:mm|毫米)\\b`, 'i'),
   );
   const shoulderCmMatch = lower.match(
-    /(?:across\s*shoulder|shoulder\s*width|shoulders?|hombros?|肩宽)\s*[:：=]?\s*(\d{2}(?:\.\d+)?)\s*(?:cm|厘米)?/i,
+    new RegExp(`${shoulderPrefix}\\s*[:：=]?\\s*(\\d{2}(?:\\.\\d+)?)(?!\\d)\\s*(?:cm|厘米|公分)?`, 'i'),
   );
   if (shoulderInchMatch) {
     const cm = Math.round(Number(shoulderInchMatch[1]) * 2.54);
+    if (cm >= 30 && cm <= 68) out.shoulderCm = cm;
+  } else if (shoulderMmMatch) {
+    const cm = Math.round(Number(shoulderMmMatch[1]) / 10);
     if (cm >= 30 && cm <= 68) out.shoulderCm = cm;
   } else if (shoulderCmMatch) {
     const cm = Math.round(Number(shoulderCmMatch[1]));
     if (cm >= 30 && cm <= 68) out.shoulderCm = cm;
   }
 
-  // 5. Store model height extraction ("Model is 178cm", "Model is 5'10", "模特身高 176")
+  // 5. Store model height extraction ("Model is 178cm", "Model is 5'10", "Model 5’10”", "模特身高 176")
   const modelCmMatch = lower.match(
-    /(?:model|modelo|模特)[^0-9]{0,20}(1[6-9]\d)\s*(?:cm|厘米)?/i,
+    /(?:model|modelo|模特)[^0-9]{0,20}(1[5-9]\d)(?!\d)\s*(?:cm|厘米|公分)?/i,
   );
   const modelFtMatch = lower.match(
-    /(?:model|modelo)[^0-9]{0,20}([56])\s*(?:'|ft)\s*(\d{1,2})/i,
+    /(?:model|modelo|模特)[^0-9]{0,20}([56])\s*(?:'|ft)\s*(\d{1,2})(?!\d)/i,
   );
   if (modelCmMatch) {
     const mh = Number(modelCmMatch[1]);
-    if (mh >= 160 && mh <= 195) out.modelHeightCm = mh;
+    if (mh >= 155 && mh <= 195) out.modelHeightCm = mh;
   } else if (modelFtMatch) {
-    const mh = Math.round((Number(modelFtMatch[1]) * 12 + Number(modelFtMatch[2])) * 2.54);
-    if (mh >= 160 && mh <= 195) out.modelHeightCm = mh;
+    const ft = Number(modelFtMatch[1]);
+    const inch = Number(modelFtMatch[2]);
+    if (inch >= 0 && inch <= 11) {
+      const mh = Math.round((ft * 12 + inch) * 2.54);
+      if (mh >= 155 && mh <= 195) out.modelHeightCm = mh;
+    }
   }
 
   return out;

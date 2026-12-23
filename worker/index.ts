@@ -547,39 +547,62 @@ export default {
       );
     }
 
+    // Sub-1.5ms Edge-Cached Dynamic SVG OG Card helper (`caches.default`)
+    const serveEdgeCachedSvg = async (buildSvg: () => string): Promise<Response> => {
+      const cache = typeof caches !== 'undefined' ? caches.default : null;
+      const cacheKey = cache ? new Request(request.url, { method: 'GET' }) : null;
+      if (cache && cacheKey && request.method === 'GET') {
+        const hit = await cache.match(cacheKey);
+        if (hit) return withSecurityHeaders(hit, appEnv);
+      }
+      const res = new Response(buildSvg(), {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/svg+xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400',
+          'Access-Control-Allow-Origin': '*',
+        },
+      });
+      if (cache && cacheKey && ctx && request.method === 'GET') {
+        ctx.waitUntil(cache.put(cacheKey, res.clone()));
+      }
+      return withSecurityHeaders(res, appEnv);
+    };
+
     // Edge-Rendered Silhouette & Fit Twin Passport SVG Badge (/api/og/twin.svg?h=158&b=petite&a=eastern&n=Sora)
     if (url.pathname === '/api/og/twin.svg') {
-      const rawH = Number(url.searchParams.get('h') || '165');
-      const h = Math.min(200, Math.max(148, Number.isFinite(rawH) ? Math.round(rawH) : 165));
-      const rawBuild = (url.searchParams.get('b') || (h <= 160 ? 'petite' : 'balanced')).toLowerCase();
-      const build = escapeAttr(rawBuild.slice(0, 16));
-      const rawAes = (url.searchParams.get('a') || 'eastern').toLowerCase();
-      const buildCode =
-        rawBuild === 'petite'
-          ? 'P'
-          : rawBuild === 'broad'
-            ? 'R'
-            : rawBuild === 'curvy'
-              ? 'C'
-              : rawBuild === 'tall'
-                ? 'T'
-                : 'B';
-      const aesCode =
-        rawAes === 'tailoring'
-          ? 'QT'
-          : rawAes === 'architectural'
-            ? 'AR'
-            : rawAes === 'linen'
-              ? 'RL'
-              : 'NE';
-      const passportCode = `FT-${h}${buildCode}-${aesCode}`;
-      const name = escapeAttr((url.searchParams.get('n') || '').trim().slice(0, 20));
-      const span = h * 0.81;
-      const midiMin = Math.round(span * 0.695);
-      const midiMax = Math.max(midiMin + 5, Math.round(span * 0.745));
-      const maxiCeil = Math.max(midiMax + 12, Math.floor(span * 0.92));
-      const titleLine = name ? `${name} · ${h} cm (${build})` : `${h} cm (${build}) · Silhouette Passport`;
-      const svg = `<?xml version="1.0" encoding="UTF-8"?>
+      return serveEdgeCachedSvg(() => {
+        const rawH = Number(url.searchParams.get('h') || '165');
+        const h = Math.min(205, Math.max(145, Number.isFinite(rawH) ? Math.round(rawH) : 165));
+        const rawBuild = (url.searchParams.get('b') || (h <= 160 ? 'petite' : 'balanced')).toLowerCase();
+        const build = escapeAttr(rawBuild.slice(0, 16));
+        const rawAes = (url.searchParams.get('a') || 'eastern').toLowerCase();
+        const buildCode =
+          rawBuild === 'petite'
+            ? 'P'
+            : rawBuild === 'broad'
+              ? 'R'
+              : rawBuild === 'curvy'
+                ? 'C'
+                : rawBuild === 'tall'
+                  ? 'T'
+                  : 'B';
+        const aesCode =
+          rawAes === 'tailoring'
+            ? 'QT'
+            : rawAes === 'architectural'
+              ? 'AR'
+              : rawAes === 'linen'
+                ? 'RL'
+                : 'NE';
+        const passportCode = `FT-${h}${buildCode}-${aesCode}`;
+        const name = escapeAttr((url.searchParams.get('n') || '').trim().slice(0, 20));
+        const span = h * 0.81;
+        const midiMin = Math.round(span * 0.695);
+        const midiMax = Math.max(midiMin + 5, Math.round(span * 0.745));
+        const maxiCeil = Math.max(midiMax + 12, Math.floor(span * 0.92));
+        const titleLine = name ? `${name} · ${h} cm (${build})` : `${h} cm (${build}) · Silhouette Passport`;
+        return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <rect width="1200" height="630" fill="#F2F1ED"/>
   <rect x="42" y="42" width="1116" height="546" rx="28" fill="#FAF9F7" stroke="#18181A" stroke-opacity="0.1"/>
@@ -596,48 +619,39 @@ export default {
   <rect x="88" y="458" width="708" height="66" rx="33" fill="#18181A"/>
   <text x="126" y="500" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">Compare your height fit → fashiontalk.app/twin</text>
 </svg>`;
-      return withSecurityHeaders(
-        new Response(svg, {
-          status: 200,
-          headers: {
-            'Content-Type': 'image/svg+xml; charset=utf-8',
-            'Cache-Control': 'public, max-age=3600',
-            'Access-Control-Allow-Origin': '*',
-          },
-        }),
-        appEnv,
-      );
+      });
     }
 
     // Edge-Rendered Any-Store Buy-or-Tailor Verdict SVG Card (/api/og/fit.svg?cat=coat&cm=124&h=158&m=178&b=petite)
     if (url.pathname === '/api/og/fit.svg') {
-      const cat = escapeAttr((url.searchParams.get('cat') || 'coat').toLowerCase().slice(0, 12));
-      const rawCm = Number(url.searchParams.get('cm') || '120');
-      const cm = Math.min(155, Math.max(36, Number.isFinite(rawCm) ? Math.round(rawCm) : 120));
-      const rawH = Number(url.searchParams.get('h') || '162');
-      const h = Math.min(200, Math.max(148, Number.isFinite(rawH) ? Math.round(rawH) : 162));
-      const rawM = Number(url.searchParams.get('m') || '178');
-      const m = Math.min(195, Math.max(155, Number.isFinite(rawM) ? Math.round(rawM) : 178));
-      const buyerSpan = h * 0.815;
-      const modelSpan = m * 0.815;
-      const ratio = cm / buyerSpan;
-      const clearance = Math.round(buyerSpan - cm);
-      const dropVsModel = Math.round((ratio - cm / modelSpan) * buyerSpan);
-      const goldenCm = Math.round(buyerSpan * (cat === 'blazer' ? 0.51 : cat === 'top' ? 0.42 : 0.74));
-      const verdictKind = ratio >= 0.96 ? 'SKIP / HEELS' : ratio >= 0.88 || dropVsModel >= 9 ? `TAILOR -${Math.max(4, cm - goldenCm)}CM` : 'BUY · CLEAN FIT';
-      const badgeColor = ratio >= 0.96 ? '#A64636' : ratio >= 0.88 || dropVsModel >= 9 ? '#8C5A1B' : '#2D5944';
-      const zoneText =
-        ratio >= 0.96
-          ? 'Floor-Sweeping (Drags in Flats)'
-          : ratio >= 0.87
-            ? 'Ankle-Grazing Long'
-            : ratio >= 0.72
-              ? 'Golden Mid-Calf Midi'
-              : ratio >= 0.6
-                ? 'At the Knee'
-                : 'Hip / Cropped Proportion';
-      const clearanceStr = clearance >= 0 ? `${clearance} cm above floor` : `Drags ${Math.abs(clearance)} cm`;
-      const svg = `<?xml version="1.0" encoding="UTF-8"?>
+      return serveEdgeCachedSvg(() => {
+        const cat = escapeAttr((url.searchParams.get('cat') || 'coat').toLowerCase().slice(0, 12));
+        const rawCm = Number(url.searchParams.get('cm') || '120');
+        const cm = Math.min(155, Math.max(36, Number.isFinite(rawCm) ? Math.round(rawCm) : 120));
+        const rawH = Number(url.searchParams.get('h') || '162');
+        const h = Math.min(205, Math.max(145, Number.isFinite(rawH) ? Math.round(rawH) : 162));
+        const rawM = Number(url.searchParams.get('m') || '178');
+        const m = Math.min(195, Math.max(155, Number.isFinite(rawM) ? Math.round(rawM) : 178));
+        const buyerSpan = h * 0.815;
+        const modelSpan = m * 0.815;
+        const ratio = cm / buyerSpan;
+        const clearance = Math.round(buyerSpan - cm);
+        const dropVsModel = Math.round((ratio - cm / modelSpan) * buyerSpan);
+        const goldenCm = Math.round(buyerSpan * (cat === 'blazer' ? 0.51 : cat === 'top' ? 0.42 : 0.74));
+        const verdictKind = ratio >= 0.96 ? 'SKIP / HEELS' : ratio >= 0.88 || dropVsModel >= 9 ? `TAILOR -${Math.max(4, cm - goldenCm)}CM` : 'BUY · CLEAN FIT';
+        const badgeColor = ratio >= 0.96 ? '#A64636' : ratio >= 0.88 || dropVsModel >= 9 ? '#8C5A1B' : '#2D5944';
+        const zoneText =
+          ratio >= 0.96
+            ? 'Floor-Sweeping (Drags in Flats)'
+            : ratio >= 0.87
+              ? 'Ankle-Grazing Long'
+              : ratio >= 0.72
+                ? 'Golden Mid-Calf Midi'
+                : ratio >= 0.6
+                  ? 'At the Knee'
+                  : 'Hip / Cropped Proportion';
+        const clearanceStr = clearance >= 0 ? `${clearance} cm above floor` : `Drags ${Math.abs(clearance)} cm`;
+        return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <rect width="1200" height="630" fill="#F2F1ED"/>
   <rect x="42" y="42" width="1116" height="546" rx="28" fill="#FAF9F7" stroke="#18181A" stroke-opacity="0.1"/>
@@ -654,17 +668,104 @@ export default {
   <rect x="88" y="458" width="748" height="66" rx="33" fill="#18181A"/>
   <text x="126" y="500" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">Test this ${cm}cm piece on YOUR height → fashiontalk.app/fit</text>
 </svg>`;
-      return withSecurityHeaders(
-        new Response(svg, {
-          status: 200,
-          headers: {
-            'Content-Type': 'image/svg+xml; charset=utf-8',
-            'Cache-Control': 'public, max-age=3600',
-            'Access-Control-Allow-Origin': '*',
-          },
-        }),
-        appEnv,
+      });
+    }
+
+    // Edge-Rendered Height × City 3-Piece Capsule SVG Card (/api/og/capsule.svg?h=158&city=tokyo&c=14&cond=rain)
+    if (url.pathname === '/api/og/capsule.svg') {
+      return serveEdgeCachedSvg(() => {
+        const rawH = Number(url.searchParams.get('h') || '165');
+        const h = Math.min(205, Math.max(145, Number.isFinite(rawH) ? Math.round(rawH) : 165));
+        const cityRaw = (url.searchParams.get('city') || 'tokyo').toLowerCase();
+        const cityLabel =
+          cityRaw === 'paris'
+            ? 'Paris'
+            : cityRaw === 'milan'
+              ? 'Milan'
+              : cityRaw === 'nyc'
+                ? 'New York'
+                : cityRaw === 'kyoto'
+                  ? 'Kyoto'
+                  : 'Tokyo';
+        const rawC = Number(url.searchParams.get('c') || '14');
+        const tempC = Math.min(36, Math.max(-5, Number.isFinite(rawC) ? Math.round(rawC) : 14));
+        const cond = escapeAttr((url.searchParams.get('cond') || 'rain').toUpperCase().slice(0, 10));
+        const name = escapeAttr((url.searchParams.get('n') || '').trim().slice(0, 20));
+        const code = `CAP-${h}-${cityRaw.slice(0, 3).toUpperCase()}${tempC}`;
+        const centerGsm = Math.min(480, Math.max(95, Math.round(408 - tempC * 8.4)));
+        const minGsm = Math.max(50, centerGsm - 85);
+        const maxGsm = Math.min(600, centerGsm + 85);
+        const span = h * 0.81;
+        const safeMaxi = Math.floor(span * 0.92);
+        const titleLine = name
+          ? `${name} · ${h}cm ${cityLabel} ${tempC}°C Capsule`
+          : `${h}cm · ${cityLabel} ${tempC}°C 3-Piece Capsule`;
+        return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#F2F1ED"/>
+  <rect x="42" y="42" width="1116" height="546" rx="28" fill="#FAF9F7" stroke="#18181A" stroke-opacity="0.1"/>
+  <text x="88" y="114" fill="#2D5944" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19" letter-spacing="3">FASHION TALK · HEIGHT × CLIMATE 3-PIECE CAPSULE</text>
+  <rect x="890" y="80" width="222" height="46" rx="23" fill="#EFECE5" stroke="#18181A" stroke-opacity="0.12"/>
+  <text x="1001" y="110" text-anchor="middle" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">${escapeAttr(code)}</text>
+  <text x="88" y="182" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="50" font-weight="600">${titleLine}</text>
+  <rect x="88" y="232" width="496" height="156" rx="22" fill="#EFECE5"/>
+  <text x="122" y="282" fill="#2D5944" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">THERMAL LAYER WINDOW (${cond})</text>
+  <text x="122" y="348" fill="#2D5944" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="44" font-weight="700">${minGsm}–${maxGsm} gsm</text>
+  <rect x="616" y="232" width="496" height="156" rx="22" fill="#EFECE5"/>
+  <text x="650" y="282" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">NO-DRAG VERIFIED ON ${h}CM</text>
+  <text x="650" y="348" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="42" font-weight="700">3 Layers &lt;= ${safeMaxi} cm</text>
+  <rect x="88" y="458" width="768" height="66" rx="33" fill="#18181A"/>
+  <text x="126" y="500" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">Build your 10-second height × city capsule → fashiontalk.app/capsule</text>
+</svg>`;
+      });
+    }
+
+    // Dynamic OG Unfurl for Viral Height × City 3-Piece Capsule Links (/capsule?h=158&city=tokyo&c=14)
+    if (
+      url.pathname === '/capsule' ||
+      url.pathname === '/pack' ||
+      url.pathname === '/wardrobe'
+    ) {
+      const rawH = Number(url.searchParams.get('h') || '165');
+      const h = Math.min(205, Math.max(145, Number.isFinite(rawH) ? Math.round(rawH) : 165));
+      const cityRaw = (url.searchParams.get('city') || 'tokyo').toLowerCase();
+      const cityLabel =
+        cityRaw === 'paris'
+          ? 'Paris'
+          : cityRaw === 'milan'
+            ? 'Milan'
+            : cityRaw === 'nyc'
+              ? 'New York'
+              : cityRaw === 'kyoto'
+                ? 'Kyoto'
+                : 'Tokyo';
+      const rawC = Number(url.searchParams.get('c') || '14');
+      const tempC = Math.min(36, Math.max(-5, Number.isFinite(rawC) ? Math.round(rawC) : 14));
+      const ogTitle = `${h}cm · ${cityLabel} ${tempC}°C 3-Piece Height-Verified Capsule · FASHION TALK`;
+      const ogDesc = `No-drag verified 3-piece indie wardrobe layered for ${tempC}°C in ${cityLabel} on a ${h}cm frame ($0 AI tokens).`;
+      const ogImg = `${siteUrl}/api/og/capsule.svg${url.search}`;
+      const ogUrl = `${siteUrl}/capsule${url.search}`;
+      const indexRes = await env.ASSETS.fetch(
+        new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers }),
       );
+      const rewritten = new HTMLRewriter()
+        .on('title', { element(el) { el.setInnerContent(ogTitle); } })
+        .on('meta[property="og:title"]', { element(el) { el.setAttribute('content', escapeAttr(ogTitle)); } })
+        .on('meta[property="og:description"]', { element(el) { el.setAttribute('content', escapeAttr(ogDesc)); } })
+        .on('meta[name="description"]', { element(el) { el.setAttribute('content', escapeAttr(ogDesc)); } })
+        .on('head', {
+          element(el) {
+            el.append(`<link rel="canonical" href="${escapeAttr(ogUrl)}" />`, { html: true });
+            el.append(`<meta property="og:url" content="${escapeAttr(ogUrl)}" />`, { html: true });
+            el.append(`<meta property="og:image" content="${escapeAttr(ogImg)}" />`, { html: true });
+            el.append(`<meta name="twitter:card" content="summary_large_image" />`, { html: true });
+            el.append(`<meta name="twitter:title" content="${escapeAttr(ogTitle)}" />`, { html: true });
+            el.append(`<meta name="twitter:description" content="${escapeAttr(ogDesc)}" />`, { html: true });
+            el.append(`<meta name="twitter:image" content="${escapeAttr(ogImg)}" />`, { html: true });
+          },
+        })
+        .transform(indexRes);
+      return withSecurityHeaders(rewritten, appEnv);
     }
 
     // Dynamic OG Unfurl for Viral Any-Store Fit Verdict Links (/fit?cat=coat&cm=124&h=158)

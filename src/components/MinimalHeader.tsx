@@ -316,15 +316,16 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
                 prefetchChunk('quickstart');
               }}
               onClick={onOpenQuickLaunch}
-              className="hidden md:inline-flex px-3 h-8 rounded-full ft-pill hover:text-[var(--signal-vermilion)] text-[11.5px] font-medium items-center gap-1 cursor-pointer ft-press"
+              className="inline-flex px-2 sm:px-3 h-7 sm:h-8 rounded-full ft-pill hover:text-[var(--signal-vermilion)] text-[10.5px] sm:text-[11.5px] font-medium items-center gap-1 cursor-pointer ft-press"
               title={pick(locale, {
                 en: '1-Click Quickstart: Instant Card Preview Link, Fit Test & Deploy',
                 es: 'Inicio en 1 Clic: Vista Previa de Tarjeta y Despliegue',
                 zh: '一键工作台：免登录生成名片预览链接、一键测码与部署',
               })}
+              aria-label="1-Click Quickstart"
             >
               <Zap className="w-3 h-3 text-[var(--signal-vermilion)] shrink-0" />
-              <span>
+              <span className="hidden md:inline">
                 {pick(locale, {
                   en: '1-Click Start',
                   es: '1-Clic',

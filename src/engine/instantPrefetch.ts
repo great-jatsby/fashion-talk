@@ -13,10 +13,12 @@ export type PrefetchTargetId =
   | 'quickstart'
   | 'fit-passport'
   | 'store-fit'
+  | 'capsule'
   | 'support'
   | 'demo'
   | 'auth'
   | 'new-design'
+  | 'studio-workbench'
   | 'studio-tools';
 
 const prefetchedIds = new Set<PrefetchTargetId>();
@@ -29,10 +31,12 @@ const CHUNK_LOADERS: Record<PrefetchTargetId, () => Promise<unknown>> = {
   quickstart: () => import('../components/QuickLaunchModal'),
   'fit-passport': () => import('../components/FitPassportModal'),
   'store-fit': () => import('../components/StoreFitVerdictModal'),
+  capsule: () => import('../components/CapsuleWardrobeModal'),
   support: () => import('../components/SupportProjectModal'),
   demo: () => import('../components/DemoReelModal'),
   auth: () => import('../components/AuthModal'),
   'new-design': () => import('../components/NewDesignModal'),
+  'studio-workbench': () => import('../components/StudioWorkbench'),
   'studio-tools': () =>
     Promise.all([
       import('./garmentHotspots'),
@@ -86,8 +90,10 @@ export function schedulePostLcpIdlePrefetch(): () => void {
   }
 
   const idleQueue: PrefetchTargetId[] = [
+    'studio-workbench',
     'fit-passport',
     'store-fit',
+    'capsule',
     'quickstart',
     'studios',
     'designer-card',

@@ -1,5 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { LivingStage } from './components/LivingStage';
 import { ActiveSubSpaceIndicator, MinimalHeader, PrimaryView } from './components/MinimalHeader';
 import { MobileBottomDock } from './components/MobileBottomDock';
 import {
@@ -33,6 +32,7 @@ import {
   encodeCardPreviewToken,
   StudioCardPreviewDraft,
 } from './engine/cardPreviewCodec';
+import type { CapsuleSpec } from './engine/capsuleEngine';
 import {
   QuickstartTab,
   resolveDocumentTitle,
@@ -58,7 +58,10 @@ import {
   UserFitProfile,
 } from './types/fashion';
 
-// Code-split secondary views & heavy overlays so initial first-paint JS stays ultra-lean!
+// Code-split primary views & overlays so non-Explore routes (/embed/*, /@handle, /studios) boot ultra-lean!
+const LivingStage = lazy(() =>
+  import('./components/LivingStage').then((m) => ({ default: m.LivingStage })),
+);
 const AgentDrawer = lazy(() =>
   import('./components/AgentDrawer').then((m) => ({ default: m.AgentDrawer })),
 );
@@ -82,9 +85,6 @@ const DesignersDirectory = lazy(() =>
 );
 const EmbedFitWidgetView = lazy(() =>
   import('./components/EmbedFitWidgetView').then((m) => ({ default: m.EmbedFitWidgetView })),
-);
-const LookDetailDrawer = lazy(() =>
-  import('./components/LookDetailDrawer').then((m) => ({ default: m.LookDetailDrawer })),
 );
 const PosterModal = lazy(() =>
   import('./components/PosterModal').then((m) => ({ default: m.PosterModal })),
@@ -113,6 +113,11 @@ const FitPassportModal = lazy(() =>
 const StoreFitVerdictModal = lazy(() =>
   import('./components/StoreFitVerdictModal').then((m) => ({
     default: m.StoreFitVerdictModal,
+  })),
+);
+const CapsuleWardrobeModal = lazy(() =>
+  import('./components/CapsuleWardrobeModal').then((m) => ({
+    default: m.CapsuleWardrobeModal,
   })),
 );
 const QuickLaunchModal = lazy(() =>
@@ -219,9 +224,15 @@ export function App() {
   const [incomingTwinFriendSpec, setIncomingTwinFriendSpec] = useState(
     initialRoute.kind === 'twin' ? initialRoute.friendSpec ?? null : null,
   );
-  const [storeFitOpen, setStoreFitOpen] = useState(initialRoute.kind === 'store-fit');
+  const [storeFitOpen, setStoreFitOpen] = useState(
+    initialRoute.kind === 'store-fit' || initialQueryParams.tool === 'fit-calc',
+  );
   const [incomingStoreFitSpec, setIncomingStoreFitSpec] = useState<StoreFitSpec | null>(
     initialRoute.kind === 'store-fit' ? initialRoute.spec ?? null : null,
+  );
+  const [capsuleOpen, setCapsuleOpen] = useState(initialRoute.kind === 'capsule');
+  const [incomingCapsuleSpec, setIncomingCapsuleSpec] = useState<CapsuleSpec | null>(
+    initialRoute.kind === 'capsule' ? initialRoute.spec ?? null : null,
   );
   const [quickLaunchOpen, setQuickLaunchOpen] = useState(initialRoute.kind === 'quickstart');
   const [quickLaunchTab, setQuickLaunchTab] = useState<QuickstartTab>(
@@ -249,10 +260,29 @@ export function App() {
       : null,
   );
 
-  const [fitProfile, setFitProfile] = useState<UserFitProfile>(() => ({
+  const [hasSavedFitProfile, setHasSavedFitProfile] = useState<boolean>(() => {
+    try {
+      return typeof localStorage !== 'undefined' && Boolean(localStorage.getItem(STORAGE_KEYS.fitProfile));
+    } catch {
+      return false;
+    }
+  });
+  const [fitProfile, setFitProfileState] = useState<UserFitProfile>(() => ({
     ...DEFAULT_FIT_PROFILE,
     ...loadStoredJson<Partial<UserFitProfile>>(STORAGE_KEYS.fitProfile, {}),
   }));
+  const updateFitProfile = useCallback((next: UserFitProfile | ((prev: UserFitProfile) => UserFitProfile)) => {
+    setHasSavedFitProfile(true);
+    setFitProfileState((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      try {
+        localStorage.setItem(STORAGE_KEYS.fitProfile, JSON.stringify(resolved));
+      } catch {
+        // ignore
+      }
+      return resolved;
+    });
+  }, []);
   const [bespokeTarget, setBespokeTarget] = useState<{
     design: FashionDesign;
     fit: FitEvaluationResult;
@@ -309,7 +339,6 @@ export function App() {
   const [isGenerating, setIsGenerating] = useState(false);
 
   // Unified Quiet-Luxury Overlays
-  const [inspectTarget, setInspectTarget] = useState<FashionDesign | null>(null);
   const [publishTarget, setPublishTarget] = useState<FashionDesign | null>(null);
   const [posterTarget, setPosterTarget] = useState<FashionDesign | null>(null);
   const [agentDrawerOpen, setAgentDrawerOpen] = useState(false);
@@ -370,14 +399,6 @@ export function App() {
     }
   }, [likedIds]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.fitProfile, JSON.stringify(fitProfile));
-    } catch {
-      // ignore
-    }
-  }, [fitProfile]);
-
   const refreshAuthSession = useCallback(
     async (tokenOverride?: string | null) => {
       const tok = tokenOverride !== undefined ? tokenOverride : sessionToken;
@@ -435,6 +456,7 @@ export function App() {
         studioIssueCode: isStudioModeActive ? studioLookSummary?.issueCode ?? null : null,
         fitPassportOpen,
         storeFitOpen,
+        capsuleOpen,
       },
       locale,
     );
@@ -447,6 +469,7 @@ export function App() {
     studioLookSummary,
     fitPassportOpen,
     storeFitOpen,
+    capsuleOpen,
     locale,
   ]);
 
@@ -550,6 +573,11 @@ export function App() {
       if (route.kind === 'store-fit') {
         setIncomingStoreFitSpec(route.spec ?? null);
         setStoreFitOpen(true);
+        return;
+      }
+      if (route.kind === 'capsule') {
+        setIncomingCapsuleSpec(route.spec ?? null);
+        setCapsuleOpen(true);
         return;
       }
       if (route.kind === 'explore') {
@@ -1162,23 +1190,22 @@ export function App() {
 
     if (design.slug && design.isCloudSynced) {
       void toggleLikeInConvex(design.slug, nextLiked);
-      if (inspectTarget && inspectTarget.slug === design.slug) {
-        setInspectTarget({
-          ...inspectTarget,
-          likes: Math.max(0, inspectTarget.likes + (nextLiked ? 1 : -1)),
-        });
-      }
     }
   };
 
   const handleOpenSlug = async (slug: string) => {
     const localMatch = feedLooks.find((d) => d.slug === slug);
     if (localMatch) {
-      setInspectTarget(localMatch);
+      openLookInStudio(localMatch, false);
       return;
     }
     const res = await fetchDesignBySlug(slug);
-    if (res) setInspectTarget(res.design);
+    if (res) {
+      setCloudDesigns((prev) =>
+        prev.some((d) => d.id === res.design.id) ? prev : [res.design, ...prev],
+      );
+      openLookInStudio(res.design, false);
+    }
   };
 
   const handleImportShareInput = (input: string): boolean => {
@@ -1250,7 +1277,7 @@ export function App() {
           setLikedIds((prev) => new Set([...Array.from(prev), ...parsed.likes!]));
         }
         if (parsed.fitProfile && typeof parsed.fitProfile.heightCm === 'number') {
-          setFitProfile((prev) => ({ ...prev, ...parsed.fitProfile }));
+          updateFitProfile((prev) => ({ ...prev, ...parsed.fitProfile }));
         }
         showToast(
           pick(locale, {
@@ -1348,63 +1375,69 @@ export function App() {
 
       <main className="flex-1 ft-spatial-stage">
         {view === 'stage' && (
-          <LivingStage
-            feedLooks={feedLooks}
-            activeDraft={activeDraft}
-            activeVersionNum={activeVersionNum}
-            focusLookId={focusLookId}
-            resetExploreNonce={resetExploreNonce}
-            initialToolTab={initialQueryParams.tool === 'fit-calc' ? 'store-calc' : 'fit'}
-            sourceBeforeRemix={sourceBeforeRemix}
-            isGenerating={isGenerating}
-            config={config}
-            fitProfile={fitProfile}
-            likedIds={likedIds}
-            locale={locale}
-            backdrop={backdrop}
-            authorHandle={activeHandle}
-            routeRecoveryNotice={routeRecoveryNotice}
-            onDismissRouteRecovery={() => setRouteRecoveryNotice(null)}
-            onUpdateFitProfile={setFitProfile}
-            onSpeakEdit={handleSpeakEdit}
-            onCreateFromPhoto={handleCreateFromPhoto}
-            onSelectDraftVersion={handleSelectDraftVersion}
-            onExitDraftToFeed={() => {
-              setActiveDraft(null);
-              setActiveVersionNum(null);
-              setSourceBeforeRemix(null);
-            }}
-            onAttachImageToActive={handleAttachImageToActive}
-            onToggleLike={handleToggleLike}
-            onInspectDesign={(d) => setInspectTarget(d)}
-            onOpenPoster={(d) => setPosterTarget(d)}
-            onRequestPublish={(d) => setPublishTarget(d)}
-            onRequestBespoke={(d, fit) => setBespokeTarget({ design: d, fit })}
-            onCopyShareLink={handleCopyShareLink}
-            onOpenAgentDrawer={() => setAgentDrawerOpen(true)}
-            onOpenAiImportModal={() => setAiImportOpen(true)}
-            onOpenProtocolHub={() => handleChangePrimaryView('protocol')}
-            onOpenSupportModal={(focus = 'patron') => {
-              setSupportModalFocus(focus);
-              setSupportModalOpen(true);
-            }}
-            onOpenDemoModal={() => setDemoModalOpen(true)}
-            onOpenFitPassport={() => setFitPassportOpen(true)}
-            onOpenStoreFitVerdict={() => setStoreFitOpen(true)}
-            onOpenQuickLaunch={(tab = 'preview', lookSlug) => {
-              setQuickLaunchTab(tab);
-              setQuickLaunchLookSlug(lookSlug);
-              setQuickLaunchOpen(true);
-            }}
-            onOpenDesignerCard={openDesignerCard}
-            studioHookNonce={studioHookNonce}
-            externalCreateNonce={mobileCreateNonce}
-            onStudioActiveChange={(active, summary) => {
-              setIsStudioModeActive(active);
-              setStudioLookSummary(summary ?? null);
-            }}
-            onNotify={showToast}
-          />
+          <Suspense fallback={<div className="min-h-[60vh]" />}>
+            <LivingStage
+              feedLooks={feedLooks}
+              activeDraft={activeDraft}
+              activeVersionNum={activeVersionNum}
+              focusLookId={focusLookId}
+              resetExploreNonce={resetExploreNonce}
+              sourceBeforeRemix={sourceBeforeRemix}
+              isGenerating={isGenerating}
+              config={config}
+              fitProfile={fitProfile}
+              likedIds={likedIds}
+              locale={locale}
+              backdrop={backdrop}
+              authorHandle={activeHandle}
+              routeRecoveryNotice={routeRecoveryNotice}
+              onDismissRouteRecovery={() => setRouteRecoveryNotice(null)}
+              onUpdateFitProfile={updateFitProfile}
+              onSpeakEdit={handleSpeakEdit}
+              onCreateFromPhoto={handleCreateFromPhoto}
+              onSelectDraftVersion={handleSelectDraftVersion}
+              onExitDraftToFeed={() => {
+                setActiveDraft(null);
+                setActiveVersionNum(null);
+                setSourceBeforeRemix(null);
+              }}
+              onAttachImageToActive={handleAttachImageToActive}
+              onToggleLike={handleToggleLike}
+              onOpenPoster={(d) => setPosterTarget(d)}
+              onRequestPublish={(d) => setPublishTarget(d)}
+              onRequestBespoke={(d, fit) => setBespokeTarget({ design: d, fit })}
+              onCopyShareLink={handleCopyShareLink}
+              onOpenAgentDrawer={() => setAgentDrawerOpen(true)}
+              onOpenAiImportModal={() => setAiImportOpen(true)}
+              onOpenProtocolHub={() => handleChangePrimaryView('protocol')}
+              onOpenSupportModal={(focus = 'patron') => {
+                setSupportModalFocus(focus);
+                setSupportModalOpen(true);
+              }}
+              onOpenDemoModal={() => setDemoModalOpen(true)}
+              onOpenFitPassport={() => setFitPassportOpen(true)}
+              onOpenStoreFitVerdict={(specOverride) => {
+                if (specOverride) setIncomingStoreFitSpec(specOverride);
+                setStoreFitOpen(true);
+              }}
+              onOpenCapsuleBuilder={() => setCapsuleOpen(true)}
+              onOpenQuickLaunch={(tab = 'preview', lookSlug) => {
+                setQuickLaunchTab(tab);
+                setQuickLaunchLookSlug(lookSlug);
+                setQuickLaunchOpen(true);
+              }}
+              onOpenDesignerCard={openDesignerCard}
+              onOpenPreviewCard={(draft) => openShareablePreviewCard(draft, false)}
+              onImportShareInput={handleImportShareInput}
+              studioHookNonce={studioHookNonce}
+              externalCreateNonce={mobileCreateNonce}
+              onStudioActiveChange={(active, summary) => {
+                setIsStudioModeActive(active);
+                setStudioLookSummary(summary ?? null);
+              }}
+              onNotify={showToast}
+            />
+          </Suspense>
         )}
 
         {view === 'protocol' && (
@@ -1579,7 +1612,7 @@ export function App() {
             unit={fitProfile.unit}
             onChangeLocale={(next) => setLocale(next)}
             onChangeBackdrop={(next) => setBackdrop(next)}
-            onChangeUnit={(nextUnit) => setFitProfile((prev) => ({ ...prev, unit: nextUnit }))}
+            onChangeUnit={(nextUnit) => updateFitProfile((prev) => ({ ...prev, unit: nextUnit }))}
             onClose={() => setPreferencesModalOpen(false)}
           />
         )}
@@ -1621,7 +1654,7 @@ export function App() {
               }
               if (!trench) return;
               if (scenario === 'petite-fit') {
-                setFitProfile((prev) => ({ ...prev, heightCm: 158 }));
+                updateFitProfile((prev) => ({ ...prev, heightCm: 158 }));
                 openLookInStudio(trench, false);
                 setStudioHookNonce({ nonce: Date.now(), mode: 'drag-card' });
                 return;
@@ -1668,14 +1701,16 @@ export function App() {
           <FitPassportModal
             open={fitPassportOpen}
             fitProfile={fitProfile}
+            hasSavedFitProfile={hasSavedFitProfile}
             catalogLooks={feedLooks}
             locale={locale}
             friendSpec={incomingTwinFriendSpec}
             defaultDisplayName={authSession?.user.displayName || ''}
-            onUpdateFitProfile={setFitProfile}
+            onUpdateFitProfile={updateFitProfile}
             onOpenLook={(look) => openLookInStudio(look, false)}
             onOpenStudioCard={(h) => openDesignerCard(h)}
             onCreateCallingCardFromTaste={(draft) => openShareablePreviewCard(draft, false)}
+            onOpenCapsuleBuilder={() => setCapsuleOpen(true)}
             onClose={() => {
               setFitPassportOpen(false);
               try {
@@ -1699,7 +1734,8 @@ export function App() {
             open={storeFitOpen}
             locale={locale}
             fitProfile={fitProfile}
-            onUpdateFitProfile={setFitProfile}
+            hasSavedFitProfile={hasSavedFitProfile}
+            onUpdateFitProfile={updateFitProfile}
             catalogLooks={feedLooks}
             initialSpec={incomingStoreFitSpec}
             onInspectLook={(look) => openLookInStudio(look, false)}
@@ -1712,6 +1748,36 @@ export function App() {
                   window.location.pathname === '/fit' ||
                   window.location.pathname === '/fit-check' ||
                   window.location.pathname === '/will-it-fit'
+                ) {
+                  window.history.replaceState({}, '', '/');
+                }
+              } catch {
+                // ignore
+              }
+            }}
+          />
+        )}
+
+        {capsuleOpen && (
+          <CapsuleWardrobeModal
+            open={capsuleOpen}
+            locale={locale}
+            fitProfile={fitProfile}
+            hasSavedFitProfile={hasSavedFitProfile}
+            initialSpec={incomingCapsuleSpec}
+            catalogLooks={feedLooks}
+            defaultOwnerName={authSession?.user.displayName || ''}
+            onUpdateFitProfile={updateFitProfile}
+            onOpenLook={(look) => openLookInStudio(look, false)}
+            onOpenStudioCard={(h) => openDesignerCard(h)}
+            onNotify={showToast}
+            onClose={() => {
+              setCapsuleOpen(false);
+              try {
+                if (
+                  window.location.pathname === '/capsule' ||
+                  window.location.pathname === '/pack' ||
+                  window.location.pathname === '/wardrobe'
                 ) {
                   window.history.replaceState({}, '', '/');
                 }
@@ -1735,7 +1801,7 @@ export function App() {
               }
               if (!trench) return;
               if (action === 'petite-fit') {
-                setFitProfile((prev) => ({ ...prev, heightCm: 158 }));
+                updateFitProfile((prev) => ({ ...prev, heightCm: 158 }));
                 openLookInStudio(trench, false);
                 setStudioHookNonce({ nonce: Date.now(), mode: 'fit' });
                 return;
@@ -1820,31 +1886,6 @@ export function App() {
             onOpenMyCard={openDesignerCard}
             onOpenMcpHub={() => setAgentDrawerOpen(true)}
             onClose={() => setAuthModalOpen(false)}
-          />
-        )}
-
-        {inspectTarget && (
-          <LookDetailDrawer
-            design={inspectTarget}
-            liked={likedIds.has(inspectTarget.slug || inspectTarget.id)}
-            authorHandle={activeHandle}
-            locale={locale}
-            onClose={() => setInspectTarget(null)}
-            onRemix={(d) => {
-              setInspectTarget(null);
-              openLookInStudio(d, true);
-              showToast(
-                pick(locale, {
-                  en: `Ready to iterate “${getLocalizedTitle(d, locale)}” — pick any color, fabric, or detail!`,
-                  es: `Listo para editar «${getLocalizedTitle(d, locale)}»: elige color, tejido o detalle.`,
-                  zh: `已进入「${getLocalizedTitle(d, locale)}」改款台——点选任意颜色、面料或版型即可迭代！`,
-                }),
-              );
-            }}
-            onOpenPoster={(d) => setPosterTarget(d)}
-            onCopyShareLink={handleCopyShareLink}
-            onToggleLike={handleToggleLike}
-            onOpenSlug={(slug) => void handleOpenSlug(slug)}
           />
         )}
 

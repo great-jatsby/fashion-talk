@@ -6,7 +6,7 @@
 [![CI & Staging/Prod Guard](https://github.com/great-jatsby/fashion-talk/actions/workflows/ci.yml/badge.svg)](https://github.com/great-jatsby/fashion-talk/actions/workflows/ci.yml)
 [![License: MIT + CC-BY-4.0](https://img.shields.io/badge/License-MIT%20%2B%20CC--BY--4.0-2D5944?style=flat-square)](./LICENSE)
 [![Platform AI Token Burn: $0](https://img.shields.io/badge/Platform%20AI%20Token%20Burn-%240-A64636?style=flat-square)](./COST_ARCHITECTURE.md)
-[![Formal Invariants: 18 Proved · 59 Property Tests](https://img.shields.io/badge/Formal%20Invariants-18%20Proved%20%C2%B7%2059%20Tests-1F3A3D?style=flat-square)](./docs/FORMAL_INVARIANTS.md)
+[![Formal Invariants: 25 Proved · 66 Tests](https://img.shields.io/badge/Formal%20Invariants-25%20Proved%20%C2%B7%2066%20Tests-1F3A3D?style=flat-square)](./docs/FORMAL_INVARIANTS.md)
 
 ![Fashion Talk — Open-Source Garment Fit Physics, 1:1 .DXF CAD & 12-Tool MCP Server](./docs/assets/github-social-preview.png)
 
@@ -27,7 +27,8 @@ Most "AI fashion" apps burn expensive GPU tokens generating flat JPEGs that neit
 | Capability | Live Route | What It Solves |
 | :--- | :--- | :--- |
 | **10-Second Fit Twin Passport** | [`/twin`](https://staging.fashiontalk.app/twin) | Computes exact personal Golden Garment Length `cm` ranges (`Cropped`, `Midi`, `No-Drag Maxi Ceiling`), fabric GSM window, and automatic **You vs Friend Proportion Duels** with dynamic edge OG cards (`/api/og/twin.svg`). |
-| **Any-Store Size-Chart Verdict** | [`/fit`](https://staging.fashiontalk.app/fit) | Paste any product size-chart line from Zara, COS, SSENSE, Shopify, or Taobao (`cm` or `inches`, `EN`/`ES`/`ZH`) → `< 0.2 ms` deterministic NLU outputs floor clearance, `BUY / TAILOR / SKIP` verdict, tailor ticket, and group-chat link (`/api/og/fit.svg`). |
+| **Any-Store Size-Chart Verdict** | [`/fit`](https://staging.fashiontalk.app/fit) | Paste any product size-chart line from Zara, COS, SSENSE, Shopify, or Taobao (`cm`, `mm`, or `inches`, `EN`/`ES`/`ZH`) → `< 0.2 ms` deterministic NLU outputs floor clearance, `BUY / TAILOR / SKIP` verdict, tailor ticket, and group-chat link (`/api/og/fit.svg`). |
+| **1-Tap Height × City Capsule** | [`/capsule`](https://staging.fashiontalk.app/capsule) | Pick your `145–205 cm` frame + destination climate (`Tokyo`, `Paris`, `Milan`, `NYC`, `Kyoto`) → instant 3-piece no-drag capsule (`Outer` + `Mid` + `Statement`), `4:5` Moodboard PNG, and dynamic edge OG card (`/api/og/capsule.svg`). |
 | **5-Second Studio Calling Card** | [`/start`](https://staging.fashiontalk.app/start) | Instant shareable `@handle` & `<handle>.fashiontalk.app` digital calling card (`Ivory` / `Warm Linen` / `Editorial Noir`), `.vcf` vCard 3.0, 90-day rename continuity, and 4-channel marketing preview (`/preview/@handle?c=...`). |
 | **Voice Atelier & `1:1 cm .DXF` CAD** | [`/`](https://fashiontalk.app) | Trilingual spoken/text garment iteration, interactive Before/After AI couture plates, `XS–XL` graded production cut-sheets, `145 cm` bolt yardage, `1:1 cm` AutoCAD R12 `.DXF` 4-piece/4-layer pattern blocks, and `1–30 pcs` sample-room matching. |
 | **1-Line Anti-Return Store Widget** | `/embed/fit-widget.js` | Drop one `<script>` tag into Shopify, Webflow, or Squarespace so buyers check exact `150–190 cm` hem drop before checkout—turning return risk into bespoke alteration tickets. |
@@ -46,7 +47,7 @@ npm install
 npm run quickstart
 ```
 
-Run full typechecking and all **59 deterministic + `fast-check` generative property tests** (`< 1s`):
+Run full typechecking and all **66 deterministic + `fast-check` generative property tests** (`< 1.5s`):
 
 ```bash
 npm run typecheck && npm test
@@ -66,8 +67,8 @@ flowchart LR
   end
 
   subgraph Edge["Cloudflare Worker Edge (300+ PoPs)"]
-    OG["HTMLRewriter Dynamic OG + /api/og/{card,twin,fit}.svg"]
-    SWR["PoP caches.default SWR (<3ms JSON & SSR Card Hits)"]
+    OG["HTMLRewriter Dynamic OG + /api/og/{card,twin,fit,capsule}.svg"]
+    SWR["PoP caches.default SWR (<3ms JSON, OG SVG & SSR Card Hits)"]
     SDK["1-Line /embed/fit-widget.js Store SDK"]
   end
 
@@ -118,11 +119,11 @@ Add to `claude_desktop_config.json` or `.cursor/mcp.json` (full tool reference i
 
 ## Formal Verification & Property-Based Testing
 
-Core engines are verified via **18 formal mathematical invariants** (`I-1`–`I-18`) and **31 `fast-check` generative property suites** encoding historical edge-case counterexamples (`C1`–`C14` / `B1`–`B19`):
+Core engines are verified via **25 formal mathematical invariants** (`I-1`–`I-25`) and **38 `fast-check` generative property suites** (`66` total tests) encoding historical edge-case counterexamples (`C1`–`C20` / `B1`–`B26`):
 
-- **Observational Equivalence**: Two-tier `L1 WeakMap` + `L2 prefix-free Map` memoizers match uncached evaluators identically across arbitrary Unicode/delimiter inputs (`~20 ns/call`).
-- **Biomechanical & CAD Monotonicity**: Strict `XS < S < M < L < XL` linear grading, non-increasing `hemRatioBuyer` in height, balanced `POLYLINE`/`SEQEND` AC1009 `.DXF` geometry, and `100%` fabric mass conservation.
-- **Codec & Security Totality**: Lossless UTF-8/CJK/emoji URL codecs (`#look=`, `/preview/@handle?c=`, `/twin`, `/fit`), 3-swatch pigment distinctness, `localStorage` byte-budget step-down, idempotent handle normalization disjoint from all app routes, XSS/Liquid attribute escaping, and multi-environment Stripe orthogonality.
+- **Observational Equivalence**: Two-tier `L1 WeakMap` + `L2 prefix-free Map` memoizers and O(1) `WeakMap` search haystacks match uncached evaluators identically across arbitrary Unicode/delimiter inputs (`~20 ns/call`).
+- **Biomechanical, Thermal & CAD Monotonicity**: Strict `XS < S < M < L < XL` linear grading, non-increasing `hemRatioBuyer` in height (`145–205 cm`), continuous monotonic thermal GSM windows (`-5..36°C`), balanced `POLYLINE`/`SEQEND` AC1009 `.DXF` geometry, and `100%` fabric mass conservation.
+- **Codec, Typography & Security Totality**: Lossless UTF-8/CJK/emoji URL codecs (`#look=`, `/preview/@handle?c=`, `/twin`, `/fit`, `/capsule`) with corrupted-payload projection crash-freedom, smart curly-quote & millimeter size-chart invariance, static asset MIME non-poisoning, `localStorage` byte-budget step-down, idempotent handle normalization disjoint from all app routes, XSS/Liquid attribute escaping, and multi-environment Stripe orthogonality.
 
 Read the full proofs and counterexample catalog in [`docs/FORMAL_INVARIANTS.md`](./docs/FORMAL_INVARIANTS.md).
 

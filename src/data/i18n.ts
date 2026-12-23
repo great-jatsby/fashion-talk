@@ -6,9 +6,6 @@ export function pick<T>(locale: Locale, map: { en: T; es: T; zh: T }): T {
 
 export const COPY = {
   en: {
-    remixBtn: 'Remix by Voice',
-    posterBtn: 'Poster',
-    shareLinkBtn: 'Copy Share Link',
     linkCopied: 'Link copied — anyone can open and voice-remix it.',
     copied: 'Copied',
     agentTitle: 'OPEN MCP & PERSONAL AI',
@@ -24,12 +21,8 @@ export const COPY = {
     designerHandleLabel: 'Designer Credit',
     issueLabelText: 'Issue Stamp',
     showWatermarkLabel: 'Include subtle Fashion Talk studio attribution',
-    remixedFromLabel: 'Remixed from',
   },
   es: {
-    remixBtn: 'Reinterpretar por Voz',
-    posterBtn: 'Póster',
-    shareLinkBtn: 'Copiar Enlace',
     linkCopied: 'Enlace copiado: cualquiera puede abrirlo y reinterpretarlo con su voz.',
     copied: 'Copiado',
     agentTitle: 'OPEN MCP E IA PROPIA',
@@ -45,12 +38,8 @@ export const COPY = {
     designerHandleLabel: 'Firma del Diseñador',
     issueLabelText: 'Sello de Edición',
     showWatermarkLabel: 'Mantener atribución sutil de Fashion Talk',
-    remixedFromLabel: 'Reinterpretado de',
   },
   zh: {
-    remixBtn: '用嘴接力改款',
-    posterBtn: '杂志海报',
-    shareLinkBtn: '复制分享链接',
     linkCopied: '链接已复制！好友点开即可浏览并用嘴接力改款。',
     copied: '已复制',
     agentTitle: 'OPEN MCP 与个人 AI 接入',
@@ -66,7 +55,6 @@ export const COPY = {
     designerHandleLabel: '创作者署名',
     issueLabelText: '刊号印记',
     showWatermarkLabel: '保留克制的 Fashion Talk 公益回链角标',
-    remixedFromLabel: '接力改款自',
   },
 } as const;
 
