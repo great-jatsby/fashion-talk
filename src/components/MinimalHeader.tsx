@@ -172,12 +172,12 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-40 ft-header ft-masthead-layer backdrop-blur-xl relative">
-      <div className="max-w-[1380px] mx-auto px-3.5 sm:px-10 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+      <div className="max-w-[1380px] mx-auto px-3 sm:px-10 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-3">
         {/* Left: Sculptural Silk Shawl-Collar Emblem + Wordmark + Mobile Active Location Chip */}
-        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink">
           <button
             onClick={() => onChangeView('stage')}
-            className="flex items-center gap-2 sm:gap-2.5 text-left group cursor-pointer shrink-0 ft-press"
+            className="flex items-center gap-1.5 sm:gap-2.5 text-left group cursor-pointer shrink-0 ft-press"
             aria-label="Fashion Talk Home"
           >
             <BrandMark
@@ -186,7 +186,7 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
                 backdrop === 'darkroom' ? 'invert' : ''
               }`}
             />
-            <span className="inline-flex items-baseline gap-1 sm:gap-1.5 tracking-[0.18em] sm:tracking-[0.22em] text-[11px] sm:text-[12px] font-semibold uppercase leading-none whitespace-nowrap">
+            <span className="inline-flex items-baseline gap-1 sm:gap-1.5 tracking-[0.14em] sm:tracking-[0.22em] text-[10.5px] sm:text-[12px] font-semibold uppercase leading-none whitespace-nowrap">
               <span>FASHION</span>
               <span className="ft-muted font-normal">TALK</span>
             </span>
@@ -197,7 +197,7 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
             <button
               type="button"
               onClick={activeSubSpace.onExit}
-              className="sm:hidden ft-subspace-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] text-[10px] font-semibold max-w-[126px] cursor-pointer"
+              className="sm:hidden ft-subspace-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] text-[10px] font-semibold max-w-[104px] cursor-pointer"
               title={pick(locale, {
                 en: 'Return to parent view',
                 es: 'Volver a la vista anterior',
@@ -209,9 +209,9 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
               <X className="w-2.5 h-2.5 opacity-80 shrink-0" />
             </button>
           ) : (
-            <span className="sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full ft-wash text-[10px] font-semibold">
+            <span className="sm:hidden inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full ft-wash text-[10px] font-semibold max-w-[84px] truncate">
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--signal-vermilion)] shrink-0" />
-              <span>{activeMobileLabel}</span>
+              <span className="truncate">{activeMobileLabel}</span>
             </span>
           )}
 
@@ -308,7 +308,7 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
         </div>
 
         {/* Right: 1-Click Quickstart + Support / Studio Pro Jewel Pill + Language/Backdrop + Account */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {onOpenQuickLaunch && (
             <button
               type="button"
@@ -316,7 +316,7 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
                 prefetchChunk('quickstart');
               }}
               onClick={onOpenQuickLaunch}
-              className="inline-flex px-2 sm:px-3 h-7 sm:h-8 rounded-full ft-pill hover:text-[var(--signal-vermilion)] text-[10.5px] sm:text-[11.5px] font-medium items-center gap-1 cursor-pointer ft-press"
+              className="hidden md:inline-flex px-3 h-8 rounded-full ft-pill hover:text-[var(--signal-vermilion)] text-[11.5px] font-medium items-center gap-1 cursor-pointer ft-press"
               title={pick(locale, {
                 en: '1-Click Quickstart: Instant Card Preview Link, Fit Test & Deploy',
                 es: 'Inicio en 1 Clic: Vista Previa de Tarjeta y Despliegue',
@@ -325,7 +325,7 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
               aria-label="1-Click Quickstart"
             >
               <Zap className="w-3 h-3 text-[var(--signal-vermilion)] shrink-0" />
-              <span className="hidden md:inline">
+              <span>
                 {pick(locale, {
                   en: '1-Click Start',
                   es: '1-Clic',

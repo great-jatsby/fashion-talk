@@ -233,6 +233,39 @@ export function parseCapsuleSpecFromSearch(search: string): CapsuleSpec | null {
   });
 }
 
+/**
+ * Permalink WYCIWYS Hydration for `/capsule?...` (Bug B27 Fix):
+ * When `initialSpec` is explicitly encoded in the URL (`/capsule?h=158&b=petite&city=tokyo&c=14`),
+ * always render the URL's `(heightCm, build)` so the live capsule matches `/api/og/capsule.svg` 1:1
+ * without mutating `localStorage`, while exposing `savedHeightCm` if the returning user's saved profile differs.
+ */
+export function resolveCapsuleInitialViewer(
+  initialSpec: CapsuleSpec | null | undefined,
+  savedProfile: UserFitProfile,
+  hasSavedFitProfile: boolean,
+): {
+  activeHeightCm: number;
+  activeBuild: BodyBuild;
+  savedHeightCm: number | null;
+} {
+  if (!initialSpec) {
+    return {
+      activeHeightCm: savedProfile.heightCm,
+      activeBuild: savedProfile.build,
+      savedHeightCm: null,
+    };
+  }
+  return {
+    activeHeightCm: initialSpec.heightCm,
+    activeBuild: initialSpec.build,
+    savedHeightCm:
+      hasSavedFitProfile &&
+      (savedProfile.heightCm !== initialSpec.heightCm || savedProfile.build !== initialSpec.build)
+        ? savedProfile.heightCm
+        : null,
+  };
+}
+
 function scoreVibeBonus(design: FashionDesign, vibe: PassportAesthetic): number {
   const dna = design.dna;
   if (vibe === 'eastern') {

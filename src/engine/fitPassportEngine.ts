@@ -103,11 +103,10 @@ export function resolveTwinUrlHydration(
     };
   }
   const hasExplicitFriendName = Boolean(incomingSpec.displayName?.trim());
-  const differsFromSaved =
-    hasSavedFitProfile &&
-    (savedProfile.heightCm !== incomingSpec.heightCm || savedProfile.build !== incomingSpec.build);
+  const heightDiffersFromSaved =
+    hasSavedFitProfile && savedProfile.heightCm !== incomingSpec.heightCm;
 
-  if (hasExplicitFriendName || differsFromSaved) {
+  if (hasExplicitFriendName || heightDiffersFromSaved) {
     return {
       mode: 'duel',
       adoptedProfile: savedProfile,

@@ -22,6 +22,7 @@ import {
   CapsuleCityId,
   CapsuleSpec,
   renderCapsuleMoodboardPng,
+  resolveCapsuleInitialViewer,
 } from '../engine/capsuleEngine';
 import { PassportAesthetic } from '../engine/fitPassportEngine';
 import { cmToFeetInches, formatBuildLabel } from '../engine/fitPhysics';
@@ -75,12 +76,13 @@ export const CapsuleWardrobeModal: React.FC<CapsuleWardrobeModalProps> = ({
   const [ownerName, setOwnerName] = useState<string>(
     initialSpec?.ownerName ?? defaultOwnerName,
   );
-  const [viewerHeightCm, setViewerHeightCm] = useState<number>(() =>
-    initialSpec && !hasSavedFitProfile ? initialSpec.heightCm : fitProfile.heightCm,
+  const initialViewer = useMemo(
+    () => resolveCapsuleInitialViewer(initialSpec, fitProfile, hasSavedFitProfile),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [initialSpec],
   );
-  const [viewerBuild, setViewerBuild] = useState<BodyBuild>(() =>
-    initialSpec && !hasSavedFitProfile ? initialSpec.build : fitProfile.build,
-  );
+  const [viewerHeightCm, setViewerHeightCm] = useState<number>(initialViewer.activeHeightCm);
+  const [viewerBuild, setViewerBuild] = useState<BodyBuild>(initialViewer.activeBuild);
   const [copiedKey, setCopiedKey] = useState<'link' | 'ai' | null>(null);
   const [exportingPng, setExportingPng] = useState(false);
 
@@ -91,12 +93,12 @@ export const CapsuleWardrobeModal: React.FC<CapsuleWardrobeModalProps> = ({
       setTempC(initialSpec.tempC);
       setVibe(initialSpec.vibe);
       if (initialSpec.ownerName) setOwnerName(initialSpec.ownerName);
-      if (!hasSavedFitProfile) {
-        setViewerHeightCm(initialSpec.heightCm);
-        setViewerBuild(initialSpec.build);
-      }
+      const nextViewer = resolveCapsuleInitialViewer(initialSpec, fitProfile, hasSavedFitProfile);
+      setViewerHeightCm(nextViewer.activeHeightCm);
+      setViewerBuild(nextViewer.activeBuild);
     }
-  }, [open, initialSpec, hasSavedFitProfile]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialSpec]);
 
   useEffect(() => {
     if (!open) return;

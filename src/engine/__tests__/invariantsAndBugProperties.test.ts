@@ -72,6 +72,7 @@ import {
   CapsuleSpec,
   computeMonotonicCapsuleGsmWindow,
   parseCapsuleSpecFromSearch,
+  resolveCapsuleInitialViewer,
   sanitizeCapsuleSpec,
 } from '../capsuleEngine';
 import {
@@ -2228,7 +2229,7 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
       { numRuns: 100 },
     );
 
-    // Bug B22: First-time visitor opening /twin?h=158&b=petite (without n=) adopts FT-158P self-mode, while n=Sora activates Duel
+    // Bug B22 & B27 (C21): Unnamed /twin?h=158&b=petite adopts FT-158P self-mode (never enters silent same-height duel dead zone!), while n=Sora or distinct saved height activates Duel
     const arbTwinSpec: fc.Arbitrary<FitPassportSpec> = fc
       .record({
         heightCm: fc.integer({ min: 145, max: 205 }),
@@ -2242,13 +2243,17 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
       fc.property(arbTwinSpec, arbSavedProfile, fc.boolean(), (twinSpec, saved, hasSaved) => {
         const hydrated = resolveTwinUrlHydration(twinSpec, saved, hasSaved);
         const hasName = Boolean(twinSpec.displayName?.trim());
-        const differs =
-          hasSaved && (saved.heightCm !== twinSpec.heightCm || saved.build !== twinSpec.build);
+        const heightDiffers = hasSaved && saved.heightCm !== twinSpec.heightCm;
 
-        if (hasName || differs) {
+        if (hasName || heightDiffers) {
           expect(hydrated.mode).toBe('duel');
           expect(hydrated.duelFriendSpec).toEqual(twinSpec);
           expect(hydrated.adoptedProfile).toEqual(saved);
+          // Guarantees FitPassportModal never hits a silent duel===null dead zone
+          expect(
+            Boolean(hydrated.duelFriendSpec?.displayName?.trim()) ||
+              hydrated.duelFriendSpec?.heightCm !== hydrated.adoptedProfile.heightCm,
+          ).toBe(true);
         } else {
           expect(hydrated.mode).toBe('self');
           expect(hydrated.duelFriendSpec).toBeNull();
@@ -2256,7 +2261,28 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
           expect(hydrated.adoptedProfile.build).toBe(twinSpec.build);
         }
       }),
-      { numRuns: 100 },
+      { numRuns: 120 },
+    );
+
+    // Bug B27 (/capsule WYCIWYS Permalink Hydration): explicit URL spec always renders exact (heightCm, build)
+    const arbCapSpec: fc.Arbitrary<CapsuleSpec> = fc
+      .record({
+        heightCm: fc.integer({ min: 145, max: 205 }),
+        build: arbBuild,
+        cityId: fc.constantFrom<CapsuleCityId>('tokyo', 'paris', 'milan', 'nyc', 'kyoto'),
+        tempC: fc.integer({ min: -5, max: 36 }),
+        condition: fc.constantFrom<ClimateCondition>('clear', 'rain', 'wind', 'humid'),
+        vibe: arbAesthetic,
+      })
+      .map((s) => sanitizeCapsuleSpec(s));
+
+    fc.assert(
+      fc.property(arbCapSpec, arbSavedProfile, fc.boolean(), (capSpec, saved, hasSaved) => {
+        const viewer = resolveCapsuleInitialViewer(capSpec, saved, hasSaved);
+        expect(viewer.activeHeightCm).toBe(capSpec.heightCm);
+        expect(viewer.activeBuild).toBe(capSpec.build);
+      }),
+      { numRuns: 80 },
     );
   });
 });
