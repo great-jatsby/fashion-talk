@@ -3,7 +3,7 @@
  * - Stale-while-revalidate for static bundles, editorial looks, and brand icons
  * - Strict bypass for /api/*, /embed/*, Convex realtime endpoints, and non-GET requests
  */
-const CACHE_NAME = 'fashion-talk-v19-shell';
+const CACHE_NAME = 'fashion-talk-v20-shell';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',

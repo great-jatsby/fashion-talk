@@ -158,3 +158,83 @@ export function resolvePinTooltipPlacement(xPct: number, yPct: number): PinToolt
     positionClassName: `${vClass} ${hClass}`,
   };
 }
+
+export interface StageOverlayRect {
+  id: 'top-diff-bar' | 'anatomy-pins-envelope' | 'multi-angle-pill' | 'bottom-mode-bar';
+  leftPx: number;
+  rightPx: number;
+  topPx: number;
+  bottomPx: number;
+}
+
+/**
+ * Formal 4-Band Overlay Non-Collision Model for `StudioWorkbench` 3:4 Stage (Invariant I-30 / Bug B36 Fix):
+ * Computes conservative bounding boxes of all simultaneously visible overlay controls on the
+ * 3:4 garment stage across any viewport width `W in [320, 2560]` so controls (`v2 Preview + View Sketch`,
+ * anatomy hotspot pins, `Front | Back | Macro` multi-angle switcher, and `Photo | Flat Sketch | Before/After` + `Hold Original`)
+ * occupy provably disjoint vertical/horizontal regions (`0px` overlap).
+ */
+export function computeStudioStageOverlayBands(
+  viewportWidthPx: number,
+  opts: {
+    hasTopDiffBar: boolean;
+    hasMultiAngle: boolean;
+    hasHoldOriginal: boolean;
+    maxPinYPct?: number;
+  },
+): StageOverlayRect[] {
+  const W = Math.max(320, Math.round(viewportWidthPx));
+  // Conservative stage inner width (`px-4` + `p-2` mat on mobile; 5/12 of 1320px container on lg+)
+  const stageW = W >= 1024 ? Math.round(Math.min(1240, W - 80) * (5 / 12) - 20) : Math.max(272, W - 48);
+  const stageH = Math.round((stageW * 4) / 3);
+  const maxPinY = Math.min(83, Math.max(25, opts.maxPinYPct ?? 83));
+
+  const rects: StageOverlayRect[] = [];
+
+  if (opts.hasTopDiffBar) {
+    // top-3 (12px), height 28px -> [12, 40]
+    rects.push({
+      id: 'top-diff-bar',
+      leftPx: 12,
+      rightPx: stageW - 12,
+      topPx: 12,
+      bottomPx: 40,
+    });
+  }
+
+  if (opts.hasMultiAngle) {
+    // Positioned at top-11 (44px..70px) when top-diff-bar is visible, or top-3 (12px..38px) otherwise.
+    // Even at W=320px (stageH=363px), 70px < collar pin top (25% * 363 - 13 = 78px)!
+    const pillWidth = Math.min(168, stageW - 24);
+    const pillTop = opts.hasTopDiffBar ? 44 : 12;
+    rects.push({
+      id: 'multi-angle-pill',
+      leftPx: stageW - 12 - pillWidth,
+      rightPx: stageW - 12,
+      topPx: pillTop,
+      bottomPx: pillTop + 26,
+    });
+  }
+
+  // Real garmentHotspots.ts anatomy pins span yPct in [25%, 83%] (+/- 13px pill half-height)
+  const pinTop = Math.round(stageH * 0.25) - 13;
+  const pinBottom = Math.round(stageH * (maxPinY / 100)) + 13;
+  rects.push({
+    id: 'anatomy-pins-envelope',
+    leftPx: 24,
+    rightPx: stageW - 24,
+    topPx: pinTop,
+    bottomPx: pinBottom,
+  });
+
+  // bottom-3 (12px from bottom), height 32px -> [stageH - 44, stageH - 12]
+  rects.push({
+    id: 'bottom-mode-bar',
+    leftPx: 12,
+    rightPx: opts.hasHoldOriginal ? stageW - 12 : Math.min(stageW - 12, 260),
+    topPx: stageH - 44,
+    bottomPx: stageH - 12,
+  });
+
+  return rects;
+}

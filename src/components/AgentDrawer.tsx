@@ -17,13 +17,14 @@ import {
   Trash2,
   Wand2,
   X,
+  XCircle,
 } from 'lucide-react';
 import { ENV_CONFIG } from '../config/creator';
 import { pick } from '../data/i18n';
+import { PROVIDER_PRESETS, testByokConnection } from '../engine/byokClient';
 import { buildCursorOneClickMcpDeepLink } from '../engine/cardPreviewCodec';
 import { createAgentTokenInConvex, revokeAgentTokenInConvex } from '../engine/convexBridge';
 import { AuthSessionState, BYOKConfig, Locale } from '../types/fashion';
-import { AgentHubView } from './AgentHubView';
 
 interface AgentDrawerProps {
   open: boolean;
@@ -66,6 +67,13 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
     endpoint: string;
     error?: string;
   } | null>(null);
+  const [byokDraft, setByokDraft] = useState<BYOKConfig>(config);
+  const [testingByok, setTestingByok] = useState(false);
+  const [byokResult, setByokResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  useEffect(() => {
+    setByokDraft(config);
+  }, [config]);
 
   useEffect(() => {
     if (!open) return;
@@ -658,13 +666,226 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
               </div>
             </div>
           ) : (
-            <AgentHubView
-              config={config}
-              locale={locale}
-              onSaveConfig={(next) => {
-                onSaveConfig(next);
-              }}
-            />
+            <div className="space-y-4 animate-page-enter">
+              <div className="p-5 rounded-2xl bg-white shadow-[0_8px_28px_-16px_rgba(20,19,18,0.08)] space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#2E5A44]">
+                    {pick(locale, {
+                      en: 'LOCAL BROWSER KEY · ZERO SERVER STORAGE',
+                      es: 'CLAVE EN TU NAVEGADOR · CERO SERVIDOR',
+                      zh: '密钥仅存本地浏览器 · 零服务端留存',
+                    })}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {PROVIDER_PRESETS.map((preset) => {
+                    const selected =
+                      byokDraft.provider === preset.provider &&
+                      (preset.provider === 'local' ||
+                        preset.provider === 'custom-agent' ||
+                        preset.provider === 'gemini' ||
+                        byokDraft.baseUrl === preset.baseUrl);
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          setByokDraft((prev) => ({
+                            ...prev,
+                            provider: preset.provider,
+                            baseUrl: preset.baseUrl || prev.baseUrl,
+                            chatModel: preset.chatModel,
+                            imageModel: preset.imageModel,
+                          }));
+                          setByokResult(null);
+                        }}
+                        className={`p-3 rounded-xl text-left transition-all cursor-pointer ${
+                          selected
+                            ? 'bg-[#141312] text-white shadow-sm'
+                            : 'bg-[#141312]/[0.04] hover:bg-[#141312]/[0.08] text-[#141312]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-mono-tech text-[9.5px] opacity-75">
+                            {preset.badge}
+                          </span>
+                          {preset.keyUrl && (
+                            <a
+                              href={preset.keyUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="opacity-70 hover:opacity-100"
+                            >
+                              <ArrowUpRight className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                        <p className="text-xs font-medium mt-1">
+                          {locale === 'zh' ? preset.nameZh : preset.name}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="space-y-3 pt-1">
+                  <div>
+                    <label className="block font-mono-tech text-[10px] uppercase text-[#6E6960] mb-1">
+                      {pick(locale, {
+                        en: 'Studio Handle',
+                        es: 'Firma de Estudio',
+                        zh: '设计师署名',
+                      })}
+                    </label>
+                    <input
+                      type="text"
+                      value={byokDraft.authorHandle}
+                      onChange={(e) =>
+                        setByokDraft({ ...byokDraft, authorHandle: e.target.value })
+                      }
+                      placeholder="@your_studio"
+                      className="w-full px-3.5 py-2 rounded-xl bg-[#FAF8F4] text-xs font-mono-tech focus:outline-none ring-1 ring-[#141312]/10 focus:ring-[#141312]"
+                    />
+                  </div>
+
+                  {(byokDraft.provider === 'gemini' ||
+                    byokDraft.provider === 'openai-compatible') && (
+                    <>
+                      <div>
+                        <label className="block font-mono-tech text-[10px] uppercase text-[#6E6960] mb-1">
+                          API Key
+                        </label>
+                        <input
+                          type="password"
+                          value={byokDraft.apiKey}
+                          onChange={(e) =>
+                            setByokDraft({ ...byokDraft, apiKey: e.target.value })
+                          }
+                          placeholder={byokDraft.provider === 'gemini' ? 'AIzaSy...' : 'sk-...'}
+                          className="w-full px-3.5 py-2 rounded-xl bg-[#FAF8F4] text-xs font-mono-tech focus:outline-none ring-1 ring-[#141312]/10 focus:ring-[#141312]"
+                        />
+                      </div>
+                      {byokDraft.provider === 'openai-compatible' && (
+                        <div>
+                          <label className="block font-mono-tech text-[10px] uppercase text-[#6E6960] mb-1">
+                            API Base URL
+                          </label>
+                          <input
+                            type="url"
+                            value={byokDraft.baseUrl}
+                            onChange={(e) =>
+                              setByokDraft({ ...byokDraft, baseUrl: e.target.value })
+                            }
+                            placeholder="https://api.openai.com/v1"
+                            className="w-full px-3.5 py-2 rounded-xl bg-[#FAF8F4] text-xs font-mono-tech focus:outline-none ring-1 ring-[#141312]/10 focus:ring-[#141312]"
+                          />
+                        </div>
+                      )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block font-mono-tech text-[10px] uppercase text-[#6E6960] mb-1">
+                            Chat Model
+                          </label>
+                          <input
+                            type="text"
+                            value={byokDraft.chatModel}
+                            onChange={(e) =>
+                              setByokDraft({ ...byokDraft, chatModel: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-xl bg-[#FAF8F4] text-xs font-mono-tech focus:outline-none ring-1 ring-[#141312]/10 focus:ring-[#141312]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-mono-tech text-[10px] uppercase text-[#6E6960] mb-1">
+                            Image Model
+                          </label>
+                          <input
+                            type="text"
+                            value={byokDraft.imageModel}
+                            onChange={(e) =>
+                              setByokDraft({ ...byokDraft, imageModel: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-xl bg-[#FAF8F4] text-xs font-mono-tech focus:outline-none ring-1 ring-[#141312]/10 focus:ring-[#141312]"
+                          />
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {byokDraft.provider === 'custom-agent' && (
+                    <div>
+                      <label className="block font-mono-tech text-[10px] uppercase text-[#6E6960] mb-1">
+                        Custom Agent Endpoint URL
+                      </label>
+                      <input
+                        type="url"
+                        value={byokDraft.customAgentUrl}
+                        onChange={(e) =>
+                          setByokDraft({ ...byokDraft, customAgentUrl: e.target.value })
+                        }
+                        placeholder="https://your-agent.example.com/fashion-talk"
+                        className="w-full px-3.5 py-2 rounded-xl bg-[#FAF8F4] text-xs font-mono-tech focus:outline-none ring-1 ring-[#141312]/10 focus:ring-[#141312]"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {byokResult && (
+                  <div
+                    className={`p-3 rounded-xl text-xs flex items-start gap-2 ${
+                      byokResult.ok
+                        ? 'bg-[#2E5A44]/[0.08] text-[#2E5A44]'
+                        : 'bg-red-50 text-red-800'
+                    }`}
+                  >
+                    {byokResult.ok ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                    ) : (
+                      <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    )}
+                    <span>{byokResult.message}</span>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onSaveConfig(byokDraft)}
+                    className="px-5 py-2.5 rounded-full bg-[#141312] hover:bg-[#B83324] text-white text-xs font-medium transition-colors cursor-pointer"
+                  >
+                    {pick(locale, {
+                      en: 'Save Settings',
+                      es: 'Guardar Ajustes',
+                      zh: '保存配置',
+                    })}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={testingByok}
+                    onClick={async () => {
+                      setTestingByok(true);
+                      setByokResult(null);
+                      onSaveConfig(byokDraft);
+                      const res = await testByokConnection(byokDraft, locale);
+                      setByokResult(res);
+                      setTestingByok(false);
+                    }}
+                    className="px-4 py-2.5 rounded-full bg-[#141312]/[0.06] hover:bg-[#141312]/[0.12] text-[#141312] text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    {testingByok && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>
+                      {pick(locale, {
+                        en: testingByok ? 'Testing…' : 'Test Connection',
+                        es: testingByok ? 'Probando…' : 'Probar Conexión',
+                        zh: testingByok ? '测试中…' : '测试连接',
+                      })}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
         </div>
       </div>

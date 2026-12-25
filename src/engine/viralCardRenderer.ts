@@ -9,6 +9,7 @@ import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import { Locale } from '../types/fashion';
 import type { HeightCityCapsuleResult } from './capsuleEngine';
+import type { BestieDuelResult } from './duelEngine';
 import type { SilhouettePassport } from './fitPassportEngine';
 import { cmToFeetInches } from './fitPhysics';
 import type { StoreFitVerdictResult } from './storeFitVerdictEngine';
@@ -494,6 +495,197 @@ export async function renderStoreFitVerdictPng(
       en: 'Paste any store size chart before buying → fashiontalk.app/fit',
       es: 'Pega cualquier guía de tallas antes de comprar → fashiontalk.app/fit',
       zh: '买前贴尺码 1 秒测拖地与最佳码数 → fashiontalk.app/fit',
+    }),
+    136,
+    1201,
+  );
+
+  return canvas.toDataURL('image/png');
+}
+
+export async function renderBestieDuelPng(
+  duel: BestieDuelResult,
+  locale: Locale,
+): Promise<string> {
+  if (typeof document === 'undefined') return '';
+  const canvas = document.createElement('canvas');
+  const W = 1080;
+  const H = 1350;
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  ctx.fillStyle = '#F2F1ED';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = '#FAF9F7';
+  ctx.beginPath();
+  ctx.roundRect(48, 48, W - 96, H - 96, 36);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(24,24,26,0.1)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#A64636';
+  ctx.font = '600 22px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText(
+    pick(locale, {
+      en: 'FASHION TALK · BESTIE HEIGHT PROPORTION DUEL',
+      es: 'FASHION TALK · DUELO DE ESTATURA ENTRE AMIGAS',
+      zh: 'FASHION TALK · 闺蜜身高差同款上身落点 PK',
+    }),
+    96,
+    124,
+  );
+
+  const { spec, verdictA, verdictB } = duel;
+  ctx.fillStyle = '#18181A';
+  ctx.font = '600 50px Georgia, "Times New Roman", serif';
+  ctx.fillText(
+    `${spec.heightACm}cm vs ${spec.heightBCm}cm · ${spec.garmentLengthCm}cm ${spec.category.toUpperCase()}`,
+    96,
+    206,
+  );
+
+  ctx.fillStyle = '#2D5944';
+  ctx.font = '600 24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+  ctx.fillText(duel.compatibilityHeadline.slice(0, 56), 96, 260);
+
+  const boxY = 304;
+  const boxH = 564;
+  const floorY = boxY + boxH - 46;
+  ctx.fillStyle = '#EFECE5';
+  ctx.beginPath();
+  ctx.roundRect(96, boxY, W - 192, boxH, 28);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(24,24,26,0.22)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(136, floorY);
+  ctx.lineTo(W - 136, floorY);
+  ctx.stroke();
+
+  const drawFriend = (
+    centerX: number,
+    heightCm: number,
+    hemRatio: number,
+    clearanceCm: number,
+    label: string,
+    zoneLabel: string,
+    colColor: string,
+  ) => {
+    const bodyPx = Math.round((heightCm / 192) * (boxH - 132));
+    const headTopY = floorY - bodyPx;
+    const shoulderY = headTopY + Math.round(bodyPx * 0.185);
+    const spanPx = floorY - shoulderY;
+    const hemY = Math.min(floorY + 18, shoulderY + Math.round(spanPx * Math.min(1.06, hemRatio)));
+
+    ctx.strokeStyle = 'rgba(24,24,26,0.24)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(centerX, headTopY + 18, 16, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(centerX, headTopY + 36);
+    ctx.lineTo(centerX, floorY);
+    ctx.stroke();
+
+    ctx.fillStyle = colColor;
+    ctx.globalAlpha = 0.18;
+    ctx.beginPath();
+    ctx.roundRect(centerX - 72, shoulderY, 144, Math.max(40, hemY - shoulderY), 14);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = colColor;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.moveTo(centerX - 108, hemY);
+    ctx.lineTo(centerX + 108, hemY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = '#18181A';
+    ctx.font = '700 22px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, centerX, boxY + 46);
+
+    ctx.fillStyle = colColor;
+    ctx.font = '600 20px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.fillText(zoneLabel, centerX, Math.min(floorY - 14, hemY - 10));
+
+    const clrTxt =
+      clearanceCm >= 0 ? `+${clearanceCm}cm floor gap` : `Drags ${Math.abs(clearanceCm)}cm`;
+    ctx.fillStyle = '#55534E';
+    ctx.font = '600 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(clrTxt, centerX, floorY + 30);
+    ctx.textAlign = 'left';
+  };
+
+  const labelA = `${(spec.nameA || pick(locale, { en: 'FRIEND A', es: 'AMIGA A', zh: '我' })).toUpperCase()} · ${spec.heightACm}cm (${cmToFeetInches(spec.heightACm)})`;
+  const labelB = `${(spec.nameB || pick(locale, { en: 'FRIEND B', es: 'AMIGA B', zh: '闺蜜' })).toUpperCase()} · ${spec.heightBCm}cm (${cmToFeetInches(spec.heightBCm)})`;
+
+  drawFriend(
+    330,
+    spec.heightACm,
+    verdictA.buyerHemRatio,
+    verdictA.floorClearanceCm,
+    labelA,
+    verdictA.buyerZoneLabel,
+    verdictA.decision === 'buy' ? '#2D5944' : '#A64636',
+  );
+  drawFriend(
+    750,
+    spec.heightBCm,
+    verdictB.buyerHemRatio,
+    verdictB.floorClearanceCm,
+    labelB,
+    verdictB.buyerZoneLabel,
+    verdictB.decision === 'buy' ? '#2D5944' : '#8C5A1B',
+  );
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.roundRect(96, 906, W - 192, 184, 24);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(24,24,26,0.08)';
+  ctx.stroke();
+
+  ctx.fillStyle = '#A64636';
+  ctx.font = '700 22px ui-monospace, SFMono-Regular, Menlo, monospace';
+  const sweetText = duel.sharedSweetSpotCm
+    ? pick(locale, {
+        en: `SHARED CLOSET SWEET-SPOT: ${duel.sharedSweetSpotCm[0]}–${duel.sharedSweetSpotCm[1]} CM (${duel.absFloorClearanceDiffCm} CM HEM SHIFT)`,
+        es: `LARGO COMPARTIBLE IDEAL: ${duel.sharedSweetSpotCm[0]}–${duel.sharedSweetSpotCm[1]} CM`,
+        zh: `两人共穿黄金衣长区间：${duel.sharedSweetSpotCm[0]}–${duel.sharedSweetSpotCm[1]} CM（落差 ${duel.absFloorClearanceDiffCm} CM）`,
+      })
+    : pick(locale, {
+        en: `HEM SHIFT: ${duel.absFloorClearanceDiffCm} CM BETWEEN ${spec.heightACm}CM & ${spec.heightBCm}CM`,
+        es: `DIFERENCIA DE CAÍDA: ${duel.absFloorClearanceDiffCm} CM`,
+        zh: `同款衣长在两人身上落差 ${duel.absFloorClearanceDiffCm} CM · 建议分选 Petite / Tall 版`,
+      });
+  ctx.fillText(sweetText.slice(0, 62), 132, 968);
+
+  ctx.fillStyle = '#18181A';
+  ctx.font = '500 24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+  ctx.fillText(duel.compatibilitySummary.slice(0, 58), 132, 1028);
+
+  ctx.fillStyle = '#18181A';
+  ctx.beginPath();
+  ctx.roundRect(96, 1146, W - 192, 92, 46);
+  ctx.fill();
+
+  ctx.fillStyle = '#FAF9F7';
+  ctx.font = '600 24px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText(
+    pick(locale, {
+      en: 'Test your height vs your bestie → fashiontalk.app/duel',
+      es: 'Compara tu estatura con tu amiga → fashiontalk.app/duel',
+      zh: '测你和闺蜜穿同款的落点差 → fashiontalk.app/duel',
     }),
     136,
     1201,

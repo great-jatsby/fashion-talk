@@ -299,3 +299,121 @@ export function parseCapsuleSpecFromSearch(search: string): CapsuleSpec | null {
     ownerName: sp.get('n') ?? undefined,
   });
 }
+
+// ---------------------------------------------------------------------------
+// 4. Zero-Dependency Calling Card Preview Token Handle Reader (`?c=<b64url>`)
+//    Avoids pulling `SEED_GALLERY` (35 KB) & `STUDIO_PREVIEW_PRESETS` (12 KB)
+//    into the critical first-paint router bundle.
+// ---------------------------------------------------------------------------
+
+export function peekCardPreviewHandle(token?: string | null): string | null {
+  if (!token) return null;
+  const trimmed = token.trim();
+  if (!trimmed || trimmed.length > 2400) return null;
+  try {
+    const normalized = trimmed.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
+    const binary = atob(normalized + pad);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const raw = new TextDecoder().decode(bytes);
+    const parsed = JSON.parse(raw) as { v?: number; h?: string; n?: string } | null;
+    if (!parsed || parsed.v !== 1 || typeof parsed.n !== 'string') return null;
+    const candidate = (parsed.h || parsed.n || '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/^@+/, '')
+      .replace(/[^a-z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 24)
+      .replace(/^_+|_+$/g, '');
+    if (!candidate) return 'atelier_sora';
+    return candidate.length < 3 ? `${candidate}_atelier`.slice(0, 24) : candidate;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 5. Bestie Height Duel (/duel) URL Codec (Invariant I-32)
+// ---------------------------------------------------------------------------
+
+export interface BestieDuelSpec {
+  heightACm: number;
+  heightBCm: number;
+  category: StoreFitCategory;
+  garmentLengthCm: number;
+  nameA?: string;
+  nameB?: string;
+}
+
+export function sanitizeDuelSpec(raw: Partial<BestieDuelSpec>): BestieDuelSpec {
+  const category: StoreFitCategory =
+    raw.category && VALID_STORE_CATEGORIES.has(raw.category) ? raw.category : 'coat';
+  const rawA = Number(raw.heightACm);
+  const heightACm = Number.isFinite(rawA) ? Math.min(205, Math.max(145, Math.round(rawA))) : 158;
+  const rawB = Number(raw.heightBCm);
+  const heightBCm = Number.isFinite(rawB)
+    ? Math.min(205, Math.max(145, Math.round(rawB)))
+    : heightACm <= 165
+      ? 174
+      : 158;
+  const rawLen = Number(raw.garmentLengthCm);
+  const garmentLengthCm = Number.isFinite(rawLen)
+    ? Math.min(155, Math.max(36, Math.round(rawLen)))
+    : STORE_CATEGORY_DEFAULT_LENGTH[category];
+
+  const cleanNameA = (raw.nameA || '')
+    .replace(/[\r\n<>]+/g, '')
+    .trim()
+    .slice(0, 16)
+    .trim();
+  const cleanNameB = (raw.nameB || '')
+    .replace(/[\r\n<>]+/g, '')
+    .trim()
+    .slice(0, 16)
+    .trim();
+
+  return {
+    heightACm,
+    heightBCm,
+    category,
+    garmentLengthCm,
+    nameA: cleanNameA || undefined,
+    nameB: cleanNameB || undefined,
+  };
+}
+
+export function buildDuelShareUrl(rawSpec: Partial<BestieDuelSpec>, origin: string): string {
+  const s = sanitizeDuelSpec(rawSpec);
+  const base = (origin || 'https://fashiontalk.app').replace(/\/+$/, '');
+  const sp = new URLSearchParams();
+  sp.set('a', String(s.heightACm));
+  sp.set('b', String(s.heightBCm));
+  sp.set('cat', s.category);
+  sp.set('cm', String(s.garmentLengthCm));
+  if (s.nameA) sp.set('na', s.nameA);
+  if (s.nameB) sp.set('nb', s.nameB);
+  return `${base}/duel?${sp.toString()}`;
+}
+
+export function parseDuelSpecFromSearch(search: string): BestieDuelSpec | null {
+  const sp = new URLSearchParams(search || '');
+  const hasSignal = sp.has('a') || sp.has('b') || sp.has('h1') || sp.has('h2');
+  if (!hasSignal) return null;
+  const rawA = sp.get('a') ?? sp.get('h1');
+  const rawB = sp.get('b') ?? sp.get('h2');
+  const rawLen = sp.get('cm') ?? sp.get('len');
+  return sanitizeDuelSpec({
+    heightACm: rawA !== null && rawA !== '' ? Number(rawA) : undefined,
+    heightBCm: rawB !== null && rawB !== '' ? Number(rawB) : undefined,
+    category: (sp.get('cat') as StoreFitCategory | null) ?? undefined,
+    garmentLengthCm: rawLen !== null && rawLen !== '' ? Number(rawLen) : undefined,
+    nameA: sp.get('na') ?? undefined,
+    nameB: sp.get('nb') ?? undefined,
+  });
+}

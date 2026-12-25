@@ -5,13 +5,9 @@ import {
   Locale,
   UserFitProfile,
 } from '../types/fashion';
+import { DEFAULT_FIT_PROFILE } from './fitDefaults';
 
-export const DEFAULT_FIT_PROFILE: UserFitProfile = {
-  heightCm: 168,
-  unit: 'cm',
-  build: 'balanced',
-  fitPref: 'relaxed',
-};
+export { DEFAULT_FIT_PROFILE };
 
 export interface MaterialPhysics {
   weightGsm: number;
@@ -90,10 +86,32 @@ export function extractFitProfileFromUtterance(
   const lower = normalizeMeasurementTypography(utterance).toLowerCase();
   const updates: Partial<UserFitProfile> = {};
 
+  // Scrub currency prices ($158, ¥168, 168元, 180 USD) and fabric GSM weights (165gsm, 180 gsm, 190g, 180克)
+  // BEFORE scanning [145, 205] height numbers so "$158 slim fit blazer" or "180gsm linen shirt size"
+  // NEVER mutates `heightCm` (Invariant I-31 / Bug B38 Fix)!
+  const scrubbedForHeight = lower
+    .replace(/(?:[$¥￥€£]|(?:usd|rmb|cny|eur|gbp|hkd|twd|jpy|price|售价)\s*)\d{2,4}(?:\.\d+)?/gi, ' ')
+    .replace(
+      /\b\d{2,4}(?:\.\d+)?\s*(?:gsm|g\/m2|g\/㎡|g\b|克重|克|oz\b|%|元|块|刀|usd|rmb|cny|eur|gbp|hkd|pcs|件|支)/gi,
+      ' ',
+    );
+
   // Match height in cm across full [145, 205] domain (e.g. 158cm, 163 cm, 203cm, 身高163, mido 165)
-  const cmMatch = lower.match(/(?:^|\D)(14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)?(?:\D|$)/);
-  if (cmMatch && /(?:cm|厘米|公分|身高|height|mido|tall|矮|高|穿|fit|size|尺码)/i.test(lower)) {
-    const val = Number(cmMatch[1]);
+  const explicitCmMatch = scrubbedForHeight.match(
+    /(?:(?:身高|height|mido|i'm|i am|im)\s*(14[5-9]|1[5-9]\d|20[0-5])\b|(?:^|\D)(14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)(?:\b|$))/i,
+  );
+  const contextualCmMatch = scrubbedForHeight.match(
+    /(?:^|\D)(14[5-9]|1[5-9]\d|20[0-5])(?:\D|$)/,
+  );
+  const rawCmStr =
+    explicitCmMatch?.[1] ??
+    explicitCmMatch?.[2] ??
+    (/(?:身高|height|mido|tall|矮|高|穿|fit|size|尺码)/i.test(scrubbedForHeight)
+      ? contextualCmMatch?.[1]
+      : undefined);
+
+  if (rawCmStr) {
+    const val = Number(rawCmStr);
     if (val >= 145 && val <= 205) {
       updates.heightCm = val;
       updates.unit = 'cm';

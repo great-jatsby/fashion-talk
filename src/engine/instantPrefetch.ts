@@ -14,6 +14,7 @@ export type PrefetchTargetId =
   | 'fit-passport'
   | 'store-fit'
   | 'capsule'
+  | 'duel'
   | 'support'
   | 'demo'
   | 'auth'
@@ -32,6 +33,7 @@ const CHUNK_LOADERS: Record<PrefetchTargetId, () => Promise<unknown>> = {
   'fit-passport': () => import('../components/FitPassportModal'),
   'store-fit': () => import('../components/StoreFitVerdictModal'),
   capsule: () => import('../components/CapsuleWardrobeModal'),
+  duel: () => import('../components/BestieDuelModal'),
   support: () => import('../components/SupportProjectModal'),
   demo: () => import('../components/DemoReelModal'),
   auth: () => import('../components/AuthModal'),

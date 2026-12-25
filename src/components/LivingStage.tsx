@@ -25,6 +25,7 @@ import {
 import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import { STUDIO_PREVIEW_PRESETS, StudioCardPreviewDraft } from '../engine/cardPreviewCodec';
+import { BestieDuelSpec, evaluateBestieDuel } from '../engine/duelEngine';
 import { computeSilhouettePassport } from '../engine/fitPassportEngine';
 import { cmToFeetInches, evaluateGarmentFit, FitEvaluationResult } from '../engine/fitPhysics';
 import { prefetchChunk } from '../engine/instantPrefetch';
@@ -114,6 +115,129 @@ function summarizeDesignPointLine(design: FashionDesign, locale: Locale): string
   return formatted;
 }
 
+interface GalleryPieceCardProps {
+  item: FashionDesign;
+  liked: boolean;
+  locale: Locale;
+  fitHeightCm: number;
+  fitBuild: UserFitProfile['build'];
+  fitPref: UserFitProfile['fitPref'];
+  fitUnit: UserFitProfile['unit'];
+  onOpenLook: (look: FashionDesign) => void;
+  onToggleLike: (look: FashionDesign) => void;
+}
+
+const GalleryPieceCard = React.memo<GalleryPieceCardProps>(
+  ({
+    item,
+    liked,
+    locale,
+    fitHeightCm,
+    fitBuild,
+    fitPref,
+    fitUnit,
+    onOpenLook,
+    onToggleLike,
+  }) => {
+    const vis = resolveArtDirectionVisual(item);
+    const title = getLocalizedTitle(item, locale);
+    const designLine = summarizeDesignPointLine(item, locale);
+    const itemFit = evaluateGarmentFit(
+      item,
+      { heightCm: fitHeightCm, build: fitBuild, fitPref, unit: fitUnit },
+      locale,
+    );
+    return (
+      <article
+        onPointerEnter={() => {
+          preloadImageUrl(vis.imageUrl);
+          prefetchChunk('studio-workbench');
+        }}
+        onClick={() => onOpenLook(item)}
+        className="ft-gallery-card group cursor-pointer flex flex-col space-y-3"
+      >
+        <div className="relative aspect-[3/4] rounded-[8px] overflow-hidden ft-wash transition-all duration-500 ease-out group-hover:-translate-y-1 shadow-[0_14px_36px_-22px_rgba(17,17,17,0.18)]">
+          <GarmentImage
+            src={vis.thumbnailUrl}
+            fallbackSrc={vis.imageUrl}
+            alt={title}
+            label={title}
+            primaryHex={item.dna.palette[0]?.hex}
+            secondaryHex={item.dna.palette[1]?.hex}
+            cssFilter={vis.cssFilter}
+            className="w-full h-full object-cover object-top transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+          />
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleLike(item);
+            }}
+            aria-label="Save design"
+            className={`absolute top-3 right-3 w-8 h-8 rounded-full backdrop-blur-md flex items-center justify-center transition-all cursor-pointer ${
+              liked
+                ? 'bg-[#B54332] text-white'
+                : 'bg-white/85 text-[#111111] opacity-85 group-hover:opacity-100 hover:bg-[#111111] hover:text-white'
+            }`}
+          >
+            <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-current' : ''}`} />
+          </button>
+
+          <div className="absolute inset-x-2 bottom-2.5 flex items-center justify-between gap-1.5 pointer-events-none">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#111111]/78 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-medium max-w-full truncate">
+              <span className="sm:hidden">
+                {pick(locale, {
+                  en: `4 Points · ${itemFit.confidenceScore}% Fit`,
+                  es: `4 Puntos · ${itemFit.confidenceScore}%`,
+                  zh: `4处设计点 · ${itemFit.confidenceScore}%`,
+                })}
+              </span>
+              <span className="hidden sm:inline sm:group-hover:hidden">
+                {pick(locale, {
+                  en: `4 Design Points · ${itemFit.confidenceScore}% Fit`,
+                  es: `4 Detalles · ${itemFit.confidenceScore}% Fit`,
+                  zh: `4 处可改设计点 · ${itemFit.confidenceScore}% 适配`,
+                })}
+              </span>
+              <span className="hidden sm:group-hover:inline">
+                {pick(locale, {
+                  en: 'See design points & iterate',
+                  es: 'Ver detalles y editar',
+                  zh: '点开看设计点并改款',
+                })}
+              </span>
+              <ArrowRight className="w-3 h-3 opacity-80 shrink-0" />
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-1 px-0.5">
+          <div className="flex items-center justify-between text-[10.5px] font-mono-tech ft-muted">
+            <span>{item.issueCode}</span>
+            <span>{item.authorHandle}</span>
+          </div>
+          <div className="flex items-start justify-between gap-2">
+            <h2 className="font-couture text-[18px] sm:text-[20px] font-medium group-hover:text-[var(--signal-vermilion)] transition-colors leading-snug">
+              {title}
+            </h2>
+            <div className="flex items-center gap-1 pt-1.5 shrink-0">
+              {item.dna.palette.slice(0, 3).map((sw) => (
+                <span
+                  key={sw.hex}
+                  className="w-2.5 h-2.5 rounded-full ring-1 ring-current/15"
+                  style={{ backgroundColor: sw.hex }}
+                />
+              ))}
+            </div>
+          </div>
+          <p className="text-[12px] ft-secondary truncate">{designLine}</p>
+        </div>
+      </article>
+    );
+  },
+);
+
 export interface LivingStageProps {
   feedLooks: FashionDesign[];
   activeDraft: FashionDesign | null;
@@ -148,8 +272,10 @@ export interface LivingStageProps {
   onOpenDemoModal?: () => void;
   onOpenQuickLaunch?: (tab?: QuickstartTab, lookSlug?: string) => void;
   onOpenFitPassport?: () => void;
-  onOpenStoreFitVerdict?: (specOverride?: StoreFitSpec) => void;
+  onOpenStoreFitVerdict?: (specOverride?: StoreFitSpec, rawChartText?: string) => void;
   onOpenCapsuleBuilder?: () => void;
+  onOpenBestieDuel?: (specOverride?: BestieDuelSpec) => void;
+  onOpenToolDeepLink?: (tool: 'fit' | 'twin' | 'capsule' | 'duel', search: string) => void;
   onOpenDesignerCard: (handle: string, openStoreKit?: boolean) => void;
   onOpenPreviewCard?: (draft: StudioCardPreviewDraft) => void;
   onImportShareInput?: (raw: string) => boolean;
@@ -201,6 +327,8 @@ export const LivingStage: React.FC<LivingStageProps> = ({
   onOpenFitPassport,
   onOpenStoreFitVerdict,
   onOpenCapsuleBuilder,
+  onOpenBestieDuel,
+  onOpenToolDeepLink,
   onOpenDesignerCard,
   onOpenPreviewCard,
   onImportShareInput,
@@ -212,6 +340,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [editorialIssueFilter, setEditorialIssueFilter] = useState<EditorialIssueId | 'all'>('all');
+  const [quickHeightTrayOpen, setQuickHeightTrayOpen] = useState(false);
   const [selectedLookId, setSelectedLookId] = useState<string | null>(focusLookId ?? null);
   const [initialStudioCanvasMode, setInitialStudioCanvasMode] = useState<'photo' | 'flat' | 'compare'>('photo');
   const [newDesignOpen, setNewDesignOpen] = useState(false);
@@ -410,6 +539,11 @@ export const LivingStage: React.FC<LivingStageProps> = ({
     );
   }, [omniboxIntent, fitProfile.build, feedLooks, locale]);
 
+  const inlineBestieDuel = useMemo(() => {
+    if (omniboxIntent.kind !== 'bestie-duel') return null;
+    return evaluateBestieDuel(omniboxIntent.duelSpec, feedLooks, locale, fitProfile.unit);
+  }, [omniboxIntent, feedLooks, locale, fitProfile.unit]);
+
   // O(1) WeakMap pre-indexed gallery search
   const filteredGallery = useMemo(() => {
     const issueScoped = filterLooksByEditorialIssue(feedLooks, editorialIssueFilter);
@@ -418,11 +552,13 @@ export const LivingStage: React.FC<LivingStageProps> = ({
         ? omniboxIntent.residualSearchQuery
         : omniboxIntent.kind === 'store-size-chart'
           ? omniboxIntent.filterQuery
-          : omniboxIntent.kind === 'studio-handle'
+          : omniboxIntent.kind === 'bestie-duel'
             ? omniboxIntent.filterQuery
-            : omniboxIntent.kind === 'search-or-create'
+            : omniboxIntent.kind === 'studio-handle'
               ? omniboxIntent.filterQuery
-              : '';
+              : omniboxIntent.kind === 'search-or-create'
+                ? omniboxIntent.filterQuery
+                : '';
 
     return issueScoped.filter((item) => {
       if (!matchesCategoryFilter(item, categoryFilter)) return false;
@@ -479,6 +615,21 @@ export const LivingStage: React.FC<LivingStageProps> = ({
   // =========================================================================
   // MODE B: LAZY-LOADED FOCUSED STUDIO WORKBENCH
   // =========================================================================
+  if (selectedLookId && !activeLook && feedLooks.length === 0) {
+    return (
+      <div className="max-w-[1320px] mx-auto px-4 sm:px-10 py-24 flex items-center justify-center gap-2.5 text-xs ft-muted">
+        <Loader2 className="w-4 h-4 animate-spin" />
+        <span>
+          {pick(locale, {
+            en: 'Opening Design Studio…',
+            es: 'Abriendo Estudio…',
+            zh: '正在进入改款工作台…',
+          })}
+        </span>
+      </div>
+    );
+  }
+
   if (isInStudio && activeLook) {
     return (
       <Suspense
@@ -656,6 +807,14 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  onPaste={(e) => {
+                    const clip = e.clipboardData?.getData('text/plain');
+                    // Preserve multi-line/tab table pastes that HTML5 <input type="text"> would strip!
+                    if (clip && /[\r\n\t]/.test(clip)) {
+                      e.preventDefault();
+                      setSearchQuery(clip);
+                    }
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && omniboxIntent.kind === 'search-or-create' && filteredGallery.length === 0) {
                       const base = feedLooks[0];
@@ -739,6 +898,17 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setSearchQuery('158 vs 174 coat 118cm')}
+                  className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer"
+                >
+                  {pick(locale, {
+                    en: '158 vs 174cm Duel',
+                    es: 'Duelo 158 vs 174cm',
+                    zh: '158 vs 174 闺蜜对比',
+                  })}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setSearchQuery('@atelier_sora')}
                   className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer font-mono-tech"
                 >
@@ -798,6 +968,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                         inlineMultiSizeSummary
                           ? inlineMultiSizeSummary.winningRow.spec
                           : omniboxIntent.spec,
+                        omniboxIntent.rawChartText,
                       )
                     }
                     className="text-xs font-medium text-[var(--signal-vermilion)] hover:underline inline-flex items-center gap-1 cursor-pointer"
@@ -811,6 +982,59 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                     </span>
                   </button>
                 )}
+              </div>
+            )}
+
+            {inlineBestieDuel && omniboxIntent.kind === 'bestie-duel' && (
+              <div className="rounded-2xl ft-card p-3.5 border border-[var(--signal-vermilion)]/35 space-y-2 animate-page-enter">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[var(--ink)]">
+                    {inlineBestieDuel.compatibilityHeadline}
+                  </span>
+                  <span className="font-mono-tech text-[10.5px] ft-muted shrink-0">
+                    {inlineBestieDuel.spec.heightACm} vs {inlineBestieDuel.spec.heightBCm}cm
+                  </span>
+                </div>
+                <p className="text-[11.5px] ft-secondary leading-relaxed">
+                  {inlineBestieDuel.compatibilitySummary}
+                </p>
+                {onOpenBestieDuel && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenBestieDuel(inlineBestieDuel.spec)}
+                    className="text-xs font-medium text-[var(--signal-vermilion)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>
+                      {pick(locale, {
+                        en: 'Open Interactive Bestie Duel & Save 4:5 Card (/duel) →',
+                        es: 'Abrir Duelo con Amiga y Tarjeta 4:5 (/duel) →',
+                        zh: '打开闺蜜同款对比器并导出 4:5 对比图 (/duel) →',
+                      })}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {omniboxIntent.kind === 'tool-deep-link' && onOpenToolDeepLink && (
+              <div className="rounded-2xl ft-card p-3.5 flex items-center justify-between gap-2 text-xs animate-page-enter">
+                <span className="ft-secondary truncate">
+                  {pick(locale, {
+                    en: `Shared /${omniboxIntent.tool} link detected — open directly:`,
+                    es: `Enlace /${omniboxIntent.tool} detectado — abrir al instante:`,
+                    zh: `识别到 /${omniboxIntent.tool} 分享链接，可直接打开：`,
+                  })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenToolDeepLink(omniboxIntent.tool, omniboxIntent.search);
+                    setSearchQuery('');
+                  }}
+                  className="px-3 py-1.5 rounded-full ft-btn-primary text-[11px] font-medium cursor-pointer shrink-0"
+                >
+                  {pick(locale, { en: 'Open Now →', es: 'Abrir →', zh: '立即打开 →' })}
+                </button>
               </div>
             )}
 
@@ -1187,20 +1411,68 @@ export const LivingStage: React.FC<LivingStageProps> = ({
           {onOpenFitPassport && (
             <button
               type="button"
-              onClick={onOpenFitPassport}
-              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] text-[11px] font-mono-tech ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer shrink-0"
+              onClick={() => setQuickHeightTrayOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] text-[11px] font-mono-tech ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer shrink-0"
             >
               <TailorRuleIcon className="w-3.5 h-3.5 text-[var(--signal-sage)] shrink-0" />
               <span>
                 {pick(locale, {
-                  en: `Fit: ${effectiveGalleryFitProfile.heightCm} cm`,
-                  es: `Ajuste: ${effectiveGalleryFitProfile.heightCm} cm`,
-                  zh: `按 ${effectiveGalleryFitProfile.heightCm} cm 测算`,
+                  en: `${effectiveGalleryFitProfile.heightCm} cm`,
+                  es: `${effectiveGalleryFitProfile.heightCm} cm`,
+                  zh: `${effectiveGalleryFitProfile.heightCm} cm`,
                 })}
               </span>
             </button>
           )}
         </div>
+
+        {/* 1-Tap Zero-Modal Height Quick-Calibration Tray (Mobile & Desktop) */}
+        {quickHeightTrayOpen && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-2xl ft-card text-[11.5px] animate-page-enter">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono-tech text-[10px] uppercase tracking-[0.12em] ft-muted mr-1">
+                {pick(locale, { en: 'Your Height:', es: 'Tu Altura:', zh: '一键换身高:' })}
+              </span>
+              {[155, 160, 165, 170, 175, 180].map((h) => {
+                const active = effectiveGalleryFitProfile.heightCm === h;
+                return (
+                  <button
+                    key={h}
+                    type="button"
+                    onClick={() =>
+                      onUpdateFitProfile({
+                        ...fitProfile,
+                        heightCm: h,
+                        build: h <= 160 ? 'petite' : h >= 178 ? 'tall' : fitProfile.build,
+                      })
+                    }
+                    className={`px-2.5 py-0.5 rounded-full font-mono-tech text-[11px] cursor-pointer ${
+                      active ? 'ft-btn-primary' : 'ft-pill'
+                    }`}
+                  >
+                    {h}cm
+                  </button>
+                );
+              })}
+            </div>
+            {onOpenFitPassport && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickHeightTrayOpen(false);
+                  onOpenFitPassport();
+                }}
+                className="text-[11px] font-medium text-[var(--signal-vermilion)] hover:underline cursor-pointer"
+              >
+                {pick(locale, {
+                  en: 'Full Passport (/twin) →',
+                  es: 'Pasaporte Completo →',
+                  zh: '完整衣长护照 (/twin) →',
+                })}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Tier 2: Dedicated Curated Editorial Issues Strip (Full width so issues never collide with categories) */}
         <div className="ft-scroll-strip flex lg:flex-wrap items-center gap-1.5 overflow-x-auto lg:overflow-visible no-scrollbar">
@@ -1311,7 +1583,16 @@ export const LivingStage: React.FC<LivingStageProps> = ({
       </section>
 
       {/* 3. Zero-Dead-End Gallery Grid (Instant Custom Generation when 0 items match!) */}
-      {filteredGallery.length === 0 ? (
+      {feedLooks.length === 0 && !searchQuery.trim() ? (
+        <section className="grid grid-cols-2 lg:grid-cols-3 gap-x-5 sm:gap-x-8 gap-y-10 sm:gap-y-14">
+          {[0, 1, 2, 3, 4, 5].map((idx) => (
+            <div key={idx} className="space-y-3 animate-pulse">
+              <div className="aspect-[3/4] rounded-[8px] ft-wash" />
+              <div className="h-4 w-2/3 rounded ft-wash" />
+            </div>
+          ))}
+        </section>
+      ) : filteredGallery.length === 0 ? (
         <div className="rounded-3xl ft-card p-10 sm:p-14 text-center space-y-4">
           <div className="space-y-1.5">
             <p className="font-couture text-2xl sm:text-3xl font-medium">
@@ -1365,102 +1646,20 @@ export const LivingStage: React.FC<LivingStageProps> = ({
         </div>
       ) : (
         <section className="grid grid-cols-2 lg:grid-cols-3 gap-x-5 sm:gap-x-8 gap-y-10 sm:gap-y-14">
-          {filteredGallery.map((item) => {
-            const vis = resolveArtDirectionVisual(item);
-            const title = getLocalizedTitle(item, locale);
-            const liked = likedIds.has(item.slug || item.id);
-            const designLine = summarizeDesignPointLine(item, locale);
-            const itemFit = evaluateGarmentFit(item, effectiveGalleryFitProfile, locale);
-            return (
-              <article
-                key={item.id}
-                onPointerEnter={() => {
-                  preloadImageUrl(vis.imageUrl);
-                  prefetchChunk('studio-workbench');
-                }}
-                onClick={() => handleOpenLook(item)}
-                className="ft-gallery-card group cursor-pointer flex flex-col space-y-3"
-              >
-                <div className="relative aspect-[3/4] rounded-[8px] overflow-hidden ft-wash transition-all duration-500 ease-out group-hover:-translate-y-1 shadow-[0_14px_36px_-22px_rgba(17,17,17,0.18)]">
-                  <GarmentImage
-                    src={vis.thumbnailUrl}
-                    fallbackSrc={vis.imageUrl}
-                    alt={title}
-                    label={title}
-                    primaryHex={item.dna.palette[0]?.hex}
-                    secondaryHex={item.dna.palette[1]?.hex}
-                    cssFilter={vis.cssFilter}
-                    className="w-full h-full object-cover object-top transition-transform duration-700 ease-out group-hover:scale-[1.03]"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggleLike(item);
-                    }}
-                    aria-label="Save design"
-                    className={`absolute top-3 right-3 w-8 h-8 rounded-full backdrop-blur-md flex items-center justify-center transition-all cursor-pointer ${
-                      liked
-                        ? 'bg-[#B54332] text-white'
-                        : 'bg-white/85 text-[#111111] opacity-85 group-hover:opacity-100 hover:bg-[#111111] hover:text-white'
-                    }`}
-                  >
-                    <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-current' : ''}`} />
-                  </button>
-
-                  <div className="absolute inset-x-2 bottom-2.5 flex items-center justify-between gap-1.5 pointer-events-none">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#111111]/78 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-medium max-w-full truncate">
-                      <span className="sm:hidden">
-                        {pick(locale, {
-                          en: `4 Points · ${itemFit.confidenceScore}% Fit`,
-                          es: `4 Puntos · ${itemFit.confidenceScore}%`,
-                          zh: `4处设计点 · ${itemFit.confidenceScore}%`,
-                        })}
-                      </span>
-                      <span className="hidden sm:inline sm:group-hover:hidden">
-                        {pick(locale, {
-                          en: `4 Design Points · ${itemFit.confidenceScore}% Fit`,
-                          es: `4 Detalles · ${itemFit.confidenceScore}% Fit`,
-                          zh: `4 处可改设计点 · ${itemFit.confidenceScore}% 适配`,
-                        })}
-                      </span>
-                      <span className="hidden sm:group-hover:inline">
-                        {pick(locale, {
-                          en: 'See design points & iterate',
-                          es: 'Ver detalles y editar',
-                          zh: '点开看设计点并改款',
-                        })}
-                      </span>
-                      <ArrowRight className="w-3 h-3 opacity-80 shrink-0" />
-                    </span>
-                  </div>
-                </div>
-
-                <div className="space-y-1 px-0.5">
-                  <div className="flex items-center justify-between text-[10.5px] font-mono-tech ft-muted">
-                    <span>{item.issueCode}</span>
-                    <span>{item.authorHandle}</span>
-                  </div>
-                  <div className="flex items-start justify-between gap-2">
-                    <h2 className="font-couture text-[18px] sm:text-[20px] font-medium group-hover:text-[var(--signal-vermilion)] transition-colors leading-snug">
-                      {title}
-                    </h2>
-                    <div className="flex items-center gap-1 pt-1.5 shrink-0">
-                      {item.dna.palette.slice(0, 3).map((sw) => (
-                        <span
-                          key={sw.hex}
-                          className="w-2.5 h-2.5 rounded-full ring-1 ring-current/15"
-                          style={{ backgroundColor: sw.hex }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <p className="text-[12px] ft-secondary truncate">{designLine}</p>
-                </div>
-              </article>
-            );
-          })}
+          {filteredGallery.map((item) => (
+            <GalleryPieceCard
+              key={item.id}
+              item={item}
+              liked={likedIds.has(item.slug || item.id)}
+              locale={locale}
+              fitHeightCm={effectiveGalleryFitProfile.heightCm}
+              fitBuild={effectiveGalleryFitProfile.build}
+              fitPref={effectiveGalleryFitProfile.fitPref}
+              fitUnit={effectiveGalleryFitProfile.unit}
+              onOpenLook={handleOpenLook}
+              onToggleLike={onToggleLike}
+            />
+          ))}
         </section>
       )}
 

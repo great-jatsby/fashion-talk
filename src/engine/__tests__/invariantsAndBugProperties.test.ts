@@ -93,9 +93,18 @@ import {
 } from '../fitPhysics';
 import {
   computeMastheadWidthBudget,
+  computeStudioStageOverlayBands,
   MastheadLayoutState,
   resolvePinTooltipPlacement,
 } from '../layoutBudget';
+import {
+  BestieDuelSpec,
+  buildDuelShareUrl,
+  evaluateBestieDuel,
+  parseBestieDuelText,
+  parseDuelSpecFromSearch,
+  sanitizeDuelSpec,
+} from '../duelEngine';
 import { classifyOmniboxInput, getDesignSearchHaystack } from '../omniboxEngine';
 import { applyPerimeterBackgroundMatte } from '../garmentCutout';
 import { extractDominantPaletteFromRgba } from '../imageOptimizer';
@@ -123,11 +132,13 @@ import {
   parseMultiSizeStoreTable,
   parseStoreFitSpecFromSearch,
   parseStoreSizeChartText,
+  resolveActiveMultiSizeSelection,
   resolveStoreFitInitialViewer,
   sanitizeStoreFitSpec,
   StoreFitCategory,
   StoreFitSpec,
 } from '../storeFitVerdictEngine';
+import { peekCardPreviewHandle } from '../urlSpecCodecs';
 import { getVisualProvenance, rankRecommendedStudios } from '../studioRecommender';
 import { toThumbnailUrl } from '../swrCache';
 import { resolvePrimaryNavDirection } from '../viewTransition';
@@ -2428,8 +2439,277 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
         const c1 = sanitizeCapsuleSpec({ ownerName: rawText });
         const c2 = sanitizeCapsuleSpec(c1);
         expect(c2).toEqual(c1);
+
+        const d1 = sanitizeDuelSpec({ nameA: rawText, nameB: rawText });
+        const d2 = sanitizeDuelSpec(d1);
+        expect(d2).toEqual(d1);
       }),
       { numRuns: 150 },
     );
+  });
+
+  it('I-29a & Bugs B34/B36 (C27): Universal 3-Format Multi-Size Table equivalence & Non-Length (Bust/Waist/Sleeve) Disjointness', () => {
+    const arbSizes = fc.uniqueArray(fc.constantFrom('XS', 'S', 'M', 'L', 'XL'), {
+      minLength: 2,
+      maxLength: 5,
+    });
+
+    fc.assert(
+      fc.property(
+        arbSizes,
+        fc.array(
+          fc.record({
+            bust: fc.integer({ min: 82, max: 126 }),
+            waist: fc.integer({ min: 62, max: 102 }),
+            shoulder: fc.integer({ min: 37, max: 54 }),
+            sleeve: fc.integer({ min: 52, max: 66 }),
+            length: fc.integer({ min: 48, max: 138 }),
+          }),
+          { minLength: 5, maxLength: 5 },
+        ),
+        (sizes, specs) => {
+          const rows = sizes.map((sz, i) => ({ sz, ...specs[i] }));
+
+          // 1) Column-Header Row Table (Bust & Waist BEFORE Back Length, Sleeve AFTER)
+          const rowHeaderTable = [
+            'Size | Bust | Waist | Shoulder Width | Back Length | Sleeve Length',
+            ...rows.map(
+              (r) => `${r.sz} | ${r.bust} | ${r.waist} | ${r.shoulder} | ${r.length} | ${r.sleeve}`,
+            ),
+          ].join('\n');
+
+          // 2) Transposed Size-Column Matrix (Sizes across top; Chest, Sleeve, Shoulder, Back Length down rows)
+          const transposedMatrix = [
+            `Measurement\t${rows.map((r) => r.sz).join('\t')}`,
+            `Chest\t${rows.map((r) => r.bust).join('\t')}`,
+            `Sleeve Length\t${rows.map((r) => r.sleeve).join('\t')}`,
+            `Shoulder\t${rows.map((r) => r.shoulder).join('\t')}`,
+            `Back Length\t${rows.map((r) => r.length).join('\t')}`,
+          ].join('\n');
+
+          // 3) Inline Tagged Multi-Size Paste (Bust & Sleeve included before Length)
+          const inlineTagged = rows
+            .map(
+              (r) =>
+                `${r.sz}: 胸围 ${r.bust}cm 袖长 ${r.sleeve}cm 肩宽 ${r.shoulder}cm 衣长 ${r.length}cm`,
+            )
+            .join(' / ');
+
+          const expected = rows.map((r) => ({
+            sizeLabel: r.sz,
+            garmentLengthCm: r.length,
+            shoulderCm: r.shoulder,
+          }));
+
+          expect(parseMultiSizeStoreTable(rowHeaderTable)).toEqual(expected);
+          expect(parseMultiSizeStoreTable(transposedMatrix)).toEqual(expected);
+          expect(parseMultiSizeStoreTable(inlineTagged)).toEqual(expected);
+        },
+      ),
+      { numRuns: 120 },
+    );
+
+    // Counterexample C27a: Dual-region alias headers ("EU 36 / US 4") must preserve primary label
+    const dualRegion = 'EU 36 / US 4: Back length 112cm, EU 38 / US 6: Back length 116cm';
+    expect(parseMultiSizeStoreTable(dualRegion)).toEqual([
+      { sizeLabel: 'EU36', garmentLengthCm: 112, shoulderCm: undefined },
+      { sizeLabel: 'EU38', garmentLengthCm: 116, shoulderCm: undefined },
+    ]);
+
+    // Counterexample C27b: Single-item "Sleeve length: 60cm, Back length: 118cm" must extract 118cm, NEVER 60cm!
+    expect(
+      parseStoreSizeChartText('Wool coat — Sleeve length: 60cm, Bust: 102cm, Back length: 118cm')
+        .garmentLengthCm,
+    ).toBe(118);
+  });
+
+  it('I-29b & Bug B35 (C28): Multi-Size Active Row & 4:5 PNG Badge Coherence under Height/Build Transitions', () => {
+    const table = 'Coat — XS: 102cm / S: 110cm / M: 118cm / L: 126cm';
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 145, max: 205 }),
+        arbBuild,
+        fc.option(fc.constantFrom('XS', 'S', 'M', 'L', 'XXL_NONEXISTENT'), { nil: null }),
+        arbLocale,
+        (heightCm, build, pinned, loc) => {
+          const summary = evaluateMultiSizeStoreTable(
+            table,
+            { heightCm, build, unit: 'cm' },
+            SEED_GALLERY,
+            loc,
+          )!;
+          expect(summary).not.toBeNull();
+          const sel = resolveActiveMultiSizeSelection(summary, pinned, loc);
+
+          if (!pinned || pinned === 'XXL_NONEXISTENT') {
+            expect(sel.isAutoWinner).toBe(true);
+            expect(sel.activeRow.sizeLabel).toBe(summary.winningSizeLabel);
+            expect(sel.activeRow.garmentLengthCm).toBe(summary.winningRow.garmentLengthCm);
+          } else {
+            expect(sel.isAutoWinner).toBe(false);
+            expect(sel.activeRow.sizeLabel).toBe(pinned);
+          }
+          // Badge MUST contain the exact activeRow's sizeLabel and garmentLengthCm (never a stale length!)
+          expect(sel.verdictCardBadge).toContain(sel.activeRow.sizeLabel);
+          expect(sel.verdictCardBadge).toContain(`${sel.activeRow.garmentLengthCm}CM`);
+        },
+      ),
+      { numRuns: 120 },
+    );
+  });
+
+  it('I-30 & Bug B37 (C29): StudioWorkbench 4-Band Stage Overlay Non-Collision across [320, 2560]px', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 320, max: 2560 }),
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        fc.constantFrom(56, 66, 76, 83),
+        (widthPx, hasTopDiffBar, hasMultiAngle, hasHoldOriginal, maxPinYPct) => {
+          const rects = computeStudioStageOverlayBands(widthPx, {
+            hasTopDiffBar,
+            hasMultiAngle,
+            hasHoldOriginal,
+            maxPinYPct,
+          });
+          for (let i = 0; i < rects.length; i++) {
+            expect(rects[i].rightPx).toBeGreaterThan(rects[i].leftPx);
+            expect(rects[i].bottomPx).toBeGreaterThan(rects[i].topPx);
+            for (let j = i + 1; j < rects.length; j++) {
+              const a = rects[i];
+              const b = rects[j];
+              const xOverlap = Math.min(a.rightPx, b.rightPx) - Math.max(a.leftPx, b.leftPx);
+              const yOverlap = Math.min(a.bottomPx, b.bottomPx) - Math.max(a.topPx, b.topPx);
+              const areaOverlap = xOverlap > 0 && yOverlap > 0;
+              expect(areaOverlap).toBe(false);
+            }
+          }
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('I-31 & Bug B38 (C30): Currency Price ($145–$205 / ¥168) & Fabric GSM (145–205 gsm) Height Non-Interference + Tool Deep-Link Routing', () => {
+    const baseProfile: UserFitProfile = {
+      heightCm: 168,
+      build: 'balanced',
+      fitPref: 'relaxed',
+      unit: 'cm',
+    };
+
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 145, max: 205 }),
+        fc.constantFrom(
+          (n: number) => `$${n} slim fit blazer`,
+          (n: number) => `¥${n} 连衣裙穿搭`,
+          (n: number) => `${n}元 风衣尺码`,
+          (n: number) => `${n}gsm washed linen shirt, what size fits?`,
+          (n: number) => `${n} gsm organic cotton tee`,
+          (n: number) => `${n}g 桑蚕丝衬衫`,
+          (n: number) => `EUR ${n} wool coat`,
+        ),
+        (n, makePhrase) => {
+          const phrase = makePhrase(n);
+          const fit = extractFitProfileFromUtterance(phrase);
+          expect(fit.updates.heightCm).toBeUndefined();
+
+          const omni = classifyOmniboxInput(phrase, baseProfile);
+          expect(omni.kind).not.toBe('height-calibration');
+        },
+      ),
+      { numRuns: 140 },
+    );
+
+    // Pasting any Fashion Talk viral tool URL into Omnibox resolves to `tool-deep-link` (never dead-end search)
+    for (const [url, expectedTool] of [
+      ['https://staging.fashiontalk.app/fit?cat=coat&cm=124&h=158', 'fit'],
+      ['https://fashiontalk.app/twin?h=158&b=petite', 'twin'],
+      ['https://fashiontalk.app/capsule?h=158&city=tokyo&c=14', 'capsule'],
+      ['https://fashiontalk.app/duel?a=158&b=174&cat=coat&cm=118', 'duel'],
+    ] as const) {
+      const omni = classifyOmniboxInput(url, baseProfile);
+      expect(omni.kind).toBe('tool-deep-link');
+      if (omni.kind === 'tool-deep-link') {
+        expect(omni.tool).toBe(expectedTool);
+      }
+    }
+
+    // Zero-dependency peekCardPreviewHandle matches decodeCardPreviewToken.handle 1:1
+    const token = encodeCardPreviewToken({
+      handle: 'atelier_sora',
+      displayName: 'Atelier Sora',
+    });
+    expect(peekCardPreviewHandle(token)).toBe(decodeCardPreviewToken(token)?.handle);
+  });
+
+  it('I-32 & Bug B39: Bestie Height Duel Swap Symmetry, Clearance Monotonicity & URL Codec Round-Trip', () => {
+    const arbDuelSpec: fc.Arbitrary<BestieDuelSpec> = fc
+      .record({
+        heightACm: fc.integer({ min: 145, max: 205 }),
+        heightBCm: fc.integer({ min: 145, max: 205 }),
+        category: fc.constantFrom<StoreFitCategory>('coat', 'trench', 'dress', 'blazer', 'top'),
+        garmentLengthCm: fc.integer({ min: 36, max: 155 }),
+        nameA: fc.option(fc.string({ maxLength: 24 }), { nil: undefined }),
+        nameB: fc.option(fc.string({ maxLength: 24 }), { nil: undefined }),
+      })
+      .map((s) => sanitizeDuelSpec(s));
+
+    fc.assert(
+      fc.property(arbDuelSpec, arbLocale, (spec, loc) => {
+        const forward = evaluateBestieDuel(spec, SEED_GALLERY, loc, 'cm', 'https://fashiontalk.app');
+        const swapped = evaluateBestieDuel(
+          {
+            ...spec,
+            heightACm: spec.heightBCm,
+            heightBCm: spec.heightACm,
+            nameA: spec.nameB,
+            nameB: spec.nameA,
+          },
+          SEED_GALLERY,
+          loc,
+          'cm',
+          'https://fashiontalk.app',
+        );
+
+        // 1. Exact Swap Symmetry
+        expect(forward.absFloorClearanceDiffCm).toBe(swapped.absFloorClearanceDiffCm);
+        expect(forward.sharedSweetSpotCm).toEqual(swapped.sharedSweetSpotCm);
+        expect(forward.verdictA.floorClearanceCm).toBe(swapped.verdictB.floorClearanceCm);
+        expect(forward.verdictB.floorClearanceCm).toBe(swapped.verdictA.floorClearanceCm);
+        expect(forward.verdictA.confidenceScore).toBe(swapped.verdictB.confidenceScore);
+
+        // 2. Strict Height -> Floor-Clearance Monotonicity
+        if (spec.heightBCm > spec.heightACm) {
+          expect(forward.verdictB.floorClearanceCm).toBeGreaterThanOrEqual(
+            forward.verdictA.floorClearanceCm,
+          );
+          expect(forward.verdictB.buyerHemRatio).toBeLessThan(forward.verdictA.buyerHemRatio);
+        }
+
+        // 3. URL Codec Lossless Round-Trip & Router Integration
+        expect(forward.shareUrl).toBe(buildDuelShareUrl(spec, 'https://fashiontalk.app'));
+        const parsed = new URL(forward.shareUrl);
+        expect(parseDuelSpecFromSearch(parsed.search)).toEqual(spec);
+        const route = resolveFaultTolerantRoute(parsed.pathname, parsed.search);
+        expect(route).toEqual({ kind: 'duel', spec });
+      }),
+      { numRuns: 150 },
+    );
+
+    // Natural text parser + Omnibox integration
+    expect(parseBestieDuelText('158cm vs 174cm 118cm trench')).toEqual({
+      heightACm: 158,
+      heightBCm: 174,
+      category: 'trench',
+      garmentLengthCm: 118,
+      nameA: undefined,
+      nameB: undefined,
+    });
+    expect(RESERVED_HANDLES.has('duel')).toBe(true);
+    expect(RESERVED_HANDLES.has('vs')).toBe(true);
+    expect(RESERVED_HANDLES.has('compare-height')).toBe(true);
   });
 });

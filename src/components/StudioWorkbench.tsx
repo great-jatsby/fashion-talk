@@ -900,7 +900,13 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   />
 
                   {(displayedLook.backImageUrl || displayedLook.detailImageUrl) && (
-                    <div className="absolute bottom-3 right-3 z-20 inline-flex items-center p-0.5 rounded-full bg-[#111111]/82 backdrop-blur-md text-[10.5px] text-white/85 shadow-md">
+                    <div
+                      className={`absolute ${
+                        isInCreationSession && garmentDiffs.length > 0 && !holdingOriginal
+                          ? 'top-11'
+                          : 'top-3'
+                      } right-3 z-20 inline-flex items-center p-0.5 rounded-full bg-[#111111]/82 backdrop-blur-md text-[10.5px] text-white/85 shadow-md`}
+                    >
                       <button
                         type="button"
                         onClick={() => setPhotoSlot('front')}

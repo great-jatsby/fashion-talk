@@ -7,32 +7,26 @@ import {
 } from './engine/viewTransition';
 import type { SupportModalFocus } from './components/SupportProjectModal';
 import { pick, t } from './data/i18n';
-import { getLocalizedTitle } from './data/lookLocalization';
-import { SEED_GALLERY } from './data/seedGallery';
 import {
-  deleteDesignInConvex,
   fetchAuthSession,
   fetchDesignBySlug,
   isConvexEnabled,
-  logoutSessionInConvex,
-  publishDesignToConvex,
   subscribeDesignersDirectory,
   subscribePublicShowcase,
-  toggleLikeInConvex,
-} from './engine/convexBridge';
+} from './engine/convexCore';
 import type { PhotoCreationPayload } from './components/NewDesignModal';
-import { DEFAULT_FIT_PROFILE, evaluateGarmentFit, FitEvaluationResult } from './engine/fitPhysics';
+import { DEFAULT_FIT_PROFILE } from './engine/fitDefaults';
+import type { FitEvaluationResult } from './engine/fitPhysics';
+import type { StudioCardPreviewDraft } from './engine/cardPreviewCodec';
 import {
-  buildShareUrl,
-  decodeDesignFromInput,
-  extractLookSlugFromInput,
-} from './engine/shareCodec';
-import {
-  decodeCardPreviewToken,
-  encodeCardPreviewToken,
-  StudioCardPreviewDraft,
-} from './engine/cardPreviewCodec';
-import type { CapsuleSpec, StoreFitSpec } from './engine/urlSpecCodecs';
+  BestieDuelSpec,
+  CapsuleSpec,
+  parseCapsuleSpecFromSearch,
+  parseDuelSpecFromSearch,
+  parseFitPassportFromSearch,
+  parseStoreFitSpecFromSearch,
+  StoreFitSpec,
+} from './engine/urlSpecCodecs';
 import {
   QuickstartTab,
   resolveDocumentTitle,
@@ -119,9 +113,36 @@ const CapsuleWardrobeModal = lazy(() =>
     default: m.CapsuleWardrobeModal,
   })),
 );
+const BestieDuelModal = lazy(() =>
+  import('./components/BestieDuelModal').then((m) => ({
+    default: m.BestieDuelModal,
+  })),
+);
 const QuickLaunchModal = lazy(() =>
   import('./components/QuickLaunchModal').then((m) => ({ default: m.QuickLaunchModal })),
 );
+
+let cachedSeedGallery: FashionDesign[] | null = null;
+let seedGalleryPromise: Promise<FashionDesign[]> | null = null;
+function loadSeedGalleryAsync(): Promise<FashionDesign[]> {
+  if (cachedSeedGallery) return Promise.resolve(cachedSeedGallery);
+  if (!seedGalleryPromise) {
+    seedGalleryPromise = import('./data/seedGallery')
+      .then((m) => {
+        cachedSeedGallery = m.SEED_GALLERY;
+        return m.SEED_GALLERY;
+      })
+      .catch(() => {
+        seedGalleryPromise = null;
+        return [];
+      });
+  }
+  return seedGalleryPromise;
+}
+
+if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/embed/')) {
+  void loadSeedGalleryAsync();
+}
 
 const INITIAL_BYOK_CONFIG: BYOKConfig = {
   provider: 'local',
@@ -229,9 +250,14 @@ export function App() {
   const [incomingStoreFitSpec, setIncomingStoreFitSpec] = useState<StoreFitSpec | null>(
     initialRoute.kind === 'store-fit' ? initialRoute.spec ?? null : null,
   );
+  const [incomingStoreFitRawText, setIncomingStoreFitRawText] = useState<string | null>(null);
   const [capsuleOpen, setCapsuleOpen] = useState(initialRoute.kind === 'capsule');
   const [incomingCapsuleSpec, setIncomingCapsuleSpec] = useState<CapsuleSpec | null>(
     initialRoute.kind === 'capsule' ? initialRoute.spec ?? null : null,
+  );
+  const [duelOpen, setDuelOpen] = useState(initialRoute.kind === 'duel');
+  const [incomingDuelSpec, setIncomingDuelSpec] = useState<BestieDuelSpec | null>(
+    initialRoute.kind === 'duel' ? initialRoute.spec ?? null : null,
   );
   const [quickLaunchOpen, setQuickLaunchOpen] = useState(initialRoute.kind === 'quickstart');
   const [quickLaunchTab, setQuickLaunchTab] = useState<QuickstartTab>(
@@ -240,11 +266,7 @@ export function App() {
   const [quickLaunchLookSlug, setQuickLaunchLookSlug] = useState<string | undefined>(undefined);
   const [directoryTabIntent, setDirectoryTabIntent] = useState<'studios' | 'sample-rooms'>('studios');
   const [activeCardPreviewDraft, setActiveCardPreviewDraft] =
-    useState<StudioCardPreviewDraft | null>(() =>
-      initialRoute.kind === 'designer-card' && initialRoute.previewToken
-        ? decodeCardPreviewToken(initialRoute.previewToken)
-        : null,
-    );
+    useState<StudioCardPreviewDraft | null>(null);
   const [cardMarketingPreviewIntent, setCardMarketingPreviewIntent] = useState<boolean>(
     initialRoute.kind === 'designer-card' ? Boolean(initialRoute.marketingPreview) : false,
   );
@@ -306,6 +328,7 @@ export function App() {
   const [userDesigns, setUserDesigns] = useState<FashionDesign[]>(() =>
     loadStoredJson<FashionDesign[]>(STORAGE_KEYS.userDesigns, []),
   );
+  const [seedDesigns, setSeedDesigns] = useState<FashionDesign[]>(() => cachedSeedGallery ?? []);
   const [cloudDesigns, setCloudDesigns] = useState<FashionDesign[]>(() => readSwrFeed() ?? []);
   const [designers, setDesigners] = useState<DesignerDirectoryEntry[]>(() => readSwrDesigners() ?? []);
   const [likedIds, setLikedIds] = useState<Set<string>>(
@@ -327,9 +350,9 @@ export function App() {
   const [focusLookId, setFocusLookId] = useState<string | null>(() => {
     if (initialRoute.kind === 'look') {
       const localMatch =
-        SEED_GALLERY.find((d) => d.slug === initialRoute.slug) ??
+        (cachedSeedGallery ?? []).find((d) => d.slug === initialRoute.slug) ??
         cloudDesigns.find((d) => d.slug === initialRoute.slug);
-      if (localMatch) return localMatch.slug || localMatch.id;
+      return localMatch ? localMatch.slug || localMatch.id : initialRoute.slug;
     }
     return null;
   });
@@ -433,6 +456,30 @@ export function App() {
     }
   }, [sessionToken, refreshAuthSession]);
 
+  // Hydrate parallel seed gallery chunk & optional `?c=` preview token on mount
+  useEffect(() => {
+    let active = true;
+    if (!embedSlug) {
+      void loadSeedGalleryAsync().then((rows) => {
+        if (active && rows.length > 0) setSeedDesigns(rows);
+      });
+    }
+    if (initialRoute.kind === 'designer-card' && initialRoute.previewToken) {
+      const rawToken = initialRoute.previewToken;
+      void import('./engine/cardPreviewCodec').then(({ decodeCardPreviewToken }) => {
+        if (!active) return;
+        const decoded = decodeCardPreviewToken(rawToken);
+        if (decoded) {
+          setActiveCardPreviewDraft(decoded);
+          setSelectedDesignerHandle(decoded.handle);
+        }
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [embedSlug, initialRoute]);
+
   // Post-LCP speculative idle warmup so route tabs & modals open in <1.5ms (>100x faster than cold chunk fetch)
   useEffect(() => {
     return schedulePostLcpIdlePrefetch();
@@ -456,6 +503,7 @@ export function App() {
         fitPassportOpen,
         storeFitOpen,
         capsuleOpen,
+        duelOpen,
       },
       locale,
     );
@@ -469,6 +517,7 @@ export function App() {
     fitPassportOpen,
     storeFitOpen,
     capsuleOpen,
+    duelOpen,
     locale,
   ]);
 
@@ -494,49 +543,60 @@ export function App() {
     const applyRoute = (route: ReturnType<typeof resolveFaultTolerantRoute>) => {
       if (route.kind === 'look') {
         const slug = route.slug;
-        const localSeed = SEED_GALLERY.find((d) => d.slug === slug);
-        if (localSeed) {
-          setFocusLookId(localSeed.slug || localSeed.id);
-          setView('stage');
-          setRouteRecoveryNotice(null);
-          return;
-        }
-        fetchDesignBySlug(slug).then((res) => {
-          if (res) {
-            setFocusLookId(res.design.slug || res.design.id);
-            setCloudDesigns((prev) =>
-              prev.some((d) => d.id === res.design.id) ? prev : [res.design, ...prev],
-            );
+        void loadSeedGalleryAsync().then((seeds) => {
+          if (seeds.length > 0) setSeedDesigns(seeds);
+          const localSeed = seeds.find((d) => d.slug === slug);
+          if (localSeed) {
+            setFocusLookId(localSeed.slug || localSeed.id);
             setView('stage');
             setRouteRecoveryNotice(null);
-          } else {
-            setFocusLookId(null);
-            setView('stage');
-            setRouteRecoveryNotice(
-              pick(locale, {
-                en: `Piece “${slug}” couldn’t be found or was unpublished — showing active studio pieces below.`,
-                es: `La prenda «${slug}» no se encontró — mostrando piezas disponibles abajo.`,
-                zh: `未找到作品「${slug}」（可能已更名或下架）——已为你展示当前精选作品。`,
-              }),
-            );
-            try {
-              window.history.replaceState({}, '', '/');
-            } catch {
-              // ignore
-            }
+            return;
           }
+          void fetchDesignBySlug(slug).then((res) => {
+            if (res) {
+              setFocusLookId(res.design.slug || res.design.id);
+              setCloudDesigns((prev) =>
+                prev.some((d) => d.id === res.design.id) ? prev : [res.design, ...prev],
+              );
+              setView('stage');
+              setRouteRecoveryNotice(null);
+            } else {
+              setFocusLookId(null);
+              setView('stage');
+              setRouteRecoveryNotice(
+                pick(locale, {
+                  en: `Piece “${slug}” couldn’t be found or was unpublished — showing active studio pieces below.`,
+                  es: `La prenda «${slug}» no se encontró — mostrando piezas disponibles abajo.`,
+                  zh: `未找到作品「${slug}」（可能已更名或下架）——已为你展示当前精选作品。`,
+                }),
+              );
+              try {
+                window.history.replaceState({}, '', '/');
+              } catch {
+                // ignore
+              }
+            }
+          });
         });
         return;
       }
 
       if (route.kind === 'designer-card') {
-        const decodedPreview = route.previewToken
-          ? decodeCardPreviewToken(route.previewToken)
-          : null;
-        setActiveCardPreviewDraft(decodedPreview);
         setCardMarketingPreviewIntent(Boolean(route.marketingPreview));
-        setSelectedDesignerHandle(decodedPreview?.handle || route.handle);
+        setSelectedDesignerHandle(route.handle);
         setView('designer-card');
+        if (route.previewToken) {
+          const rawTok = route.previewToken;
+          void import('./engine/cardPreviewCodec').then(({ decodeCardPreviewToken }) => {
+            const decodedPreview = decodeCardPreviewToken(rawTok);
+            setActiveCardPreviewDraft(decodedPreview);
+            if (decodedPreview?.handle) {
+              setSelectedDesignerHandle(decodedPreview.handle);
+            }
+          });
+        } else {
+          setActiveCardPreviewDraft(null);
+        }
         return;
       }
       if (route.kind === 'quickstart') {
@@ -579,6 +639,11 @@ export function App() {
         setCapsuleOpen(true);
         return;
       }
+      if (route.kind === 'duel') {
+        setIncomingDuelSpec(route.spec ?? null);
+        setDuelOpen(true);
+        return;
+      }
       if (route.kind === 'explore') {
         setFocusLookId(null);
         setSelectedDesignerHandle(null);
@@ -590,26 +655,29 @@ export function App() {
     if (initialRoute.kind === 'look') {
       applyRoute(initialRoute);
     } else if (window.location.hash.startsWith('#look=')) {
-      const decoded = decodeDesignFromInput(window.location.hash);
-      if (decoded) {
-        setActiveDraft(decoded);
-        setUserDesigns((prev) => [decoded, ...prev]);
-        showToast(
-          pick(locale, {
-            en: `Loaded “${decoded.titleEn}” — ready to iterate!`,
-            es: `Cargado «${decoded.titleEn}» — listo para editar.`,
-            zh: `已载入分享作品「${decoded.title}」，可直接继续改款`,
-          }),
-        );
-      } else {
-        setRouteRecoveryNotice(
-          pick(locale, {
-            en: 'That shared design code was incomplete — showing active gallery pieces below.',
-            es: 'Ese código compartido estaba incompleto — mostrando la galería abajo.',
-            zh: '该分享编码不完整——已为你恢复至精选探索画册。',
-          }),
-        );
-      }
+      const rawHash = window.location.hash;
+      void import('./engine/shareCodec').then(({ decodeDesignFromInput }) => {
+        const decoded = decodeDesignFromInput(rawHash);
+        if (decoded) {
+          setActiveDraft(decoded);
+          setUserDesigns((prev) => [decoded, ...prev]);
+          showToast(
+            pick(locale, {
+              en: `Loaded “${decoded.titleEn}” — ready to iterate!`,
+              es: `Cargado «${decoded.titleEn}» — listo para editar.`,
+              zh: `已载入分享作品「${decoded.title}」，可直接继续改款`,
+            }),
+          );
+        } else {
+          setRouteRecoveryNotice(
+            pick(locale, {
+              en: 'That shared design code was incomplete — showing active gallery pieces below.',
+              es: 'Ese código compartido estaba incompleto — mostrando la galería abajo.',
+              zh: '该分享编码不完整——已为你恢复至精选探索画册。',
+            }),
+          );
+        }
+      });
     }
 
     // Post-Stripe Payment Link Return Notice (?checkout=patron_thanks | studio_pro_welcome | sponsor_received)
@@ -679,8 +747,8 @@ export function App() {
       return [...localOnlyPublished, ...cloudDesigns];
     }
     const publishedUser = userDesigns.filter((d) => d.published);
-    return [...publishedUser, ...SEED_GALLERY];
-  }, [cloudDesigns, userDesigns]);
+    return [...publishedUser, ...seedDesigns];
+  }, [cloudDesigns, userDesigns, seedDesigns]);
 
   const likedDesigns = useMemo(() => {
     return feedLooks.filter((d) => likedIds.has(d.slug || d.id));
@@ -724,16 +792,18 @@ export function App() {
         setSelectedDesignerHandle(draft.handle);
         setView('designer-card');
       }, 'drill-in');
-      try {
-        const token = encodeCardPreviewToken(draft);
-        window.history.pushState(
-          {},
-          '',
-          `/preview/@${encodeURIComponent(draft.handle)}?c=${encodeURIComponent(token)}`,
-        );
-      } catch {
-        // ignore
-      }
+      void import('./engine/cardPreviewCodec').then(({ encodeCardPreviewToken }) => {
+        try {
+          const token = encodeCardPreviewToken(draft);
+          window.history.pushState(
+            {},
+            '',
+            `/preview/@${encodeURIComponent(draft.handle)}?c=${encodeURIComponent(token)}`,
+          );
+        } catch {
+          // ignore
+        }
+      });
       window.scrollTo({ top: 0, behavior: 'smooth' });
       if (announceCopied) {
         showToast(
@@ -1046,6 +1116,7 @@ export function App() {
 
   const handleQuickSignOut = useCallback(async () => {
     if (sessionToken) {
+      const { logoutSessionInConvex } = await import('./engine/convexBridge');
       await logoutSessionInConvex(sessionToken);
     }
     setSessionToken(null);
@@ -1131,6 +1202,11 @@ export function App() {
       published: true,
     };
 
+    const [{ publishDesignToConvex }, { buildShareUrl }] = await Promise.all([
+      import('./engine/convexBridge'),
+      import('./engine/shareCodec'),
+    ]);
+
     try {
       const cloudRes = await publishDesignToConvex(baseUpdated, {
         authorHandle: opts.authorHandle,
@@ -1166,6 +1242,7 @@ export function App() {
   };
 
   const handleCopyShareLink = async (design: FashionDesign) => {
+    const { buildShareUrl } = await import('./engine/shareCodec');
     const url = buildShareUrl(design);
     try {
       await navigator.clipboard.writeText(url);
@@ -1188,7 +1265,10 @@ export function App() {
     });
 
     if (design.slug && design.isCloudSynced) {
-      void toggleLikeInConvex(design.slug, nextLiked);
+      const slug = design.slug;
+      void import('./engine/convexBridge').then(({ toggleLikeInConvex }) =>
+        toggleLikeInConvex(slug, nextLiked),
+      );
     }
   };
 
@@ -1208,23 +1288,27 @@ export function App() {
   };
 
   const handleImportShareInput = (input: string): boolean => {
-    const slug = extractLookSlugFromInput(input);
-    if (slug) {
-      void handleOpenSlug(slug);
-      return true;
-    }
-    const decoded = decodeDesignFromInput(input);
-    if (!decoded) return false;
-    setActiveDraft(decoded);
-    setUserDesigns((prev) => [decoded, ...prev]);
-    setView('stage');
-    showToast(
-      pick(locale, {
-        en: `Imported “${decoded.titleEn}” — speak to remix!`,
-        es: `Importado «${decoded.titleEn}» — habla para reinterpretarlo.`,
-        zh: `已载入作品「${decoded.title}」，开口即可继续改款`,
-      }),
-    );
+    const trimmed = input.trim();
+    if (!trimmed) return false;
+    void import('./engine/shareCodec').then(({ extractLookSlugFromInput, decodeDesignFromInput }) => {
+      const slug = extractLookSlugFromInput(trimmed);
+      if (slug) {
+        void handleOpenSlug(slug);
+        return;
+      }
+      const decoded = decodeDesignFromInput(trimmed);
+      if (!decoded) return;
+      setActiveDraft(decoded);
+      setUserDesigns((prev) => [decoded, ...prev]);
+      setView('stage');
+      showToast(
+        pick(locale, {
+          en: `Imported “${decoded.titleEn}” — speak to remix!`,
+          es: `Importado «${decoded.titleEn}» — habla para reinterpretarlo.`,
+          zh: `已载入作品「${decoded.title}」，开口即可继续改款`,
+        }),
+      );
+    });
     return true;
   };
 
@@ -1415,11 +1499,31 @@ export function App() {
               }}
               onOpenDemoModal={() => setDemoModalOpen(true)}
               onOpenFitPassport={() => setFitPassportOpen(true)}
-              onOpenStoreFitVerdict={(specOverride) => {
+              onOpenStoreFitVerdict={(specOverride, rawChartText) => {
                 if (specOverride) setIncomingStoreFitSpec(specOverride);
+                setIncomingStoreFitRawText(rawChartText ?? null);
                 setStoreFitOpen(true);
               }}
               onOpenCapsuleBuilder={() => setCapsuleOpen(true)}
+              onOpenBestieDuel={(specOverride) => {
+                if (specOverride) setIncomingDuelSpec(specOverride);
+                setDuelOpen(true);
+              }}
+              onOpenToolDeepLink={(tool, search) => {
+                if (tool === 'duel') {
+                  setIncomingDuelSpec(parseDuelSpecFromSearch(search));
+                  setDuelOpen(true);
+                } else if (tool === 'capsule') {
+                  setIncomingCapsuleSpec(parseCapsuleSpecFromSearch(search));
+                  setCapsuleOpen(true);
+                } else if (tool === 'twin') {
+                  setIncomingTwinFriendSpec(parseFitPassportFromSearch(search));
+                  setFitPassportOpen(true);
+                } else {
+                  setIncomingStoreFitSpec(parseStoreFitSpecFromSearch(search));
+                  setStoreFitOpen(true);
+                }
+              }}
               onOpenQuickLaunch={(tab = 'preview', lookSlug) => {
                 setQuickLaunchTab(tab);
                 setQuickLaunchLookSlug(lookSlug);
@@ -1503,11 +1607,12 @@ export function App() {
               onInspectLook={(look) => openLookInStudio(look, false)}
               onRemixLook={(look) => {
                 openLookInStudio(look, true);
+                const displayTitle = locale === 'zh' ? look.title : look.titleEn || look.title;
                 showToast(
                   pick(locale, {
-                    en: `Ready to iterate “${getLocalizedTitle(look, locale)}” — pick any color, fabric, or detail!`,
-                    es: `Listo para editar «${getLocalizedTitle(look, locale)}»: elige color, tejido o detalle.`,
-                    zh: `已进入「${getLocalizedTitle(look, locale)}」改款台——点选任意颜色、面料或版型即可迭代！`,
+                    en: `Ready to iterate “${displayTitle}” — pick any color, fabric, or detail!`,
+                    es: `Listo para editar «${displayTitle}»: elige color, tejido o detalle.`,
+                    zh: `已进入「${displayTitle}」改款台——点选任意颜色、面料或版型即可迭代！`,
                   }),
                 );
               }}
@@ -1519,12 +1624,14 @@ export function App() {
                 setSupportModalOpen(true);
               }}
               onOpenAuthModal={() => setAuthModalOpen(true)}
-              onRequestCustomOrder={(look) =>
-                setBespokeTarget({
-                  design: look,
-                  fit: evaluateGarmentFit(look, fitProfile, locale),
-                })
-              }
+              onRequestCustomOrder={(look) => {
+                void import('./engine/fitPhysics').then(({ evaluateGarmentFit }) => {
+                  setBespokeTarget({
+                    design: look,
+                    fit: evaluateGarmentFit(look, fitProfile, locale),
+                  });
+                });
+              }}
               onProfileUpdated={(updated) => {
                 setAuthSession((prev) => (prev ? { ...prev, user: updated } : prev));
                 setSelectedDesignerHandle(updated.handle);
@@ -1559,7 +1666,10 @@ export function App() {
               onDeleteDesign={(id) => {
                 const target = userDesigns.find((d) => d.id === id);
                 if (sessionToken && target?.isCloudSynced && target.slug) {
-                  void deleteDesignInConvex(sessionToken, target.slug);
+                  const slug = target.slug;
+                  void import('./engine/convexBridge').then(({ deleteDesignInConvex }) =>
+                    deleteDesignInConvex(sessionToken, slug),
+                  );
                 }
                 setUserDesigns((prev) => prev.filter((d) => d.id !== id));
                 showToast(
@@ -1737,8 +1847,13 @@ export function App() {
             onUpdateFitProfile={updateFitProfile}
             catalogLooks={feedLooks}
             initialSpec={incomingStoreFitSpec}
+            initialRawChartText={incomingStoreFitRawText}
             onInspectLook={(look) => openLookInStudio(look, false)}
             onOpenFitPassport={() => setFitPassportOpen(true)}
+            onOpenBestieDuel={(spec) => {
+              setIncomingDuelSpec(spec);
+              setDuelOpen(true);
+            }}
             onNotify={showToast}
             onClose={() => {
               setStoreFitOpen(false);
@@ -1777,6 +1892,33 @@ export function App() {
                   window.location.pathname === '/capsule' ||
                   window.location.pathname === '/pack' ||
                   window.location.pathname === '/wardrobe'
+                ) {
+                  window.history.replaceState({}, '', '/');
+                }
+              } catch {
+                // ignore
+              }
+            }}
+          />
+        )}
+
+        {duelOpen && (
+          <BestieDuelModal
+            open={duelOpen}
+            locale={locale}
+            fitProfile={fitProfile}
+            initialSpec={incomingDuelSpec}
+            catalogLooks={feedLooks}
+            onUpdateFitProfile={updateFitProfile}
+            onInspectLook={(look) => openLookInStudio(look, false)}
+            onNotify={showToast}
+            onClose={() => {
+              setDuelOpen(false);
+              try {
+                if (
+                  window.location.pathname === '/duel' ||
+                  window.location.pathname === '/vs' ||
+                  window.location.pathname === '/compare-height'
                 ) {
                   window.history.replaceState({}, '', '/');
                 }
@@ -1989,6 +2131,7 @@ export function App() {
               let finalized = newLook;
               if (publishToCloud) {
                 try {
+                  const { publishDesignToConvex } = await import('./engine/convexBridge');
                   const cloudRes = await publishDesignToConvex(newLook, {
                     authorHandle: newLook.authorHandle,
                     sessionToken,

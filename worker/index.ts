@@ -29,7 +29,7 @@ interface DesignerMeta {
   lookCount: number;
 }
 
-const RESERVED_SUBDOMAINS = new Set(['www', 'staging', 'api', 'app', 'admin', 'mail', 'mcp']);
+const RESERVED_SUBDOMAINS = new Set(['www', 'staging', 'api', 'app', 'admin', 'mail', 'mcp', 'duel', 'fit', 'twin', 'capsule']);
 
 const CATALOG_LOOK_IMAGES: Record<string, string> = {
   'ft-001-rain-night-trench': '/looks/look-01-rain-trench.jpg',
@@ -495,58 +495,6 @@ export default {
       );
     }
 
-    // Edge-Rendered Calling Card SVG Badge (/api/og/card.svg?c=<token> or ?h=...&n=...&sp=...&loc=...)
-    if (url.pathname === '/api/og/card.svg') {
-      const fromToken = decodeEdgeCardPreview(url.searchParams.get('c'));
-      const handle = escapeAttr(
-        (fromToken?.handle || url.searchParams.get('h') || 'atelier_sora').slice(0, 24),
-      );
-      const name = escapeAttr(
-        (fromToken?.displayName || url.searchParams.get('n') || 'Atelier Sora').slice(0, 42),
-      );
-      const specialty = escapeAttr(
-        (
-          fromToken?.specialty ||
-          url.searchParams.get('sp') ||
-          'Independent Fashion Studio & Height-Fit Lookbook'
-        ).slice(0, 64),
-      );
-      const location = escapeAttr(
-        (fromToken?.location || url.searchParams.get('loc') || 'Global Atelier').slice(0, 36),
-      );
-      const accent =
-        fromToken?.avatarHex ||
-        (/^#[0-9A-Fa-f]{6}$/.test(url.searchParams.get('hex') || '')
-          ? (url.searchParams.get('hex') as string)
-          : '#1F3A3D');
-      const svg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <rect width="1200" height="630" fill="#F4EFE6"/>
-  <rect x="42" y="42" width="1116" height="546" rx="28" fill="#FAF8F4" stroke="#1A1815" stroke-opacity="0.1"/>
-  <rect x="86" y="88" width="10" height="84" rx="5" fill="${escapeAttr(accent)}"/>
-  <text x="118" y="114" fill="#6E675D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" letter-spacing="3">FASHION TALK · VERIFIED DIGITAL CALLING CARD</text>
-  <text x="118" y="164" fill="#181614" font-family="Georgia, 'Times New Roman', serif" font-size="54" font-weight="600">${name}</text>
-  <text x="86" y="246" fill="#2E2A25" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="28" font-weight="500">${specialty}</text>
-  <text x="86" y="294" fill="#6E675D" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="23">${location} · 150–190cm Fit Physics · Open AI Garment DNA</text>
-  <rect x="86" y="468" width="520" height="64" rx="32" fill="#181614"/>
-  <text x="122" y="508" fill="#FAF8F4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">${handle}.fashiontalk.app →</text>
-  <circle cx="1010" cy="500" r="18" fill="${escapeAttr(accent)}"/>
-  <circle cx="1054" cy="500" r="18" fill="#D8CEBE"/>
-  <circle cx="1098" cy="500" r="18" fill="#8F2429"/>
-</svg>`;
-      return withSecurityHeaders(
-        new Response(svg, {
-          status: 200,
-          headers: {
-            'Content-Type': 'image/svg+xml; charset=utf-8',
-            'Cache-Control': 'public, max-age=3600',
-            'Access-Control-Allow-Origin': '*',
-          },
-        }),
-        appEnv,
-      );
-    }
-
     // Sub-1.5ms Edge-Cached Dynamic SVG OG Card helper (`caches.default`)
     const serveEdgeCachedSvg = async (buildSvg: () => string): Promise<Response> => {
       const cache = typeof caches !== 'undefined' ? caches.default : null;
@@ -568,6 +516,82 @@ export default {
       }
       return withSecurityHeaders(res, appEnv);
     };
+
+    // Edge-Rendered Calling Card SVG Badge (/api/og/card.svg?c=<token> or ?h=...&n=...&sp=...&loc=...)
+    if (url.pathname === '/api/og/card.svg') {
+      return serveEdgeCachedSvg(() => {
+        const fromToken = decodeEdgeCardPreview(url.searchParams.get('c'));
+        const handle = escapeAttr(
+          (fromToken?.handle || url.searchParams.get('h') || 'atelier_sora').slice(0, 24),
+        );
+        const name = escapeAttr(
+          (fromToken?.displayName || url.searchParams.get('n') || 'Atelier Sora').slice(0, 42),
+        );
+        const specialty = escapeAttr(
+          (
+            fromToken?.specialty ||
+            url.searchParams.get('sp') ||
+            'Independent Fashion Studio & Height-Fit Lookbook'
+          ).slice(0, 64),
+        );
+        const location = escapeAttr(
+          (fromToken?.location || url.searchParams.get('loc') || 'Global Atelier').slice(0, 36),
+        );
+        const accent =
+          fromToken?.avatarHex ||
+          (/^#[0-9A-Fa-f]{6}$/.test(url.searchParams.get('hex') || '')
+            ? (url.searchParams.get('hex') as string)
+            : '#1F3A3D');
+        return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#F4EFE6"/>
+  <rect x="42" y="42" width="1116" height="546" rx="28" fill="#FAF8F4" stroke="#1A1815" stroke-opacity="0.1"/>
+  <rect x="86" y="88" width="10" height="84" rx="5" fill="${escapeAttr(accent)}"/>
+  <text x="118" y="114" fill="#6E675D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" letter-spacing="3">FASHION TALK · VERIFIED DIGITAL CALLING CARD</text>
+  <text x="118" y="164" fill="#181614" font-family="Georgia, 'Times New Roman', serif" font-size="54" font-weight="600">${name}</text>
+  <text x="86" y="246" fill="#2E2A25" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="28" font-weight="500">${specialty}</text>
+  <text x="86" y="294" fill="#6E675D" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="23">${location} · 150–190cm Fit Physics · Open AI Garment DNA</text>
+  <rect x="86" y="468" width="520" height="64" rx="32" fill="#181614"/>
+  <text x="122" y="508" fill="#FAF8F4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">${handle}.fashiontalk.app →</text>
+  <circle cx="1010" cy="500" r="18" fill="${escapeAttr(accent)}"/>
+  <circle cx="1054" cy="500" r="18" fill="#D8CEBE"/>
+  <circle cx="1098" cy="500" r="18" fill="#8F2429"/>
+</svg>`;
+      });
+    }
+
+    // Edge-Rendered Bestie Height Duel SVG Card (/api/og/duel.svg?a=158&b=174&cat=coat&cm=118&na=Me&nb=Bestie)
+    if (url.pathname === '/api/og/duel.svg') {
+      return serveEdgeCachedSvg(() => {
+        const rawA = Number(url.searchParams.get('a') || '158');
+        const hA = Math.min(205, Math.max(145, Number.isFinite(rawA) ? Math.round(rawA) : 158));
+        const rawB = Number(url.searchParams.get('b') || (hA <= 165 ? '174' : '158'));
+        const hB = Math.min(205, Math.max(145, Number.isFinite(rawB) ? Math.round(rawB) : 174));
+        const cat = escapeAttr((url.searchParams.get('cat') || 'coat').toLowerCase().slice(0, 12));
+        const rawCm = Number(url.searchParams.get('cm') || '118');
+        const cm = Math.min(155, Math.max(36, Number.isFinite(rawCm) ? Math.round(rawCm) : 118));
+        const nameA = escapeAttr((url.searchParams.get('na') || 'Friend A').trim().slice(0, 16));
+        const nameB = escapeAttr((url.searchParams.get('nb') || 'Friend B').trim().slice(0, 16));
+        const clrA = Math.round(hA * 0.815 - cm);
+        const clrB = Math.round(hB * 0.815 - cm);
+        const diff = Math.abs(clrA - clrB);
+        return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#F2F1ED"/>
+  <rect x="42" y="42" width="1116" height="546" rx="28" fill="#FAF9F7" stroke="#18181A" stroke-opacity="0.1"/>
+  <text x="88" y="112" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19" letter-spacing="3">FASHION TALK · BESTIE HEIGHT PROPORTION DUEL</text>
+  <text x="88" y="178" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="50" font-weight="600">${hA}cm vs ${hB}cm · ${cm}cm ${cat.toUpperCase()}</text>
+  <rect x="88" y="226" width="496" height="172" rx="22" fill="#EFECE5"/>
+  <text x="122" y="274" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="21" font-weight="700">${nameA} · ${hA} cm</text>
+  <text x="122" y="344" fill="${clrA >= 6 ? '#2D5944' : '#A64636'}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="44" font-weight="700">${clrA >= 0 ? `+${clrA} cm gap` : `Drags ${Math.abs(clrA)} cm`}</text>
+  <rect x="616" y="226" width="496" height="172" rx="22" fill="#EFECE5"/>
+  <text x="650" y="274" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="21" font-weight="700">${nameB} · ${hB} cm</text>
+  <text x="650" y="344" fill="${clrB >= 6 ? '#2D5944' : '#A64636'}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="44" font-weight="700">${clrB >= 0 ? `+${clrB} cm gap` : `Drags ${Math.abs(clrB)} cm`}</text>
+  <rect x="88" y="458" width="760" height="66" rx="33" fill="#18181A"/>
+  <text x="126" y="500" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">${diff}cm hem difference · Add your height → fashiontalk.app/duel</text>
+</svg>`;
+      });
+    }
 
     // Edge-Rendered Silhouette & Fit Twin Passport SVG Badge (/api/og/twin.svg?h=158&b=petite&a=eastern&n=Sora)
     if (url.pathname === '/api/og/twin.svg') {
@@ -745,6 +769,47 @@ export default {
       const ogDesc = `No-drag verified 3-piece indie wardrobe layered for ${tempC}°C in ${cityLabel} on a ${h}cm frame ($0 AI tokens).`;
       const ogImg = `${siteUrl}/api/og/capsule.svg${url.search}`;
       const ogUrl = `${siteUrl}/capsule${url.search}`;
+      const indexRes = await env.ASSETS.fetch(
+        new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers }),
+      );
+      const rewritten = new HTMLRewriter()
+        .on('title', { element(el) { el.setInnerContent(ogTitle); } })
+        .on('meta[property="og:title"]', { element(el) { el.setAttribute('content', escapeAttr(ogTitle)); } })
+        .on('meta[property="og:description"]', { element(el) { el.setAttribute('content', escapeAttr(ogDesc)); } })
+        .on('meta[name="description"]', { element(el) { el.setAttribute('content', escapeAttr(ogDesc)); } })
+        .on('head', {
+          element(el) {
+            el.append(`<link rel="canonical" href="${escapeAttr(ogUrl)}" />`, { html: true });
+            el.append(`<meta property="og:url" content="${escapeAttr(ogUrl)}" />`, { html: true });
+            el.append(`<meta property="og:image" content="${escapeAttr(ogImg)}" />`, { html: true });
+            el.append(`<meta name="twitter:card" content="summary_large_image" />`, { html: true });
+            el.append(`<meta name="twitter:title" content="${escapeAttr(ogTitle)}" />`, { html: true });
+            el.append(`<meta name="twitter:description" content="${escapeAttr(ogDesc)}" />`, { html: true });
+            el.append(`<meta name="twitter:image" content="${escapeAttr(ogImg)}" />`, { html: true });
+          },
+        })
+        .transform(indexRes);
+      return withSecurityHeaders(rewritten, appEnv);
+    }
+
+    // Dynamic OG Unfurl for Viral Bestie Height Duel Links (/duel?a=158&b=174&cat=coat&cm=118)
+    if (
+      url.pathname === '/duel' ||
+      url.pathname === '/vs' ||
+      url.pathname === '/compare-height'
+    ) {
+      const rawA = Number(url.searchParams.get('a') || '158');
+      const hA = Math.min(205, Math.max(145, Number.isFinite(rawA) ? Math.round(rawA) : 158));
+      const rawB = Number(url.searchParams.get('b') || (hA <= 165 ? '174' : '158'));
+      const hB = Math.min(205, Math.max(145, Number.isFinite(rawB) ? Math.round(rawB) : 174));
+      const cat = escapeAttr((url.searchParams.get('cat') || 'coat').toLowerCase().slice(0, 12));
+      const rawCm = Number(url.searchParams.get('cm') || '118');
+      const cm = Math.min(155, Math.max(36, Number.isFinite(rawCm) ? Math.round(rawCm) : 118));
+      const diff = Math.abs(Math.round(hA * 0.815 - cm) - Math.round(hB * 0.815 - cm));
+      const ogTitle = `${hA}cm vs ${hB}cm in a ${cm}cm ${cat.toUpperCase()} (${diff}cm Hem Shift) · FASHION TALK`;
+      const ogDesc = `Compare how the exact same ${cm}cm ${cat} lands on ${hA}cm vs ${hB}cm frames — tap to plug in your own height in 3 seconds ($0 AI tokens).`;
+      const ogImg = `${siteUrl}/api/og/duel.svg${url.search}`;
+      const ogUrl = `${siteUrl}/duel${url.search}`;
       const indexRes = await env.ASSETS.fetch(
         new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers }),
       );

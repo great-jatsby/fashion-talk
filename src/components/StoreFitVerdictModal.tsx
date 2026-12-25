@@ -22,6 +22,7 @@ import {
   evaluateStoreGarmentVerdict,
   parseMultiSizeStoreTable,
   parseStoreSizeChartText,
+  resolveActiveMultiSizeSelection,
   resolveStoreFitInitialViewer,
   STORE_CATEGORY_DEFAULT_LENGTH,
   StoreFitCategory,
@@ -40,8 +41,10 @@ interface StoreFitVerdictModalProps {
   onUpdateFitProfile: (next: UserFitProfile) => void;
   catalogLooks: FashionDesign[];
   initialSpec?: StoreFitSpec | null;
+  initialRawChartText?: string | null;
   onInspectLook: (look: FashionDesign) => void;
   onOpenFitPassport?: () => void;
+  onOpenBestieDuel?: (spec: { heightACm: number; heightBCm: number; category: StoreFitCategory; garmentLengthCm: number }) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -88,8 +91,10 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
   onUpdateFitProfile,
   catalogLooks,
   initialSpec,
+  initialRawChartText,
   onInspectLook,
   onOpenFitPassport,
+  onOpenBestieDuel,
   onNotify,
 }) => {
   const initialViewer = useMemo(
@@ -106,14 +111,18 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
   const [viewerBuild, setViewerBuild] = useState<BodyBuild>(initialViewer.activeBuild);
   const [shoulderCm, setShoulderCm] = useState<number | undefined>(initialSpec?.shoulderCm);
   const [hasStretch, setHasStretch] = useState<boolean>(initialSpec?.hasStretch ?? false);
-  const [pasteText, setPasteText] = useState('');
-  const [selectedSizeLabel, setSelectedSizeLabel] = useState<string | null>(null);
+  const [pasteText, setPasteText] = useState(initialRawChartText ?? '');
+  const [manualPinnedSizeLabel, setManualPinnedSizeLabel] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedTicket, setCopiedTicket] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    if (initialRawChartText !== undefined && initialRawChartText !== null) {
+      setPasteText(initialRawChartText);
+      setManualPinnedSizeLabel(null);
+    }
     if (initialSpec) {
       setCategory(initialSpec.category);
       setGarmentLengthCm(initialSpec.garmentLengthCm);
@@ -128,7 +137,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       setViewerBuild(fitProfile.build);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialSpec]);
+  }, [open, initialSpec, initialRawChartText]);
 
   useEffect(() => {
     if (!open) return;
@@ -192,10 +201,27 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
     [pasteText, viewerHeightCm, viewerBuild, fitProfile.unit, catalogLooks, locale, siteOrigin],
   );
 
+  const activeMultiSelection = useMemo(
+    () =>
+      multiSizeSummary
+        ? resolveActiveMultiSizeSelection(multiSizeSummary, manualPinnedSizeLabel, locale)
+        : null,
+    [multiSizeSummary, manualPinnedSizeLabel, locale],
+  );
+
+  // Invariant I-29b: Keep active garmentLengthCm & shoulderCm synchronized with winningRow
+  // whenever the user slides height or frame in auto-winner mode!
+  useEffect(() => {
+    if (!activeMultiSelection || !activeMultiSelection.isAutoWinner) return;
+    setGarmentLengthCm(activeMultiSelection.activeRow.garmentLengthCm);
+    setShoulderCm(activeMultiSelection.activeRow.shoulderCm);
+  }, [activeMultiSelection]);
+
   if (!open) return null;
 
   const applyParsedSpec = (raw: string) => {
     setPasteText(raw);
+    setManualPinnedSizeLabel(null);
     const parsed = parseStoreSizeChartText(raw, {
       heightCm: viewerHeightCm,
       build: viewerBuild,
@@ -214,14 +240,12 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
         siteOrigin,
       );
       if (summary) {
-        setSelectedSizeLabel(summary.winningSizeLabel);
         setGarmentLengthCm(summary.winningRow.garmentLengthCm);
         setShoulderCm(summary.winningRow.shoulderCm);
         return;
       }
     }
 
-    setSelectedSizeLabel(null);
     if (parsed.garmentLengthCm !== undefined) setGarmentLengthCm(parsed.garmentLengthCm);
     if (parsed.shoulderCm !== undefined) setShoulderCm(parsed.shoulderCm);
   };
@@ -231,13 +255,10 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
     setExportingPng(true);
     try {
       const { renderStoreFitVerdictPng } = await import('../engine/viralCardRenderer');
-      const winBadge = multiSizeSummary
-        ? pick(locale, {
-            en: `BEST SIZE: ${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}CM)`,
-            es: `MEJOR TALLA: ${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}CM)`,
-            zh: `最佳推荐尺码：${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}CM)`,
-          })
-        : null;
+      const winBadge =
+        activeMultiSelection && activeMultiSelection.activeRow.garmentLengthCm === garmentLengthCm
+          ? activeMultiSelection.verdictCardBadge
+          : null;
       const png = await renderStoreFitVerdictPng(verdict, locale, winBadge);
       if (!png) return;
       const a = document.createElement('a');
@@ -353,16 +374,16 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
               })}
             </span>
           </div>
-          <input
-            type="text"
+          <textarea
+            rows={2}
             value={pasteText}
             onChange={(e) => applyParsedSpec(e.target.value)}
             placeholder={pick(locale, {
-              en: 'e.g. Back length: 118cm, Shoulder 47cm, Model is 178cm (or 46.5" length)…',
-              es: 'ej. Largo: 118cm, Hombros 47cm, Modelo 178cm…',
-              zh: '例如：衣长 118cm 肩宽 47 模特身高 178（或 Length: 46.5"）…',
+              en: 'Paste multi-line store size table (XS–XL, Bust/Shoulder/Back Length) or single line (118cm / 46.5")…',
+              es: 'Pega toda la tabla de tallas (XS–XL) o una línea (Largo: 118cm, Modelo 178cm)…',
+              zh: '直接粘贴整张尺码表（支持多行表格、胸围/肩宽/衣长矩阵、cm/英寸）或单行衣长…',
             })}
-            className="w-full px-3.5 py-2 rounded-xl ft-card text-[12.5px] placeholder:text-[var(--ink-muted)] focus:outline-none"
+            className="w-full px-3.5 py-2 rounded-xl ft-card text-[12.5px] placeholder:text-[var(--ink-muted)] focus:outline-none resize-y leading-relaxed"
           />
           <div className="flex flex-wrap items-center gap-1.5">
             {QUICK_SIZE_CHART_SAMPLES.map((sample) => (
@@ -400,16 +421,16 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                 {multiSizeSummary.rows.map((row) => {
                   const isWinner = row.sizeLabel === multiSizeSummary.winningSizeLabel;
                   const isSelected =
-                    (selectedSizeLabel ?? multiSizeSummary.winningSizeLabel) === row.sizeLabel &&
+                    activeMultiSelection?.activeRow.sizeLabel === row.sizeLabel &&
                     garmentLengthCm === row.garmentLengthCm;
                   return (
                     <button
                       key={row.sizeLabel}
                       type="button"
                       onClick={() => {
-                        setSelectedSizeLabel(row.sizeLabel);
+                        setManualPinnedSizeLabel(isWinner ? null : row.sizeLabel);
                         setGarmentLengthCm(row.garmentLengthCm);
-                        if (row.shoulderCm !== undefined) setShoulderCm(row.shoulderCm);
+                        setShoulderCm(row.shoulderCm);
                       }}
                       className={`px-2.5 py-1 rounded-full text-[11px] font-mono-tech cursor-pointer inline-flex items-center gap-1 ${
                         isSelected ? 'ft-btn-primary' : 'ft-pill'
@@ -705,6 +726,31 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                 })}
               </span>
             </button>
+
+            {onOpenBestieDuel && (
+              <button
+                type="button"
+                onClick={() => {
+                  const friendDefault = viewerHeightCm <= 165 ? 174 : 158;
+                  onClose();
+                  onOpenBestieDuel({
+                    heightACm: viewerHeightCm,
+                    heightBCm: friendDefault,
+                    category,
+                    garmentLengthCm,
+                  });
+                }}
+                className="px-3.5 py-2.5 rounded-full ft-pill text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>
+                  {pick(locale, {
+                    en: 'Duel With Friend →',
+                    es: 'Duelo con Amiga →',
+                    zh: '和闺蜜比同款落点 →',
+                  })}
+                </span>
+              </button>
+            )}
           </div>
           <span className="text-[11px] ft-muted">
             {pick(locale, {

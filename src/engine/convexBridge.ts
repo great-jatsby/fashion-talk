@@ -1,20 +1,14 @@
 import type { ConvexClient } from 'convex/browser';
-import type { api as ConvexApiType } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
 import {
   buildCandidateHandleSuggestions,
   normalizeHandle,
   validateHandle,
 } from '../../convex/authCrypto';
-import { ENV_CONFIG } from '../config/creator';
 import {
-  AuthSessionState,
-  BackdropMood,
   CommerceReadinessStatus,
-  DesignerDirectoryEntry,
   DesignerProfile,
   FashionDesign,
-  GarmentDNA,
   HandleAliasSummary,
   HandleAvailabilityResult,
   HemBlockCode,
@@ -22,180 +16,29 @@ import {
   Locale,
   MicroBatchDrop,
   MicroBatchPledge,
-  RemixChildSummary,
   StudioBespokeInquiry,
   StudioFitRoiSummary,
 } from '../types/fashion';
+import {
+  fetchAuthSession,
+  fetchDesignBySlug,
+  getConvexClientAsync,
+  getLoadedConvexApi,
+  isConvexEnabled,
+  mapConvexDesign,
+  RawConvexDesign,
+  subscribeDesignersDirectory,
+  subscribePublicShowcase,
+} from './convexCore';
 
-let clientSingleton: ConvexClient | null = null;
-let api: typeof ConvexApiType = null as unknown as typeof ConvexApiType;
-let clientPromise: Promise<ConvexClient | null> | null = null;
-
-export function isConvexEnabled(): boolean {
-  return Boolean(ENV_CONFIG.convexUrl && ENV_CONFIG.convexUrl.startsWith('http'));
-}
-
-async function getClientAsync(): Promise<ConvexClient | null> {
-  if (!isConvexEnabled()) return null;
-  if (clientSingleton) return clientSingleton;
-  if (!clientPromise) {
-    clientPromise = Promise.all([
-      import('convex/browser'),
-      import('../../convex/_generated/api'),
-    ])
-      .then(([{ ConvexClient: ConvexClientCtor }, apiMod]) => {
-        api = apiMod.api;
-        clientSingleton = new ConvexClientCtor(ENV_CONFIG.convexUrl);
-        return clientSingleton;
-      })
-      .catch(() => {
-        clientPromise = null;
-        return null;
-      });
-  }
-  return clientPromise;
-}
-
-interface RawConvexDesign {
-  _id: string;
-  slug: string;
-  issueCode: string;
-  title: string;
-  titleEn: string;
-  voiceQuote: string;
-  authorHandle: string;
-  moodNote?: string;
-  backdropMood?: string;
-  remixedFromId?: string;
-  remixedFromSlug?: string;
-  remixedFromTitle?: string;
-  remixedFromHandle?: string;
-  dna: GarmentDNA;
-  customImageUrl?: string;
-  backImageUrl?: string;
-  detailImageUrl?: string;
-  editorialIssue?: string;
-  cutoutApplied?: boolean;
-  likes: number;
-  remixes: number;
-  featured: boolean;
-  createdAt: number;
-}
-
-export function mapConvexDesign(doc: RawConvexDesign): FashionDesign {
-  const createdDate = new Date(doc.createdAt).toISOString().slice(0, 10);
-  const backdrop: BackdropMood =
-    doc.backdropMood === 'concrete' || doc.backdropMood === 'midnight'
-      ? doc.backdropMood
-      : 'paper';
-
-  return {
-    id: doc._id,
-    slug: doc.slug,
-    issueCode: doc.issueCode,
-    title: doc.title,
-    titleEn: doc.titleEn,
-    voiceQuote: doc.voiceQuote,
-    authorHandle: doc.authorHandle,
-    moodNote: doc.moodNote,
-    backdropMood: backdrop,
-    remixedFrom: doc.remixedFromHandle
-      ? {
-          id: doc.remixedFromId || doc.remixedFromSlug || '',
-          slug: doc.remixedFromSlug,
-          title: doc.remixedFromTitle || '',
-          authorHandle: doc.remixedFromHandle,
-        }
-      : undefined,
-    dna: doc.dna,
-    turns: [
-      {
-        id: `cvx-u-${doc._id}`,
-        role: 'user',
-        text: doc.voiceQuote,
-        timestamp: createdDate,
-      },
-    ],
-    versions: [
-      {
-        version: 1,
-        label: 'Published',
-        title: doc.title,
-        titleEn: doc.titleEn,
-        promptQuote: doc.voiceQuote,
-        dna: doc.dna,
-        createdAt: createdDate,
-      },
-    ],
-    customImageUrl: doc.customImageUrl,
-    backImageUrl: doc.backImageUrl,
-    detailImageUrl: doc.detailImageUrl,
-    editorialIssue: doc.editorialIssue,
-    cutoutApplied: doc.cutoutApplied,
-    likes: doc.likes,
-    remixes: doc.remixes,
-    createdAt: createdDate,
-    published: true,
-    isCloudSynced: true,
-  };
-}
-
-export function subscribePublicShowcase(
-  sort: 'newest' | 'popular',
-  onUpdate: (designs: FashionDesign[]) => void,
-  onError?: (err: Error) => void,
-): () => void {
-  if (!isConvexEnabled()) return () => {};
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-  void getClientAsync().then((client) => {
-    if (!client || cancelled) return;
-    try {
-      unsub = client.onUpdate(
-        api.designs.listPublic,
-        { sort, limit: 48 },
-        (rows) => {
-          if (cancelled) return;
-          const mapped = (rows as unknown as RawConvexDesign[]).map(mapConvexDesign);
-          onUpdate(mapped);
-        },
-        (err) => {
-          if (!cancelled) onError?.(err);
-        },
-      );
-    } catch (err) {
-      if (!cancelled) onError?.(err instanceof Error ? err : new Error(String(err)));
-    }
-  });
-  return () => {
-    cancelled = true;
-    unsub?.();
-  };
-}
-
-export async function fetchDesignBySlug(
-  slug: string,
-): Promise<{ design: FashionDesign; remixes: RemixChildSummary[] } | null> {
-  const client = await getClientAsync();
-  if (!client) return null;
-  try {
-    const res = await client.query(api.designs.getBySlug, { slug });
-    if (!res) return null;
-    return {
-      design: mapConvexDesign(res.design as unknown as RawConvexDesign),
-      remixes: res.remixes.map((r) => ({
-        slug: r.slug,
-        title: r.title,
-        titleEn: r.titleEn,
-        authorHandle: r.authorHandle,
-        issueCode: r.issueCode,
-        primaryHex: r.primaryHex,
-      })),
-    };
-  } catch {
-    return null;
-  }
-}
+export {
+  fetchAuthSession,
+  fetchDesignBySlug,
+  isConvexEnabled,
+  mapConvexDesign,
+  subscribeDesignersDirectory,
+  subscribePublicShowcase,
+};
 
 async function uploadDataUrlToConvexStorage(
   client: ConvexClient,
@@ -203,6 +46,7 @@ async function uploadDataUrlToConvexStorage(
   opts?: { sessionToken?: string; purpose?: 'design' | 'avatar' },
 ): Promise<Id<'_storage'> | undefined> {
   try {
+    const api = getLoadedConvexApi();
     const uploadUrl = await client.mutation(api.designs.generateUploadUrl, {
       sessionToken: opts?.sessionToken || undefined,
       purpose: opts?.purpose,
@@ -237,8 +81,9 @@ export async function publishDesignToConvex(
   design: FashionDesign,
   options?: { moodNote?: string; authorHandle?: string; sessionToken?: string | null },
 ): Promise<{ id: string; slug: string; issueCode: string } | null> {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return null;
+  const api = getLoadedConvexApi();
 
   const activeSessionToken = options?.sessionToken || readStoredSessionToken();
   const uploadOpts = {
@@ -301,9 +146,10 @@ export async function publishDesignToConvex(
 }
 
 export async function toggleLikeInConvex(slug: string, liked: boolean): Promise<void> {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client || !slug) return;
   try {
+    const api = getLoadedConvexApi();
     await client.mutation(api.designs.toggleLike, {
       slug,
       delta: liked ? 1 : -1,
@@ -320,9 +166,10 @@ export function subscribeDesignComments(
   if (!isConvexEnabled() || !designSlug) return () => {};
   let cancelled = false;
   let unsub: (() => void) | null = null;
-  void getClientAsync().then((client) => {
+  void getConvexClientAsync().then((client) => {
     if (!client || cancelled) return;
     try {
+      const api = getLoadedConvexApi();
       unsub = client.onUpdate(api.designs.listComments, { designSlug }, (rows) => {
         if (cancelled) return;
         const mapped: InspirationComment[] = rows.map((r) => ({
@@ -350,9 +197,10 @@ export async function postDesignComment(
   body: string,
   sessionToken?: string | null,
 ): Promise<boolean> {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client || !designSlug || !body.trim()) return false;
   try {
+    const api = getLoadedConvexApi();
     await client.mutation(api.designs.addComment, {
       designSlug,
       authorHandle,
@@ -365,15 +213,12 @@ export async function postDesignComment(
   }
 }
 
-// ============================================================================
-// ENTERPRISE EMAIL OTP 2FA AUTH, SESSIONS, DESIGNER CARDS & OPEN MCP TOKENS
-// ============================================================================
-
 export async function requestEmailOtpInConvex(email: string, locale: Locale) {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) {
     return { ok: false, error: 'BACKEND_OFFLINE' as const };
   }
+  const api = getLoadedConvexApi();
   return await client.action(api.authActions.requestEmailOtp, { email, locale });
 }
 
@@ -395,30 +240,20 @@ export async function verifyOtpInConvex(params: {
     website?: string;
   };
 }) {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) {
     return { ok: false as const, error: 'BACKEND_OFFLINE' as const };
   }
+  const api = getLoadedConvexApi();
   return await client.mutation(api.auth.verifyOtpAndCreateSession, params);
-}
-
-export async function fetchAuthSession(sessionToken: string): Promise<AuthSessionState | null> {
-  if (!sessionToken) return null;
-  const client = await getClientAsync();
-  if (!client) return null;
-  try {
-    const res = await client.query(api.auth.getSession, { sessionToken });
-    return res as unknown as AuthSessionState | null;
-  } catch {
-    return null;
-  }
 }
 
 export async function logoutSessionInConvex(sessionToken: string): Promise<void> {
   if (!sessionToken) return;
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return;
   try {
+    const api = getLoadedConvexApi();
     await client.mutation(api.auth.logoutSession, { sessionToken });
   } catch {
     // ignore
@@ -427,9 +262,10 @@ export async function logoutSessionInConvex(sessionToken: string): Promise<void>
 
 export async function revokeAllSessionsInConvex(sessionToken: string): Promise<number> {
   if (!sessionToken) return 0;
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return 0;
   try {
+    const api = getLoadedConvexApi();
     const res = await client.mutation(api.auth.revokeAllSessions, { sessionToken });
     return res.count;
   } catch {
@@ -441,7 +277,7 @@ export async function checkHandleAvailabilityInConvex(
   handle: string,
   sessionToken?: string | null,
 ): Promise<HandleAvailabilityResult> {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   const normalized = normalizeHandle(handle);
   if (!client) {
     const check = validateHandle(normalized);
@@ -453,6 +289,7 @@ export async function checkHandleAvailabilityInConvex(
       suggestions: check.valid ? [] : buildCandidateHandleSuggestions(handle).slice(0, 3),
     };
   }
+  const api = getLoadedConvexApi();
   const res = await client.query(api.auth.checkHandleAvailability, {
     handle,
     sessionToken: sessionToken || undefined,
@@ -491,10 +328,10 @@ export async function updateDesignerProfileInConvex(
     }
   | { ok: false; error: string; nextAllowedAt?: number }
 > {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return { ok: false, error: 'BACKEND_OFFLINE' };
+  const api = getLoadedConvexApi();
 
-  // Offload compressed portrait dataUrls to `_storage` (`avatarStorageId`, <=96KB) so `users` DB documents stay <2KB!
   let avatarStorageId: Id<'_storage'> | undefined;
   let safeAvatarImageUrl = updates.avatarImageUrl;
   if (updates.avatarImageUrl && updates.avatarImageUrl.startsWith('data:')) {
@@ -525,41 +362,21 @@ export async function updateDesignerProfileInConvex(
 }
 
 export async function createAgentTokenInConvex(sessionToken: string, label: string) {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return { ok: false as const, error: 'BACKEND_OFFLINE' };
+  const api = getLoadedConvexApi();
   return await client.mutation(api.auth.createAgentToken, { sessionToken, label });
 }
 
 export async function revokeAgentTokenInConvex(sessionToken: string, tokenId: string) {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return false;
+  const api = getLoadedConvexApi();
   const res = await client.mutation(api.auth.revokeAgentToken, {
     sessionToken,
     tokenId: tokenId as Id<'agentTokens'>,
   });
   return res.ok;
-}
-
-export function subscribeDesignersDirectory(
-  onUpdate: (designers: DesignerDirectoryEntry[]) => void,
-): () => void {
-  if (!isConvexEnabled()) return () => {};
-  let cancelled = false;
-  let unsub: (() => void) | null = null;
-  void getClientAsync().then((client) => {
-    if (!client || cancelled) return;
-    try {
-      unsub = client.onUpdate(api.auth.listDesigners, { limit: 36 }, (rows) => {
-        if (!cancelled) onUpdate(rows as unknown as DesignerDirectoryEntry[]);
-      });
-    } catch {
-      // ignore
-    }
-  });
-  return () => {
-    cancelled = true;
-    unsub?.();
-  };
 }
 
 export async function fetchDesignerByHandle(
@@ -571,9 +388,10 @@ export async function fetchDesignerByHandle(
   aliases: HandleAliasSummary[];
 } | null> {
   if (!handle) return null;
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return null;
   try {
+    const api = getLoadedConvexApi();
     const res = await client.query(api.auth.getDesignerByHandle, { handle });
     if (!res) return null;
     return {
@@ -599,9 +417,10 @@ export async function submitStudioInquiryToConvex(payload: {
   alterationSummary: string;
   fitScoreBefore: number;
 }): Promise<{ id: string; studioHandle: string } | null> {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return null;
   try {
+    const api = getLoadedConvexApi();
     return await client.mutation(api.designs.submitStudioInquiry, payload);
   } catch {
     return null;
@@ -617,9 +436,10 @@ export function subscribeStudioInquiries(
   if (!isConvexEnabled() || !studioHandle || !activeSessionToken) return () => {};
   let cancelled = false;
   let unsub: (() => void) | null = null;
-  void getClientAsync().then((client) => {
+  void getConvexClientAsync().then((client) => {
     if (!client || cancelled) return;
     try {
+      const api = getLoadedConvexApi();
       unsub = client.onUpdate(
         api.designs.listStudioInquiries,
         { studioHandle, sessionToken: activeSessionToken },
@@ -686,9 +506,10 @@ export async function recordFitWidgetEventInConvex(payload: {
   heightCm?: number;
 }): Promise<boolean> {
   if (!payload.designSlug) return false;
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return false;
   try {
+    const api = getLoadedConvexApi();
     const res = await client.mutation(api.fitAnalytics.recordFitWidgetEvent, payload);
     return Boolean(res?.ok);
   } catch {
@@ -703,9 +524,10 @@ export function subscribeStudioRoiSummary(
   if (!isConvexEnabled() || !studioHandle) return () => {};
   let cancelled = false;
   let unsub: (() => void) | null = null;
-  void getClientAsync().then((client) => {
+  void getConvexClientAsync().then((client) => {
     if (!client || cancelled) return;
     try {
+      const api = getLoadedConvexApi();
       unsub = client.onUpdate(api.fitAnalytics.getStudioRoiSummary, { studioHandle }, (row) => {
         if (!cancelled && row) onUpdate(row as StudioFitRoiSummary);
       });
@@ -724,9 +546,10 @@ export async function deleteDesignInConvex(
   slug: string,
 ): Promise<boolean> {
   if (!sessionToken || !slug) return false;
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return false;
   try {
+    const api = getLoadedConvexApi();
     const res = await client.mutation(api.designs.deleteDesign, { sessionToken, slug });
     return Boolean(res?.ok);
   } catch {
@@ -741,9 +564,10 @@ export function subscribeMicroBatchForDesign(
   if (!isConvexEnabled() || !designSlug) return () => {};
   let cancelled = false;
   let unsub: (() => void) | null = null;
-  void getClientAsync().then((client) => {
+  void getConvexClientAsync().then((client) => {
     if (!client || cancelled) return;
     try {
+      const api = getLoadedConvexApi();
       unsub = client.onUpdate(
         api.microBatches.getDropStateForDesign,
         { designSlug },
@@ -788,9 +612,10 @@ export async function pledgeMicroBatchSlotInConvex(payload: {
   targetPledges?: number;
   status?: 'open' | 'funded';
 } | null> {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return null;
   try {
+    const api = getLoadedConvexApi();
     return await client.mutation(api.microBatches.pledgeMicroBatchSlot, payload);
   } catch {
     return null;
@@ -798,9 +623,10 @@ export async function pledgeMicroBatchSlotInConvex(payload: {
 }
 
 export async function fetchCommerceStatusFromConvex(): Promise<CommerceReadinessStatus | null> {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return null;
   try {
+    const api = getLoadedConvexApi();
     return (await client.query(api.billing.getCommerceStatus, {})) as CommerceReadinessStatus;
   } catch {
     return null;
@@ -814,9 +640,10 @@ export async function createStripeCheckoutBindingInConvex(
   | { ok: true; env: 'staging' | 'production'; referenceId: string; checkoutUrl: string }
   | { ok: false; error: string }
 > {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return { ok: false, error: 'BACKEND_OFFLINE' };
   try {
+    const api = getLoadedConvexApi();
     return await client.mutation(api.billing.createCheckoutBinding, { sessionToken, tier });
   } catch {
     return { ok: false, error: 'NETWORK_ERROR' };
@@ -827,9 +654,10 @@ export async function createStudioProPortalSessionInConvex(
   sessionToken: string,
   returnPath?: string,
 ): Promise<{ ok: boolean; url?: string; error?: string; message?: string }> {
-  const client = await getClientAsync();
+  const client = await getConvexClientAsync();
   if (!client) return { ok: false, error: 'BACKEND_OFFLINE' };
   try {
+    const api = getLoadedConvexApi();
     return await client.action(api.billingActions.createStudioProPortalSession, {
       sessionToken,
       returnPath,
