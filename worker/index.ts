@@ -283,6 +283,11 @@ async function renderDesignerHtml(
     `${siteUrl}/looks/look-01-rain-trench.jpg`;
 
   const rewritten = new HTMLRewriter()
+    .on('link[rel="preload"][as="image"]', {
+      element(el) {
+        el.remove();
+      },
+    })
     .on('title', {
       element(el) {
         el.setInnerContent(ogTitle);
@@ -1184,7 +1189,14 @@ export default {
       const indexRes = await env.ASSETS.fetch(
         new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers }),
       );
-      return withSecurityHeaders(indexRes, appEnv, true);
+      const slimEmbedRes = new HTMLRewriter()
+        .on('link[rel="preload"][as="image"]', {
+          element(el) {
+            el.remove();
+          },
+        })
+        .transform(indexRes);
+      return withSecurityHeaders(slimEmbedRes, appEnv, true);
     }
 
     // Dynamic Open Graph + JSON-LD metadata injection for /look/:slug (and aliases /piece/:slug, /design/:slug)

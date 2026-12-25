@@ -460,16 +460,36 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
     }
 
     // FORMAT 2: Column-Header Row Table (`Size | Bust | Shoulder | Back Length` on header line)
+  }
+
+  // FORMAT 2 (Multi-Line AND HTML5-<input>-Flattened Single-Line Column-Header Tables, Invariant I-29c / Bug B40 Fix):
+  // Even when `<input type="text">` strips `\n` into spaces ("Size | Bust | Shoulder | Back Length XS | 92 | 41 | 104 S | 96..."),
+  // isolate the header prefix before the first `<SizeToken> <Number>` row start and segment logical rows by `<SizeToken> <Number>`!
+  {
     const semanticColRe =
       /(sleeve(?:\s*length)?|inseam|manga|袖长|裤长)|((?:across\s*)?shoulders?(?:\s*width)?|hombros?|肩宽)|((?:back|center\s*back|garment|total|body)\s*length|length|largo(?:\s*total)?|衣长|裙长|后中长|全长)|(bust|chest|胸围|waist|cintura|腰围|hips?|cadera|臀围|hem|下摆|cuff|袖口|weight|体重)|(size|talla|尺码|号型)/gi;
 
-    for (let hIdx = 0; hIdx < Math.min(3, lines.length - 2); hIdx++) {
-      const hdr = lines[hIdx];
+    const rowBoundaryRe = new RegExp(
+      `(?:^|[\\s|/,;·•\\n\\r])(?:(?:size|talla|尺码|码)\\s*)?(${SIZE_TOKEN_BODY})(?=[\\s|/,;:：=\\-]+\\d)`,
+      'gi',
+    );
+    const rowStarts: Array<{ sizeLabel: string; matchIndex: number; cellsStart: number }> = [];
+    let rbm: RegExpExecArray | null;
+    while ((rbm = rowBoundaryRe.exec(normalized)) !== null) {
+      rowStarts.push({
+        sizeLabel: rbm[1].toUpperCase().replace(/\s+/g, ''),
+        matchIndex: rbm.index,
+        cellsStart: rbm.index + rbm[0].length,
+      });
+    }
+
+    if (rowStarts.length >= 2 && rowStarts[0].matchIndex > 0) {
+      const hdrPrefix = normalized.slice(0, rowStarts[0].matchIndex);
       const metricCols: Array<'sleeve' | 'shoulder' | 'length' | 'other'> = [];
       let sawHeaderKeyword = false;
       let cmMatch: RegExpExecArray | null;
       semanticColRe.lastIndex = 0;
-      while ((cmMatch = semanticColRe.exec(hdr)) !== null) {
+      while ((cmMatch = semanticColRe.exec(hdrPrefix)) !== null) {
         if (cmMatch[1]) {
           metricCols.push('sleeve');
           sawHeaderKeyword = true;
@@ -490,19 +510,15 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
       const lengthColIdx = metricCols.indexOf('length');
       const shoulderColIdx = metricCols.indexOf('shoulder');
       if (sawHeaderKeyword && lengthColIdx >= 0 && metricCols.length >= 2) {
-        const rowLeadingSizeRe = new RegExp(
-          `^(?:(?:size|talla|尺码|码)\\s*)?(${SIZE_TOKEN_BODY})(?=[\\s|/,;:：=\\-]|$)(.*)$`,
-          'i',
-        );
         const tableRows: MultiSizeChartRow[] = [];
         const seenSizes = new Set<string>();
 
-        for (let rIdx = hIdx + 1; rIdx < lines.length; rIdx++) {
-          const rm = lines[rIdx].match(rowLeadingSizeRe);
-          if (!rm) continue;
-          const sizeLabel = rm[1].toUpperCase().replace(/\s+/g, '');
-          if (seenSizes.has(sizeLabel)) continue;
-          const cells = extractNumericCellsFromLine(rm[2]);
+        for (let i = 0; i < rowStarts.length; i++) {
+          const cur = rowStarts[i];
+          if (seenSizes.has(cur.sizeLabel)) continue;
+          const segEnd = i + 1 < rowStarts.length ? rowStarts[i + 1].matchIndex : normalized.length;
+          const rowBody = normalized.slice(cur.cellsStart, segEnd);
+          const cells = extractNumericCellsFromLine(rowBody);
           if (cells.length <= lengthColIdx) continue;
           const lenCell = cells[lengthColIdx];
           const lenCm = convertRawCellToCm(lenCell.value, lenCell.unit, defaultUnit, 36, 155);
@@ -514,9 +530,9 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
           const shoulderCm = shCell
             ? convertRawCellToCm(shCell.value, shCell.unit, defaultUnit, 30, 68)
             : undefined;
-          seenSizes.add(sizeLabel);
+          seenSizes.add(cur.sizeLabel);
           tableRows.push({
-            sizeLabel,
+            sizeLabel: cur.sizeLabel,
             garmentLengthCm: lenCm,
             shoulderCm,
           });
@@ -742,9 +758,14 @@ export function evaluateStoreGarmentVerdict(
     score -= 22;
   } else if (relativeDropCm >= 9 && buyerHemRatio >= 0.83) {
     score -= 16;
-  } else if (relativeDropCm <= -8 && buyerHemRatio < 0.4) {
+  } else if (buyerHemRatio < 0.36 && spec.category !== 'top') {
     score -= 14;
   }
+
+  // Smooth unimodal proportion-deviation gradient beyond ±5cm comfort band around `goldenTargetCm`
+  // (Invariant I-33 / Bug B41 Fix: eliminates the 64cm-wide flat 95% plateau on tall/petite buyers!)
+  const devBeyondSweetBand = Math.max(0, Math.abs(spec.garmentLengthCm - goldenTargetCm) - 5);
+  score -= Math.min(14, Math.round(devBeyondSweetBand * 0.45));
 
   let shoulderNote: string | null = null;
   if (spec.shoulderCm !== undefined) {

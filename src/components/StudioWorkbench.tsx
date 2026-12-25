@@ -13,7 +13,6 @@ import {
   Loader2,
   MessageSquare,
   Mic,
-  Ruler,
   Scale,
   Scissors,
   Send,
@@ -1564,24 +1563,6 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                 <button
                   type="button"
                   onMouseEnter={() => {
-                    void import('./WillItDragModal');
-                  }}
-                  onClick={() => setDragCardOpen(true)}
-                  className="px-2.5 py-1 rounded-full ft-pill text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Ruler className="w-3 h-3 text-[var(--signal-sage)]" />
-                  <span>
-                    {pick(locale, {
-                      en: '158 vs 175cm Card',
-                      es: '158 vs 175cm',
-                      zh: '158 vs 175cm 拖地卡',
-                    })}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onMouseEnter={() => {
                     void import('./VirtualTryOnModal');
                   }}
                   onClick={() => setVtonOpen(true)}
@@ -1649,6 +1630,27 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   >
                     {fitProfile.unit === 'cm' ? 'cm → ft' : 'ft → cm'}
                   </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[155, 160, 165, 170, 175, 180].map((h) => (
+                    <button
+                      key={h}
+                      type="button"
+                      onClick={() =>
+                        onUpdateFitProfile({
+                          ...fitProfile,
+                          heightCm: h,
+                          build: h <= 160 ? 'petite' : h >= 178 ? 'tall' : fitProfile.build,
+                        })
+                      }
+                      className={`px-2.5 py-0.5 rounded-full font-mono-tech text-[11px] cursor-pointer ${
+                        fitProfile.heightCm === h ? 'ft-btn-primary' : 'ft-pill'
+                      }`}
+                    >
+                      {h}cm
+                    </button>
+                  ))}
                 </div>
 
                 <input
@@ -2024,43 +2026,11 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
 
             <button
               type="button"
-              onMouseEnter={() => {
-                void import('./CutSheetModal');
-              }}
-              onClick={() => setCutSheetOpen(true)}
-              className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] transition-colors cursor-pointer"
-            >
-              <PatternBlockIcon className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
-              <span>{pick(locale, { en: 'Size Spec & BOM (XS–XL)', es: 'Ficha de Medidas', zh: '打版推码与用料单' })}</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => setCompareOpen(true)}
               className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] transition-colors cursor-pointer"
             >
               <Scale className="w-3.5 h-3.5" />
               <span>{pick(locale, { en: 'Compare Pieces', es: 'Comparar', zh: '两件对比' })}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                setPlaybookState({
-                  design: displayedLook,
-                  previewImageUrl: visual.imageUrl,
-                })
-              }
-              className="inline-flex items-center gap-1.5 text-[var(--signal-vermilion)] font-medium hover:underline transition-colors cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>
-                {pick(locale, {
-                  en: 'Make & Market With My AI',
-                  es: 'Crear y Promocionar con mi IA',
-                  zh: '用我的 AI 复刻并借名片宣发',
-                })}
-              </span>
             </button>
 
             <button
@@ -2071,17 +2041,6 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
               <Wand2 className="w-3.5 h-3.5" />
               <span>{pick(locale, { en: 'Paste AI Packet', es: 'Importar IA', zh: '粘贴 AI 方案' })}</span>
             </button>
-
-            {onOpenSupportModal && (
-              <button
-                type="button"
-                onClick={() => onOpenSupportModal('patron')}
-                className="inline-flex items-center gap-1 hover:text-[var(--signal-vermilion)] transition-colors cursor-pointer"
-              >
-                <Heart className="w-3.5 h-3.5 text-[var(--signal-vermilion)] fill-current" />
-                <span>{pick(locale, { en: 'Support · Pro', es: 'Apoyar · Pro', zh: '公益支持 · Pro' })}</span>
-              </button>
-            )}
           </div>
         </div>
       </div>

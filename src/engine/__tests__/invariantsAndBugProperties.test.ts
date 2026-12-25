@@ -62,7 +62,10 @@ import {
   buildProductionCutSheetUncached,
   GradedSize,
 } from '../cutSheetEngine';
-import { buildGarmentPatternDxf } from '../dxfPatternExporter';
+import {
+  buildCombinedTechFlatSvg,
+  buildGarmentPatternDxf,
+} from '../dxfPatternExporter';
 import { parseAiPacketToDesign } from '../aiPacketParser';
 import { parseVoiceDesign } from '../fashionNlu';
 import {
@@ -2502,6 +2505,8 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
           }));
 
           expect(parseMultiSizeStoreTable(rowHeaderTable)).toEqual(expected);
+          // Invariant I-29c & Bug B40 (C31): HTML5 <input type="text"> newline-flattening invariance!
+          expect(parseMultiSizeStoreTable(rowHeaderTable.replace(/\n/g, ' '))).toEqual(expected);
           expect(parseMultiSizeStoreTable(transposedMatrix)).toEqual(expected);
           expect(parseMultiSizeStoreTable(inlineTagged)).toEqual(expected);
         },
@@ -2711,5 +2716,130 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
     expect(RESERVED_HANDLES.has('duel')).toBe(true);
     expect(RESERVED_HANDLES.has('vs')).toBe(true);
     expect(RESERVED_HANDLES.has('compare-height')).toBe(true);
+  });
+
+  it('I-33 & Bug B41 (C32): Store Fit Verdict Strict Unimodal Golden-Proportion Monotonicity across [36, 155]cm × [145, 205]cm', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 145, max: 205 }),
+        fc.integer({ min: 155, max: 195 }),
+        arbBuild,
+        fc.constantFrom<StoreFitCategory>('coat', 'trench', 'dress', 'blazer', 'top'),
+        fc.integer({ min: 36, max: 155 }),
+        fc.integer({ min: 36, max: 155 }),
+        (viewerHeightCm, modelHeightCm, viewerBuild, category, lenA, lenB) => {
+          const vA = evaluateStoreGarmentVerdict(
+            { category, garmentLengthCm: lenA, viewerHeightCm, modelHeightCm, viewerBuild },
+            [],
+            'en',
+          );
+          const vB = evaluateStoreGarmentVerdict(
+            { category, garmentLengthCm: lenB, viewerHeightCm, modelHeightCm, viewerBuild },
+            [],
+            'en',
+          );
+          const golden = vA.goldenTargetCm;
+          expect(vB.goldenTargetCm).toBe(golden);
+
+          // Both on the long side of goldenTargetCm: moving further away never increases score
+          if (golden <= lenA && lenA <= lenB) {
+            expect(vA.confidenceScore).toBeGreaterThanOrEqual(vB.confidenceScore);
+          }
+          // Both on the cropped side of goldenTargetCm: moving further away never increases score
+          if (lenA <= lenB && lenB <= golden) {
+            expect(vA.confidenceScore).toBeLessThanOrEqual(vB.confidenceScore);
+          }
+        },
+      ),
+      { numRuns: 200 },
+    );
+
+    // Tall 184cm buyer must clearly distinguish 112cm golden coat (95%) from 120cm (93%) and 85cm (85%)
+    const v112 = evaluateStoreGarmentVerdict(
+      { category: 'coat', garmentLengthCm: 112, viewerHeightCm: 184, viewerBuild: 'tall' },
+      [],
+      'en',
+    );
+    const v120 = evaluateStoreGarmentVerdict(
+      { category: 'coat', garmentLengthCm: 120, viewerHeightCm: 184, viewerBuild: 'tall' },
+      [],
+      'en',
+    );
+    const v85 = evaluateStoreGarmentVerdict(
+      { category: 'coat', garmentLengthCm: 85, viewerHeightCm: 184, viewerBuild: 'tall' },
+      [],
+      'en',
+    );
+    expect(v112.confidenceScore).toBeGreaterThan(v120.confidenceScore);
+    expect(v112.confidenceScore).toBeGreaterThan(v85.confidenceScore);
+  });
+
+  it('I-34 & Bugs B42–B45 (C33): .DXF & .SVG CAD NaN-Freedom, Sleeveless Bounding Exactness & XML Well-Formedness', () => {
+    const baseLook = SEED_GALLERY[0];
+
+    fc.assert(
+      fc.property(
+        fc.constantFrom<GradedSize>('XS', 'S', 'M', 'L', 'XL'),
+        fc.constantFrom<HemBlockCode>('petite_-6cm', 'standard_0cm', 'tall_+6cm'),
+        fc.double({ noDefaultInfinity: false, noNaN: false }),
+        fc.boolean(),
+        fc.string({ maxLength: 40 }),
+        (size, hemBlock, rawSa, isSleeveless, randomTitle) => {
+          const look: FashionDesign = {
+            ...baseLook,
+            slug: isSleeveless ? '' : baseLook.slug,
+            issueCode: randomTitle || '---',
+            titleEn: `Silk & Organza <Edition> "${randomTitle}"`,
+            dna: {
+              ...baseLook.dna,
+              sleeves: isSleeveless ? 'sleeveless' : baseLook.dna.sleeves,
+              length: isSleeveless ? 'cropped' : baseLook.dna.length,
+            },
+          };
+
+          const dxf = buildGarmentPatternDxf(look, {
+            size,
+            hemBlock,
+            seamAllowanceCm: rawSa,
+          });
+
+          // 1. Never emits NaN or Infinity anywhere in DXF output or dimensions
+          expect(dxf.dxfContent.includes('NaN')).toBe(false);
+          expect(dxf.dxfContent.includes('Infinity')).toBe(false);
+          expect(Number.isFinite(dxf.boundingWidthCm)).toBe(true);
+          expect(Number.isFinite(dxf.boundingHeightCm)).toBe(true);
+
+          // 2. Filename never starts with '-' or '.'
+          expect(/^[a-z0-9][a-z0-9-]*\.dxf$/.test(dxf.fileName)).toBe(true);
+
+          // 3. Sleeveless blocks omit SLEEVE_BLOCK and match exact `round_0.1(bodyLen + 2*sa)` (zero phantom 61cm sleeve!)
+          const clampedSa = Number.isFinite(rawSa)
+            ? Math.min(6, Math.max(0, Number(rawSa.toFixed(2))))
+            : 1.5;
+          const sheet = buildProductionCutSheet(look, 'en');
+          const rawBackLength = sheet.measurements.find((m) => m.code === 'C')?.valuesCm[size] ?? 98;
+          const hemDelta = hemBlock === 'petite_-6cm' ? -6 : hemBlock === 'tall_+6cm' ? 6 : 0;
+          const expectedBodyLen = Math.max(40, rawBackLength + hemDelta);
+          if (isSleeveless) {
+            expect(dxf.pieceNames).not.toContain('SLEEVE_BLOCK');
+            expect(dxf.boundingHeightCm).toBe(
+              Number((expectedBodyLen + clampedSa * 2).toFixed(1)),
+            );
+          } else {
+            expect(dxf.pieceNames).toContain('SLEEVE_BLOCK');
+          }
+
+          // 4. Combined SVG escapes unescaped '&' and '<' inside header <text>
+          const svg = buildCombinedTechFlatSvg(look);
+          const headerTextLine = svg.split('\n').find((l) => l.includes('VECTOR TECH FLATS')) || '';
+          const innerText = headerTextLine.replace(/^.*?<text[^>]*>/, '').replace(/<\/text>.*$/, '');
+          expect(innerText.includes('<')).toBe(false);
+          expect(innerText.includes('>')).toBe(false);
+          // Every '&' in innerText must be a valid XML entity (&amp;, &lt;, &gt;, &quot;)
+          expect(innerText.replace(/&(amp|lt|gt|quot);/g, '').includes('&')).toBe(false);
+        },
+      ),
+      { numRuns: 100 },
+    );
   });
 });

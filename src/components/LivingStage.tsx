@@ -24,7 +24,7 @@ import {
 } from '../data/editorialIssues';
 import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
-import { STUDIO_PREVIEW_PRESETS, StudioCardPreviewDraft } from '../engine/cardPreviewCodec';
+import type { StudioCardPreviewDraft } from '../engine/cardPreviewCodec';
 import { BestieDuelSpec, evaluateBestieDuel } from '../engine/duelEngine';
 import { computeSilhouettePassport } from '../engine/fitPassportEngine';
 import { cmToFeetInches, evaluateGarmentFit, FitEvaluationResult } from '../engine/fitPhysics';
@@ -870,7 +870,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
               )}
             </div>
 
-            {/* 1-Tap Zero-Typing Instant Try Micro-Chips (visible only while Omnibox is empty) */}
+            {/* 1-Tap Zero-Typing Instant Try Micro-Chips (3 concise single-row pills, zero wrapping clutter!) */}
             {!searchQuery && (
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                 <span className="font-mono-tech text-[10px] uppercase tracking-[0.12em] ft-muted mr-0.5">
@@ -881,7 +881,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                   onClick={() => setSearchQuery('158cm')}
                   className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer"
                 >
-                  158cm (5&apos;2&quot;)
+                  158cm
                 </button>
                 <button
                   type="button"
@@ -891,9 +891,9 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                   className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer"
                 >
                   {pick(locale, {
-                    en: 'XS–L Coat Size Table',
-                    es: 'Tabla Abrigo XS–L',
-                    zh: 'XS–L 大衣尺码表自动选码',
+                    en: 'XS–L Size Table',
+                    es: 'Tabla XS–L',
+                    zh: 'XS–L 尺码表选码',
                   })}
                 </button>
                 <button
@@ -902,17 +902,10 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                   className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer"
                 >
                   {pick(locale, {
-                    en: '158 vs 174cm Duel',
-                    es: 'Duelo 158 vs 174cm',
-                    zh: '158 vs 174 闺蜜对比',
+                    en: '158 vs 174cm',
+                    es: '158 vs 174cm',
+                    zh: '158 vs 174 闺蜜同穿',
                   })}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('@atelier_sora')}
-                  className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer font-mono-tech"
-                >
-                  @atelier_sora
                 </button>
               </div>
             )}
@@ -1089,13 +1082,18 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                   {onOpenPreviewCard && (
                     <button
                       type="button"
-                      onClick={() =>
-                        onOpenPreviewCard({
-                          ...STUDIO_PREVIEW_PRESETS[0].draft,
-                          handle: omniboxIntent.handle,
-                          displayName: `@${omniboxIntent.handle}`,
-                        })
-                      }
+                      onClick={() => {
+                        const targetHandle = omniboxIntent.handle;
+                        void import('../engine/cardPreviewCodec').then(
+                          ({ STUDIO_PREVIEW_PRESETS }) => {
+                            onOpenPreviewCard({
+                              ...STUDIO_PREVIEW_PRESETS[0].draft,
+                              handle: targetHandle,
+                              displayName: `@${targetHandle}`,
+                            });
+                          },
+                        );
+                      }}
                       className="px-3 py-1.5 rounded-full ft-pill text-[11px] font-medium cursor-pointer"
                     >
                       {pick(locale, {
@@ -1165,27 +1163,9 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                 <TailorRuleIcon className="w-3.5 h-3.5 text-[var(--signal-sage)]" />
                 <span>
                   {pick(locale, {
-                    en: 'Any-Store Fit Check',
-                    es: 'Medir Otra Tienda',
-                    zh: '全网尺码防踩雷',
-                  })}
-                </span>
-              </button>
-            )}
-
-            {onOpenCapsuleBuilder && (
-              <button
-                type="button"
-                onPointerEnter={() => prefetchChunk('capsule')}
-                onClick={onOpenCapsuleBuilder}
-                className="px-4 py-2.5 rounded-full ft-card hover:border-[var(--signal-vermilion)] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <CapsuleTriptychIcon className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
-                <span>
-                  {pick(locale, {
-                    en: '3-Piece City Capsule',
-                    es: 'Cápsula 3 Piezas',
-                    zh: '3 件套出行胶囊',
+                    en: 'Check Store Size',
+                    es: 'Medir Talla',
+                    zh: '测网店尺码',
                   })}
                 </span>
               </button>
