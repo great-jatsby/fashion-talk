@@ -592,7 +592,7 @@ export default {
   <rect x="616" y="226" width="496" height="172" rx="22" fill="#EFECE5"/>
   <text x="650" y="274" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="21" font-weight="700">${nameB} · ${hB} cm</text>
   <text x="650" y="344" fill="${clrB >= 6 ? '#2D5944' : '#A64636'}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="44" font-weight="700">${clrB >= 0 ? `+${clrB} cm gap` : `Drags ${Math.abs(clrB)} cm`}</text>
-  <rect x="88" y="458" width="760" height="66" rx="33" fill="#18181A"/>
+  <rect x="88" y="458" width="848" height="66" rx="33" fill="#18181A"/>
   <text x="126" y="500" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">${diff}cm hem difference · Add your height → fashiontalk.app/duel</text>
 </svg>`;
       });
