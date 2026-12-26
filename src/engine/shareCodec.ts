@@ -1,5 +1,210 @@
 import { CREATOR_CONFIG } from '../config/creator';
-import { FashionDesign, Locale } from '../types/fashion';
+import {
+  CollarStyle,
+  CraftDetail,
+  FabricTexture,
+  FashionDesign,
+  GarmentCategory,
+  GarmentDNA,
+  GarmentLength,
+  Locale,
+  SilhouetteFit,
+  SleeveStyle,
+} from '../types/fashion';
+
+const VALID_CATEGORIES = new Set<GarmentCategory>([
+  'trench',
+  'coat',
+  'jacket',
+  'dress',
+  'shirt',
+  'blazer',
+  'vest',
+  'hoodie',
+]);
+const VALID_SILHOUETTES = new Set<SilhouetteFit>([
+  'oversized',
+  'tailored',
+  'architectural',
+  'draped',
+  'cropped',
+]);
+const VALID_LENGTHS = new Set<GarmentLength>(['cropped', 'hip', 'midi', 'maxi']);
+const VALID_COLLARS = new Set<CollarStyle>([
+  'mandarin',
+  'lapel',
+  'hooded',
+  'crew',
+  'asymmetric',
+  'v-neck',
+  'funnel',
+]);
+const VALID_SLEEVES = new Set<SleeveStyle>([
+  'wide',
+  'structured',
+  'raglan',
+  'bell',
+  'fitted',
+  'sleeveless',
+]);
+const VALID_TEXTURES = new Set<FabricTexture>([
+  'silk',
+  'denim',
+  'techwear',
+  'wool',
+  'organza',
+  'leather',
+  'linen',
+  'knit',
+]);
+const VALID_DETAILS = new Set<CraftDetail>([
+  'frog-buttons',
+  'zipper',
+  'belt',
+  'pleats',
+  'cargo-pockets',
+  'asymmetric-hem',
+  'layered-panel',
+  'embroidery',
+  'cutout',
+  'raw-edge',
+]);
+const VALID_MOODS = new Set<NonNullable<FashionDesign['backdropMood']>>([
+  'paper',
+  'concrete',
+  'midnight',
+]);
+
+function sanitizeDecodedDna(raw: unknown): GarmentDNA | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const d = raw as Partial<GarmentDNA>;
+
+  const category: GarmentCategory =
+    d.category && VALID_CATEGORIES.has(d.category) ? d.category : 'coat';
+  const silhouette: SilhouetteFit =
+    d.silhouette && VALID_SILHOUETTES.has(d.silhouette) ? d.silhouette : 'tailored';
+  const length: GarmentLength = d.length && VALID_LENGTHS.has(d.length) ? d.length : 'midi';
+  const collar: CollarStyle = d.collar && VALID_COLLARS.has(d.collar) ? d.collar : 'lapel';
+  const sleeves: SleeveStyle = d.sleeves && VALID_SLEEVES.has(d.sleeves) ? d.sleeves : 'structured';
+  const primaryTexture: FabricTexture =
+    d.primaryTexture && VALID_TEXTURES.has(d.primaryTexture) ? d.primaryTexture : 'wool';
+
+  const rawPalette = Array.isArray(d.palette) ? d.palette : [];
+  const palette = rawPalette
+    .filter(
+      (sw) =>
+        sw &&
+        typeof sw === 'object' &&
+        typeof sw.hex === 'string' &&
+        /^#[0-9A-Fa-f]{6}$/.test(sw.hex),
+    )
+    .slice(0, 8)
+    .map((sw, idx) => ({
+      name: typeof sw.name === 'string' ? sw.name.slice(0, 64) : '暖石色',
+      nameEn: typeof sw.nameEn === 'string' ? sw.nameEn.slice(0, 64) : 'Atelier Stone',
+      hex: sw.hex,
+      role:
+        sw.role === 'primary' || sw.role === 'secondary' || sw.role === 'accent'
+          ? sw.role
+          : idx === 0
+            ? ('primary' as const)
+            : idx === 1
+              ? ('secondary' as const)
+              : ('accent' as const),
+    }));
+
+  if (palette.length === 0) {
+    palette.push({
+      name: '燕麦石色',
+      nameEn: 'Atelier Stone',
+      hex: '#D8CEBE',
+      role: 'primary',
+    });
+  }
+
+  const rawFabrics = Array.isArray(d.fabrics) ? d.fabrics : [];
+  const validFabrics = rawFabrics
+    .filter((f) => f && typeof f === 'object')
+    .slice(0, 6)
+    .map((f) => ({
+      name: typeof f.name === 'string' ? f.name.slice(0, 64) : '精纺羊毛',
+      nameEn: typeof f.nameEn === 'string' ? f.nameEn.slice(0, 64) : 'Tailored Wool',
+      percentage:
+        typeof f.percentage === 'number' && Number.isFinite(f.percentage) && f.percentage > 0
+          ? Math.min(100, Math.max(1, Math.round(f.percentage)))
+          : 100,
+      weightGsm:
+        typeof f.weightGsm === 'number' && Number.isFinite(f.weightGsm) && f.weightGsm >= 30
+          ? Math.min(900, Math.round(f.weightGsm))
+          : 240,
+      texture: f.texture && VALID_TEXTURES.has(f.texture) ? f.texture : primaryTexture,
+    }));
+
+  if (validFabrics.length === 0) {
+    validFabrics.push({
+      name: '精纺羊毛',
+      nameEn: 'Tailored Wool',
+      percentage: 100,
+      weightGsm: 240,
+      texture: primaryTexture,
+    });
+  } else {
+    const sum = validFabrics.reduce((acc, f) => acc + f.percentage, 0);
+    if (sum !== 100 && sum > 0) {
+      const scaled = validFabrics.map((f) => Math.max(1, Math.round((f.percentage / sum) * 100)));
+      const scaledSum = scaled.reduce((a, b) => a + b, 0);
+      let maxIdx = 0;
+      for (let i = 1; i < scaled.length; i++) {
+        if (scaled[i] > scaled[maxIdx]) maxIdx = i;
+      }
+      scaled[maxIdx] = Math.max(1, scaled[maxIdx] + (100 - scaledSum));
+      validFabrics.forEach((f, idx) => {
+        f.percentage = scaled[idx];
+      });
+    }
+  }
+
+  const details = Array.isArray(d.details)
+    ? d.details
+        .filter((item): item is CraftDetail => VALID_DETAILS.has(item as CraftDetail))
+        .slice(0, 12)
+    : [];
+
+  const styleTags = Array.isArray(d.styleTags)
+    ? d.styleTags
+        .filter((t): t is string => typeof t === 'string')
+        .slice(0, 16)
+        .map((t) => t.slice(0, 80))
+    : ['Quiet Tailoring'];
+
+  const constructionNotes = Array.isArray(d.constructionNotes)
+    ? d.constructionNotes
+        .filter((n): n is string => typeof n === 'string')
+        .slice(0, 16)
+        .map((n) => n.slice(0, 240))
+    : ['Clean architectural seam construction'];
+
+  return {
+    category,
+    silhouette,
+    length,
+    collar,
+    sleeves,
+    primaryTexture,
+    details,
+    palette,
+    fabrics: validFabrics,
+    season: typeof d.season === 'string' ? d.season.slice(0, 80) : 'All-Season',
+    occasion: typeof d.occasion === 'string' ? d.occasion.slice(0, 120) : 'Studio & Gallery',
+    styleTags,
+    constructionNotes,
+    stylingNotes: typeof d.stylingNotes === 'string' ? d.stylingNotes.slice(0, 400) : '',
+    imagePrompt:
+      typeof d.imagePrompt === 'string'
+        ? d.imagePrompt.slice(0, 800)
+        : `Editorial 3:4 full-length lookbook photograph of a ${primaryTexture} ${category}`,
+  };
+}
 
 /**
  * Dual-mode Share Codec:
@@ -82,24 +287,37 @@ export function decodeDesignFromInput(input: string): FashionDesign | null {
     const raw = base64UrlToUtf8(token);
     const parsed = JSON.parse(raw) as CompactSharePayload;
     if (!parsed || parsed.v !== 1 || !parsed.dna || typeof parsed.t !== 'string') return null;
+    const sanitizedDna = sanitizeDecodedDna(parsed.dna);
+    if (!sanitizedDna) return null;
 
     const now = new Date().toISOString().slice(0, 10);
     const resolvedTitle = parsed.t || parsed.te || 'Untitled Piece';
+    const cleanMood =
+      parsed.bm && VALID_MOODS.has(parsed.bm) ? parsed.bm : 'paper';
     return {
       id: `imported-${Date.now()}`,
-      issueCode: parsed.ic || 'FT-SHARED',
+      issueCode: typeof parsed.ic === 'string' && parsed.ic.trim() ? parsed.ic.trim().slice(0, 24) : 'FT-SHARED',
       title: parsed.t,
-      titleEn: parsed.te || resolvedTitle,
-      voiceQuote: parsed.q || '',
-      authorHandle: parsed.a || '@guest_designer',
-      backdropMood: parsed.bm || 'paper',
-      remixedFrom: parsed.rf,
-      dna: parsed.dna,
+      titleEn: typeof parsed.te === 'string' && parsed.te ? parsed.te : resolvedTitle,
+      voiceQuote: typeof parsed.q === 'string' ? parsed.q : '',
+      authorHandle: typeof parsed.a === 'string' && parsed.a.trim() ? parsed.a.trim().slice(0, 32) : '@guest_designer',
+      backdropMood: cleanMood,
+      remixedFrom:
+        parsed.rf && typeof parsed.rf === 'object' && typeof parsed.rf.id === 'string'
+          ? {
+              id: parsed.rf.id,
+              slug: typeof parsed.rf.slug === 'string' ? parsed.rf.slug : undefined,
+              title: typeof parsed.rf.title === 'string' ? parsed.rf.title : resolvedTitle,
+              authorHandle:
+                typeof parsed.rf.authorHandle === 'string' ? parsed.rf.authorHandle : '@atelier',
+            }
+          : undefined,
+      dna: sanitizedDna,
       turns: [
         {
           id: `imp-u-${Date.now()}`,
           role: 'user',
-          text: parsed.q || parsed.t,
+          text: (typeof parsed.q === 'string' && parsed.q) || parsed.t,
           timestamp: now,
         },
       ],
@@ -107,8 +325,8 @@ export function decodeDesignFromInput(input: string): FashionDesign | null {
         {
           version: 1,
           label: 'Imported Look',
-          promptQuote: parsed.q || parsed.t,
-          dna: parsed.dna,
+          promptQuote: (typeof parsed.q === 'string' && parsed.q) || parsed.t,
+          dna: sanitizedDna,
           createdAt: now,
         },
       ],

@@ -81,6 +81,7 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
 
   const [optimizing, setOptimizing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [dragSlot, setDragSlot] = useState<'front' | 'back' | 'detail' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -159,24 +160,17 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanTitle = title.trim();
     const cleanNote = voiceNote.trim();
-    if (!cleanTitle) {
-      setError(
-        pick(locale, {
-          en: 'Please enter a piece title.',
-          es: 'Introduce un título para la prenda.',
-          zh: '请输入作品名称。',
-        }),
-      );
-      return;
-    }
+    const briefSeed = cleanNote || `${title.trim() || 'Atelier'} ${category} ${length}`;
+    const parsed = parseVoiceDesign(briefSeed, null, locale);
+    const cleanTitle =
+      title.trim() ||
+      (locale === 'zh' ? parsed.title : parsed.titleEn) ||
+      `Studio ${category.charAt(0).toUpperCase() + category.slice(1)}`;
 
     setSubmitting(true);
     setError(null);
     try {
-      const briefSeed = cleanNote || `${cleanTitle} ${category} ${length}`;
-      const parsed = parseVoiceDesign(briefSeed, null, locale);
       const dna = {
         ...parsed.dna,
         category,
@@ -324,7 +318,25 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="w-full aspect-[3/4] rounded-2xl ft-card overflow-hidden flex flex-col items-center justify-center gap-2.5 p-3 text-center cursor-pointer"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (dragSlot !== 'front') setDragSlot('front');
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  if (dragSlot === 'front') setDragSlot(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragSlot(null);
+                  const f = e.dataTransfer?.files?.[0];
+                  if (f && f.type.startsWith('image/')) void handleFileChange(f, 'front');
+                }}
+                className={`w-full aspect-[3/4] rounded-2xl ft-card overflow-hidden flex flex-col items-center justify-center gap-2.5 p-3 text-center cursor-pointer transition-shadow ${
+                  dragSlot === 'front' ? 'ring-2 ring-[var(--signal-vermilion)]' : ''
+                }`}
               >
                 {optimizing ? (
                   <Loader2 className="w-6 h-6 animate-spin text-[var(--signal-vermilion)]" />
@@ -358,7 +370,25 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
                 <button
                   type="button"
                   onClick={() => backFileRef.current?.click()}
-                  className="p-2 rounded-xl ft-card flex items-center gap-2 text-left text-[11px] cursor-pointer"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragSlot !== 'back') setDragSlot('back');
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    if (dragSlot === 'back') setDragSlot(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragSlot(null);
+                    const f = e.dataTransfer?.files?.[0];
+                    if (f && f.type.startsWith('image/')) void handleFileChange(f, 'back');
+                  }}
+                  className={`p-2 rounded-xl ft-card flex items-center gap-2 text-left text-[11px] cursor-pointer ${
+                    dragSlot === 'back' ? 'ring-2 ring-[var(--signal-vermilion)]' : ''
+                  }`}
                 >
                   {backPhoto ? (
                     <img
@@ -381,7 +411,25 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
                 <button
                   type="button"
                   onClick={() => detailFileRef.current?.click()}
-                  className="p-2 rounded-xl ft-card flex items-center gap-2 text-left text-[11px] cursor-pointer"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragSlot !== 'detail') setDragSlot('detail');
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    if (dragSlot === 'detail') setDragSlot(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragSlot(null);
+                    const f = e.dataTransfer?.files?.[0];
+                    if (f && f.type.startsWith('image/')) void handleFileChange(f, 'detail');
+                  }}
+                  className={`p-2 rounded-xl ft-card flex items-center gap-2 text-left text-[11px] cursor-pointer ${
+                    dragSlot === 'detail' ? 'ring-2 ring-[var(--signal-vermilion)]' : ''
+                  }`}
                 >
                   {detailPhoto ? (
                     <img
@@ -455,11 +503,14 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
             <div className="sm:col-span-7 space-y-3.5">
               <div>
                 <label className="block font-mono-tech text-[10px] uppercase ft-muted mb-1">
-                  {pick(locale, { en: 'PIECE TITLE', es: 'TÍTULO DE PRENDA', zh: '作品名称' })}
+                  {pick(locale, {
+                    en: 'PIECE TITLE (AUTO-NAMED IF BLANK)',
+                    es: 'TÍTULO DE PRENDA (OPCIONAL)',
+                    zh: '作品名称（留空可自动命名）',
+                  })}
                 </label>
                 <input
                   type="text"
-                  required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder={pick(locale, {

@@ -1,8 +1,16 @@
 import { pick } from '../data/i18n';
 import { Locale } from '../types/fashion';
-import { decodeCardPreviewToken } from './cardPreviewCodec';
-import { FitPassportSpec, parseFitPassportFromSearch } from './fitPassportEngine';
-import { parseStoreFitSpecFromSearch, StoreFitSpec } from './storeFitVerdictEngine';
+import {
+  BestieDuelSpec,
+  CapsuleSpec,
+  FitPassportSpec,
+  parseCapsuleSpecFromSearch,
+  parseDuelSpecFromSearch,
+  parseFitPassportFromSearch,
+  parseStoreFitSpecFromSearch,
+  peekCardPreviewHandle,
+  StoreFitSpec,
+} from './urlSpecCodecs';
 
 export type QuickstartTab = 'preview' | 'use' | 'deploy';
 
@@ -15,6 +23,8 @@ export type ResolvedAppRoute =
   | { kind: 'demo' }
   | { kind: 'twin'; friendSpec?: FitPassportSpec }
   | { kind: 'store-fit'; spec?: StoreFitSpec }
+  | { kind: 'capsule'; spec?: CapsuleSpec }
+  | { kind: 'duel'; spec?: BestieDuelSpec }
   | { kind: 'quickstart'; tab: QuickstartTab }
   | {
       kind: 'designer-card';
@@ -85,11 +95,11 @@ export function resolveFaultTolerantRoute(
   }
 
   if ((lower === '/preview' || lower === '/card-preview') && qPreviewToken) {
-    const decoded = decodeCardPreviewToken(qPreviewToken);
-    if (decoded) {
+    const peekedHandle = peekCardPreviewHandle(qPreviewToken);
+    if (peekedHandle) {
       return {
         kind: 'designer-card',
-        handle: decoded.handle,
+        handle: peekedHandle,
         previewToken: qPreviewToken,
         marketingPreview: true,
       };
@@ -114,18 +124,18 @@ export function resolveFaultTolerantRoute(
   }
 
   if (lower === '/' || lower === '/explore' || lower === '/gallery' || lower === '/home') {
-    if (qPreviewToken) {
-      const decoded = decodeCardPreviewToken(qPreviewToken);
-      if (decoded) {
+    const qView = sp.get('view')?.toLowerCase();
+    if (qPreviewToken && qView !== 'capsule' && qView !== 'pack' && sp.get('capsule') !== '1') {
+      const peekedHandle = peekCardPreviewHandle(qPreviewToken);
+      if (peekedHandle) {
         return {
           kind: 'designer-card',
-          handle: decoded.handle,
+          handle: peekedHandle,
           previewToken: qPreviewToken,
           marketingPreview: true,
         };
       }
     }
-    const qView = sp.get('view')?.toLowerCase();
     if (qView === 'designers' || qView === 'studios') return { kind: 'studios' };
     if (qView === 'closet' || qView === 'saved') return { kind: 'saved' };
     if (qView === 'protocol' || qView === 'mcp') return { kind: 'protocol' };
@@ -136,6 +146,12 @@ export function resolveFaultTolerantRoute(
     }
     if (qView === 'fit' || qView === 'fit-check' || sp.get('fit') === '1') {
       return { kind: 'store-fit', spec: parseStoreFitSpecFromSearch(search) ?? undefined };
+    }
+    if (qView === 'capsule' || qView === 'pack' || sp.get('capsule') === '1') {
+      return { kind: 'capsule', spec: parseCapsuleSpecFromSearch(search) ?? undefined };
+    }
+    if (qView === 'duel' || qView === 'vs' || sp.get('duel') === '1') {
+      return { kind: 'duel', spec: parseDuelSpecFromSearch(search) ?? undefined };
     }
     if (qView === 'start' || qView === 'quickstart' || qView === 'preview' || qView === 'deploy') {
       return {
@@ -174,6 +190,12 @@ export function resolveFaultTolerantRoute(
   }
   if (lower === '/fit' || lower === '/fit-check' || lower === '/will-it-fit') {
     return { kind: 'store-fit', spec: parseStoreFitSpecFromSearch(search) ?? undefined };
+  }
+  if (lower === '/capsule' || lower === '/pack' || lower === '/wardrobe') {
+    return { kind: 'capsule', spec: parseCapsuleSpecFromSearch(search) ?? undefined };
+  }
+  if (lower === '/duel' || lower === '/vs' || lower === '/compare-height') {
+    return { kind: 'duel', spec: parseDuelSpecFromSearch(search) ?? undefined };
   }
 
   if (lower === '/studios' || lower === '/designers' || lower === '/ateliers') {
@@ -278,9 +300,25 @@ export function resolveDocumentTitle(
     studioIssueCode?: string | null;
     fitPassportOpen?: boolean;
     storeFitOpen?: boolean;
+    capsuleOpen?: boolean;
+    duelOpen?: boolean;
   },
   locale: Locale = 'en',
 ): string {
+  if (state.duelOpen) {
+    return pick(locale, {
+      en: 'Bestie Height Duel (/duel) · FASHION TALK',
+      es: 'Duelo de Estatura con Amigas (/duel) · FASHION TALK',
+      zh: '闺蜜同款身高差落点PK (/duel) · FASHION TALK',
+    });
+  }
+  if (state.capsuleOpen) {
+    return pick(locale, {
+      en: 'Height × City 3-Piece Capsule (/capsule) · FASHION TALK',
+      es: 'Cápsula 3 Piezas Altura × Clima (/capsule) · FASHION TALK',
+      zh: '身高 × 城市三件套胶囊衣橱 (/capsule) · FASHION TALK',
+    });
+  }
   if (state.storeFitOpen) {
     return pick(locale, {
       en: 'Any-Store Fit Verdict (/fit) · FASHION TALK',

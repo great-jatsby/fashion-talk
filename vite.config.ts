@@ -12,9 +12,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         experimentalMinChunkSize: 4096,
-        entryFileNames: 'assets/[name]-[hash]-v411.js',
-        chunkFileNames: 'assets/[name]-[hash]-v411.js',
-        assetFileNames: 'assets/[name]-[hash]-v411.[ext]',
+        entryFileNames: 'assets/[name]-[hash]-v60.js',
+        chunkFileNames: 'assets/[name]-[hash]-v60.js',
+        assetFileNames: 'assets/[name]-[hash]-v60.[ext]',
         manualChunks(id) {
           if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/') || id.includes('node_modules/scheduler')) {
             return 'react-vendor';

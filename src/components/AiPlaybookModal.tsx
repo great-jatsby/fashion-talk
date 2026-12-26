@@ -14,7 +14,7 @@ import {
 import type { SupportModalFocus } from './SupportProjectModal';
 import {
   buildAiCreationAndMarketingPlaybook,
-} from '../data/aiShowcaseCases';
+} from '../engine/aiPlaybookBuilder';
 import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import { FashionDesign, Locale } from '../types/fashion';

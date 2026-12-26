@@ -319,6 +319,16 @@ export const NewDesignModal: React.FC<NewDesignModalProps> = ({
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const f = e.dataTransfer.files?.[0];
+                  if (f && f.type.startsWith('image/')) void processFile(f);
+                }}
                 className="w-full rounded-2xl border-2 border-dashed border-[var(--whisper-line)] hover:border-[var(--signal-vermilion)] ft-card px-6 py-10 flex flex-col items-center justify-center gap-3 text-center transition-colors cursor-pointer"
               >
                 {optimizing ? (

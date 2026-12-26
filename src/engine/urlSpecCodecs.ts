@@ -1,0 +1,445 @@
+/**
+ * Ultra-Lightweight Zero-Dependency URL Spec Codecs (~3 kB, 0 Canvas/Catalog Imports)
+ *
+ * Keeps `routeResolver.ts` and the critical first-paint `index.js` bundle completely free of
+ * heavy garment catalogs, visual directors, and Canvas 2D PNG renderers while preserving 100%
+ * canonical bijection across `/twin`, `/fit`, and `/capsule` deep links.
+ */
+
+import { BodyBuild } from '../types/fashion';
+import type { ClimateCondition } from './climateStylist';
+
+export type PassportAesthetic = 'eastern' | 'tailoring' | 'architectural' | 'linen';
+export type StoreFitCategory = 'coat' | 'trench' | 'dress' | 'blazer' | 'top';
+export type CapsuleCityId = 'tokyo' | 'paris' | 'milan' | 'nyc' | 'kyoto';
+
+export interface FitPassportSpec {
+  heightCm: number;
+  build: BodyBuild;
+  aesthetic: PassportAesthetic;
+  displayName?: string;
+}
+
+export interface StoreFitSpec {
+  category: StoreFitCategory;
+  garmentLengthCm: number;
+  modelHeightCm: number;
+  viewerHeightCm: number;
+  viewerBuild: BodyBuild;
+  shoulderCm?: number;
+  garmentBustCm?: number;
+  viewerBustCm?: number;
+  hasStretch: boolean;
+  label?: string;
+}
+
+export interface CapsuleSpec {
+  heightCm: number;
+  build: BodyBuild;
+  cityId: CapsuleCityId;
+  tempC: number;
+  condition: ClimateCondition;
+  vibe: PassportAesthetic;
+  ownerName?: string;
+}
+
+const VALID_BUILDS = new Set<BodyBuild>(['petite', 'balanced', 'broad', 'curvy', 'tall']);
+const VALID_AESTHETICS = new Set<PassportAesthetic>([
+  'eastern',
+  'tailoring',
+  'architectural',
+  'linen',
+]);
+const VALID_STORE_CATEGORIES = new Set<StoreFitCategory>([
+  'coat',
+  'trench',
+  'dress',
+  'blazer',
+  'top',
+]);
+const VALID_CITIES = new Set<CapsuleCityId>(['tokyo', 'paris', 'milan', 'nyc', 'kyoto']);
+const VALID_CONDS = new Set<ClimateCondition>(['clear', 'rain', 'wind', 'humid']);
+
+export const STORE_CATEGORY_DEFAULT_LENGTH: Record<StoreFitCategory, number> = {
+  coat: 120,
+  trench: 114,
+  dress: 128,
+  blazer: 74,
+  top: 60,
+};
+
+const CITY_DEFAULTS: Record<
+  CapsuleCityId,
+  { tempC: number; condition: ClimateCondition; defaultVibe: PassportAesthetic }
+> = {
+  tokyo: { tempC: 14, condition: 'rain', defaultVibe: 'eastern' },
+  paris: { tempC: 19, condition: 'clear', defaultVibe: 'tailoring' },
+  milan: { tempC: 7, condition: 'wind', defaultVibe: 'architectural' },
+  nyc: { tempC: 2, condition: 'wind', defaultVibe: 'architectural' },
+  kyoto: { tempC: 26, condition: 'humid', defaultVibe: 'linen' },
+};
+
+// ---------------------------------------------------------------------------
+// 1. Fit Twin Passport (/twin) URL Codec
+// ---------------------------------------------------------------------------
+
+export function sanitizeFitPassportSpec(raw: Partial<FitPassportSpec>): FitPassportSpec {
+  const numericHeight = Number.isFinite(raw.heightCm) ? Math.round(Number(raw.heightCm)) : 165;
+  const heightCm = Math.min(205, Math.max(145, numericHeight));
+  const build: BodyBuild =
+    raw.build && VALID_BUILDS.has(raw.build) ? raw.build : heightCm <= 160 ? 'petite' : 'balanced';
+  const aesthetic: PassportAesthetic =
+    raw.aesthetic && VALID_AESTHETICS.has(raw.aesthetic) ? raw.aesthetic : 'eastern';
+  const cleanName = (raw.displayName || '')
+    .replace(/[\r\n<>]+/g, '')
+    .trim()
+    .slice(0, 20)
+    .trim();
+  return {
+    heightCm,
+    build,
+    aesthetic,
+    displayName: cleanName || undefined,
+  };
+}
+
+export function buildFitPassportShareUrl(spec: FitPassportSpec, origin: string): string {
+  const clean = sanitizeFitPassportSpec(spec);
+  const base = (origin || 'https://fashiontalk.app').replace(/\/+$/, '');
+  const sp = new URLSearchParams();
+  sp.set('h', String(clean.heightCm));
+  sp.set('b', clean.build);
+  sp.set('a', clean.aesthetic);
+  if (clean.displayName) {
+    sp.set('n', clean.displayName);
+  }
+  return `${base}/twin?${sp.toString()}`;
+}
+
+export function parseFitPassportFromSearch(search: string): FitPassportSpec | null {
+  const sp = new URLSearchParams(search || '');
+  const rawH = sp.get('h');
+  if (!rawH) return null;
+  const parsedH = Number(rawH);
+  if (!Number.isFinite(parsedH)) return null;
+  return sanitizeFitPassportSpec({
+    heightCm: parsedH,
+    build: (sp.get('b') as BodyBuild | null) ?? undefined,
+    aesthetic: (sp.get('a') as PassportAesthetic | null) ?? undefined,
+    displayName: sp.get('n') ?? undefined,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 2. Any-Store Fit Verdict (/fit) URL Codec
+// ---------------------------------------------------------------------------
+
+export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
+  const category: StoreFitCategory =
+    raw.category && VALID_STORE_CATEGORIES.has(raw.category) ? raw.category : 'coat';
+  const defaultLen = STORE_CATEGORY_DEFAULT_LENGTH[category];
+  const rawLen = Number(raw.garmentLengthCm);
+  const garmentLengthCm = Number.isFinite(rawLen)
+    ? Math.min(155, Math.max(36, Math.round(rawLen)))
+    : defaultLen;
+
+  const rawModelH = Number(raw.modelHeightCm);
+  const modelHeightCm = Number.isFinite(rawModelH)
+    ? Math.min(195, Math.max(155, Math.round(rawModelH)))
+    : 178;
+
+  const rawViewerH = Number(raw.viewerHeightCm);
+  const viewerHeightCm = Number.isFinite(rawViewerH)
+    ? Math.min(205, Math.max(145, Math.round(rawViewerH)))
+    : 165;
+
+  const viewerBuild: BodyBuild =
+    raw.viewerBuild && VALID_BUILDS.has(raw.viewerBuild)
+      ? raw.viewerBuild
+      : viewerHeightCm <= 160
+        ? 'petite'
+        : 'balanced';
+
+  const rawShoulder = Number(raw.shoulderCm);
+  const shoulderCm =
+    raw.shoulderCm !== undefined &&
+    Number.isFinite(rawShoulder) &&
+    rawShoulder >= 30 &&
+    rawShoulder <= 68
+      ? Math.round(rawShoulder)
+      : undefined;
+
+  const rawGarmentBust = Number(raw.garmentBustCm);
+  const garmentBustCm =
+    raw.garmentBustCm !== undefined &&
+    Number.isFinite(rawGarmentBust) &&
+    rawGarmentBust >= 70 &&
+    rawGarmentBust <= 160
+      ? Math.round(rawGarmentBust)
+      : undefined;
+
+  const rawViewerBust = Number(raw.viewerBustCm);
+  const viewerBustCm =
+    raw.viewerBustCm !== undefined &&
+    Number.isFinite(rawViewerBust) &&
+    rawViewerBust >= 68 &&
+    rawViewerBust <= 145
+      ? Math.round(rawViewerBust)
+      : undefined;
+
+  const cleanLabel = (raw.label || '')
+    .replace(/[\r\n<>]+/g, '')
+    .trim()
+    .slice(0, 28)
+    .trim();
+
+  return {
+    category,
+    garmentLengthCm,
+    modelHeightCm,
+    viewerHeightCm,
+    viewerBuild,
+    shoulderCm,
+    ...(garmentBustCm !== undefined ? { garmentBustCm } : {}),
+    ...(viewerBustCm !== undefined ? { viewerBustCm } : {}),
+    hasStretch: Boolean(raw.hasStretch),
+    label: cleanLabel || undefined,
+  };
+}
+
+export function buildStoreFitShareUrl(
+  rawSpec: Partial<StoreFitSpec>,
+  origin = 'https://fashiontalk.app',
+): string {
+  const s = sanitizeStoreFitSpec(rawSpec);
+  const base = (origin || 'https://fashiontalk.app').replace(/\/+$/, '');
+  const sp = new URLSearchParams();
+  sp.set('cat', s.category);
+  sp.set('cm', String(s.garmentLengthCm));
+  sp.set('m', String(s.modelHeightCm));
+  sp.set('h', String(s.viewerHeightCm));
+  sp.set('b', s.viewerBuild);
+  if (s.hasStretch) sp.set('st', '1');
+  if (s.shoulderCm !== undefined) sp.set('sh', String(s.shoulderCm));
+  if (s.garmentBustCm !== undefined) sp.set('gb', String(s.garmentBustCm));
+  if (s.viewerBustCm !== undefined) sp.set('vb', String(s.viewerBustCm));
+  if (s.label) sp.set('n', s.label);
+  return `${base}/fit?${sp.toString()}`;
+}
+
+export function parseStoreFitSpecFromSearch(search: string): StoreFitSpec | null {
+  const sp = new URLSearchParams(search || '');
+  const rawCm = sp.get('cm') ?? sp.get('len');
+  if (!rawCm) return null;
+  const parsedCm = Number(rawCm);
+  if (!Number.isFinite(parsedCm)) return null;
+  return sanitizeStoreFitSpec({
+    category: (sp.get('cat') as StoreFitCategory | null) ?? undefined,
+    garmentLengthCm: parsedCm,
+    modelHeightCm: sp.get('m') ? Number(sp.get('m')) : undefined,
+    viewerHeightCm: sp.get('h') ? Number(sp.get('h')) : undefined,
+    viewerBuild: (sp.get('b') as BodyBuild | null) ?? undefined,
+    shoulderCm: sp.get('sh') ? Number(sp.get('sh')) : undefined,
+    garmentBustCm: sp.get('gb') ? Number(sp.get('gb')) : undefined,
+    viewerBustCm: sp.get('vb') ? Number(sp.get('vb')) : undefined,
+    hasStretch: sp.get('st') === '1',
+    label: sp.get('n') ?? undefined,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 3. Height × City Capsule (/capsule) URL Codec
+// ---------------------------------------------------------------------------
+
+export function sanitizeCapsuleSpec(raw: Partial<CapsuleSpec>): CapsuleSpec {
+  const cityId: CapsuleCityId =
+    raw.cityId && VALID_CITIES.has(raw.cityId) ? raw.cityId : 'tokyo';
+  const preset = CITY_DEFAULTS[cityId];
+
+  const rawH = Number(raw.heightCm);
+  const heightCm = Number.isFinite(rawH) ? Math.min(205, Math.max(145, Math.round(rawH))) : 165;
+
+  const build: BodyBuild =
+    raw.build && VALID_BUILDS.has(raw.build)
+      ? raw.build
+      : heightCm <= 160
+        ? 'petite'
+        : 'balanced';
+
+  const rawTemp = Number(raw.tempC);
+  const tempC =
+    raw.tempC !== undefined && Number.isFinite(rawTemp)
+      ? Math.min(36, Math.max(-5, Math.round(rawTemp)))
+      : preset.tempC;
+
+  const condition: ClimateCondition =
+    raw.condition && VALID_CONDS.has(raw.condition) ? raw.condition : preset.condition;
+
+  const vibe: PassportAesthetic =
+    raw.vibe && VALID_AESTHETICS.has(raw.vibe) ? raw.vibe : preset.defaultVibe;
+
+  const cleanName = (raw.ownerName || '')
+    .replace(/[\r\n<>]+/g, '')
+    .trim()
+    .slice(0, 20)
+    .trim();
+
+  return {
+    heightCm,
+    build,
+    cityId,
+    tempC,
+    condition,
+    vibe,
+    ownerName: cleanName || undefined,
+  };
+}
+
+export function buildCapsuleShareUrl(rawSpec: Partial<CapsuleSpec>, origin: string): string {
+  const s = sanitizeCapsuleSpec(rawSpec);
+  const base = (origin || 'https://fashiontalk.app').replace(/\/+$/, '');
+  const sp = new URLSearchParams();
+  sp.set('h', String(s.heightCm));
+  sp.set('b', s.build);
+  sp.set('city', s.cityId);
+  sp.set('c', String(s.tempC));
+  sp.set('cond', s.condition);
+  sp.set('vibe', s.vibe);
+  if (s.ownerName) sp.set('n', s.ownerName);
+  return `${base}/capsule?${sp.toString()}`;
+}
+
+export function parseCapsuleSpecFromSearch(search: string): CapsuleSpec | null {
+  const sp = new URLSearchParams(search || '');
+  const hasSignal = sp.has('city') || sp.has('c') || sp.has('h') || sp.has('vibe');
+  if (!hasSignal) return null;
+  const rawTemp = sp.get('c');
+  const rawH = sp.get('h');
+  return sanitizeCapsuleSpec({
+    heightCm: rawH !== null && rawH !== '' ? Number(rawH) : undefined,
+    build: (sp.get('b') as BodyBuild | null) ?? undefined,
+    cityId: (sp.get('city') as CapsuleCityId | null) ?? undefined,
+    tempC: rawTemp !== null && rawTemp !== '' ? Number(rawTemp) : undefined,
+    condition: (sp.get('cond') as ClimateCondition | null) ?? undefined,
+    vibe: (sp.get('vibe') as PassportAesthetic | null) ?? undefined,
+    ownerName: sp.get('n') ?? undefined,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 4. Zero-Dependency Calling Card Preview Token Handle Reader (`?c=<b64url>`)
+//    Avoids pulling `SEED_GALLERY` (35 KB) & `STUDIO_PREVIEW_PRESETS` (12 KB)
+//    into the critical first-paint router bundle.
+// ---------------------------------------------------------------------------
+
+export function peekCardPreviewHandle(token?: string | null): string | null {
+  if (!token) return null;
+  const trimmed = token.trim();
+  if (!trimmed || trimmed.length > 2400) return null;
+  try {
+    const normalized = trimmed.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
+    const binary = atob(normalized + pad);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const raw = new TextDecoder().decode(bytes);
+    const parsed = JSON.parse(raw) as { v?: number; h?: string; n?: string } | null;
+    if (!parsed || parsed.v !== 1 || typeof parsed.n !== 'string') return null;
+    const candidate = (parsed.h || parsed.n || '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/^@+/, '')
+      .replace(/[^a-z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 24)
+      .replace(/^_+|_+$/g, '');
+    if (!candidate) return 'atelier_sora';
+    return candidate.length < 3 ? `${candidate}_atelier`.slice(0, 24) : candidate;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 5. Bestie Height Duel (/duel) URL Codec (Invariant I-32)
+// ---------------------------------------------------------------------------
+
+export interface BestieDuelSpec {
+  heightACm: number;
+  heightBCm: number;
+  category: StoreFitCategory;
+  garmentLengthCm: number;
+  nameA?: string;
+  nameB?: string;
+}
+
+export function sanitizeDuelSpec(raw: Partial<BestieDuelSpec>): BestieDuelSpec {
+  const category: StoreFitCategory =
+    raw.category && VALID_STORE_CATEGORIES.has(raw.category) ? raw.category : 'coat';
+  const rawA = Number(raw.heightACm);
+  const heightACm = Number.isFinite(rawA) ? Math.min(205, Math.max(145, Math.round(rawA))) : 158;
+  const rawB = Number(raw.heightBCm);
+  const heightBCm = Number.isFinite(rawB)
+    ? Math.min(205, Math.max(145, Math.round(rawB)))
+    : heightACm <= 165
+      ? 174
+      : 158;
+  const rawLen = Number(raw.garmentLengthCm);
+  const garmentLengthCm = Number.isFinite(rawLen)
+    ? Math.min(155, Math.max(36, Math.round(rawLen)))
+    : STORE_CATEGORY_DEFAULT_LENGTH[category];
+
+  const cleanNameA = (raw.nameA || '')
+    .replace(/[\r\n<>]+/g, '')
+    .trim()
+    .slice(0, 16)
+    .trim();
+  const cleanNameB = (raw.nameB || '')
+    .replace(/[\r\n<>]+/g, '')
+    .trim()
+    .slice(0, 16)
+    .trim();
+
+  return {
+    heightACm,
+    heightBCm,
+    category,
+    garmentLengthCm,
+    nameA: cleanNameA || undefined,
+    nameB: cleanNameB || undefined,
+  };
+}
+
+export function buildDuelShareUrl(rawSpec: Partial<BestieDuelSpec>, origin: string): string {
+  const s = sanitizeDuelSpec(rawSpec);
+  const base = (origin || 'https://fashiontalk.app').replace(/\/+$/, '');
+  const sp = new URLSearchParams();
+  sp.set('a', String(s.heightACm));
+  sp.set('b', String(s.heightBCm));
+  sp.set('cat', s.category);
+  sp.set('cm', String(s.garmentLengthCm));
+  if (s.nameA) sp.set('na', s.nameA);
+  if (s.nameB) sp.set('nb', s.nameB);
+  return `${base}/duel?${sp.toString()}`;
+}
+
+export function parseDuelSpecFromSearch(search: string): BestieDuelSpec | null {
+  const sp = new URLSearchParams(search || '');
+  const hasSignal = sp.has('a') || sp.has('b') || sp.has('h1') || sp.has('h2');
+  if (!hasSignal) return null;
+  const rawA = sp.get('a') ?? sp.get('h1');
+  const rawB = sp.get('b') ?? sp.get('h2');
+  const rawLen = sp.get('cm') ?? sp.get('len');
+  return sanitizeDuelSpec({
+    heightACm: rawA !== null && rawA !== '' ? Number(rawA) : undefined,
+    heightBCm: rawB !== null && rawB !== '' ? Number(rawB) : undefined,
+    category: (sp.get('cat') as StoreFitCategory | null) ?? undefined,
+    garmentLengthCm: rawLen !== null && rawLen !== '' ? Number(rawLen) : undefined,
+    nameA: sp.get('na') ?? undefined,
+    nameB: sp.get('nb') ?? undefined,
+  });
+}

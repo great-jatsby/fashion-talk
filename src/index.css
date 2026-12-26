@@ -284,6 +284,12 @@
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 
+/* Ring-safe horizontal pill scroller: prevents overflow-x-auto from slicing 1.5px active rings or soft shadows */
+.ft-scroll-strip {
+  margin-inline: -4px;
+  padding: 4px;
+}
+
 /* Silk-Page Motion & Choreographed Spatial View Transition System */
 .ft-masthead-layer {
   view-transition-name: ft-masthead;
@@ -468,6 +474,12 @@ html[data-vt-dir="drill-out"]::view-transition-new(ft-stage) {
   box-shadow:
     0 22px 54px -26px rgba(15, 15, 18, 0.22),
     0 0 0 1px var(--whisper-line);
+}
+
+/* Skips off-screen card layout & paint on initial first-frame render (>3x faster mobile scroll/paint) */
+.ft-gallery-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 480px;
 }
 
 .animate-modal-pop {

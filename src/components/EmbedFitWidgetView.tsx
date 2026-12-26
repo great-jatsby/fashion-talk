@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, CheckCircle2, AlertTriangle, Loader2, Ruler } from 'lucide-react';
 import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
-import { SEED_GALLERY } from '../data/seedGallery';
-import { fetchDesignBySlug, recordFitWidgetEventInConvex } from '../engine/convexBridge';
+import { fetchDesignBySlug } from '../engine/convexCore';
+import { recordFitWidgetEventInConvex } from '../engine/convexBridge';
 import {
   cmToFeetInches,
   DEFAULT_FIT_PROFILE,
@@ -42,11 +42,13 @@ export const EmbedFitWidgetView: React.FC<EmbedFitWidgetViewProps> = ({ slug, lo
   useEffect(() => {
     let active = true;
     fetchDesignBySlug(slug)
-      .then((res) => {
+      .then(async (res) => {
         if (!active) return;
         if (res) {
           setDesign(res.design);
         } else {
+          const { SEED_GALLERY } = await import('../data/seedGallery');
+          if (!active) return;
           const fallback = SEED_GALLERY.find((d) => d.slug === slug) ?? SEED_GALLERY[0];
           setDesign(fallback);
         }

@@ -1,11 +1,9 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowRight,
+  ArrowUpRight,
   Columns2,
   Eye,
-  IdCard,
-  Sparkles,
-  Wand2,
 } from 'lucide-react';
 import {
   AI_SHOWCASE_CASES,
@@ -13,6 +11,7 @@ import {
   AiShowcaseVariant,
 } from '../data/aiShowcaseCases';
 import { pick } from '../data/i18n';
+import { resolvePinTooltipPlacement } from '../engine/layoutBudget';
 import { FashionDesign, Locale } from '../types/fashion';
 
 interface AiCoutureShowcaseProps {
@@ -90,9 +89,9 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
 
   return (
     <div className="rounded-[22px] sm:rounded-[26px] ft-monograph-plate p-3 sm:p-5 space-y-3 sm:space-y-4">
-      {/* Top Bar: Single-Row Case Study Switcher + Split/Pins Toggle (Never wraps on 390px!) */}
-      <div className="flex items-center justify-between gap-1.5">
-        <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar min-w-0">
+      {/* Top Bar: Single-Row Case Study Switcher + Split/Pins Toggle (Ring-safe gutter, never clips!) */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="ft-scroll-strip flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
           {AI_SHOWCASE_CASES.map((cs, idx) => {
             const isSelected = idx === caseIdx;
             return (
@@ -174,6 +173,10 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
                 es: activeVariant.titleEs,
                 zh: activeVariant.titleZh,
               })}
+              width={600}
+              height={800}
+              fetchPriority="high"
+              decoding="async"
               className="w-full h-full object-cover object-top transition-opacity duration-300"
               draggable={false}
             />
@@ -187,6 +190,9 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
                 <img
                   src={activeCase.originalImageUrl}
                   alt="Original v1 garment"
+                  width={600}
+                  height={800}
+                  decoding="async"
                   className="w-full h-full object-cover object-top"
                   draggable={false}
                 />
@@ -199,25 +205,26 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
               className="pointer-events-none absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/35 to-transparent animate-ai-sweep"
             />
 
-            {/* Split Divider Hairline & Tactile Pill Handle */}
+            {/* Split Divider Hairline & Tactile Pill Handle (positioned at bottom-12 so it never collides with torso anatomy pins) */}
             {viewMode === 'split' && (
               <div
                 className="pointer-events-none absolute inset-y-0 w-[1.5px] bg-white/90 shadow-[0_0_12px_rgba(0,0,0,0.45)]"
                 style={{ left: `${splitPct}%` }}
               >
-                <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 px-2 py-1 rounded-full bg-[#141416]/88 text-white text-[10px] font-mono-tech tracking-wider shadow-lg whitespace-nowrap border border-white/20">
+                <div className="absolute bottom-12 -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#141416]/88 text-white text-[10px] font-mono-tech tracking-wider shadow-lg whitespace-nowrap border border-white/20">
                   v1 ⇄ AI
                 </div>
               </div>
             )}
 
-            {/* Interactive Couture Anatomy Pins */}
+            {/* Interactive Couture Anatomy Pins (Edge-clamped via resolvePinTooltipPlacement so labels never clip) */}
             {activeVariant.pins.map((pin, idx) => {
               const hiddenBehindLeftCurtain =
                 viewMode === 'split' && pin.xPct < splitPct + 4;
               if (hiddenBehindLeftCurtain) return null;
               const isPinOpen =
                 activePinId === pin.id || (viewMode === 'full' && idx === 0 && !activePinId);
+              const placement = resolvePinTooltipPlacement(pin.xPct, pin.yPct);
               return (
                 <div
                   key={pin.id}
@@ -237,7 +244,9 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
                     {idx + 1}
                   </button>
                   {isPinOpen && (
-                    <div className="mt-1.5 -translate-x-1/3 px-2.5 py-1 rounded-lg bg-[#141416]/90 backdrop-blur-md text-white text-[10.5px] font-medium whitespace-nowrap shadow-lg border border-white/15 pointer-events-none">
+                    <div
+                      className={`absolute ${placement.positionClassName} px-2.5 py-1 rounded-lg bg-[#141416]/92 backdrop-blur-md text-white text-[10.5px] font-medium whitespace-nowrap shadow-lg border border-white/15 pointer-events-none z-20`}
+                    >
                       {pick(locale, {
                         en: pin.labelEn,
                         es: pin.labelEs,
@@ -341,9 +350,8 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenAiPlaybook(matchedLook, activeVariant, activeCase)}
-                className="py-2.5 px-3 rounded-full ft-btn-primary text-[11.5px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                className="py-2.5 px-3 rounded-full ft-btn-primary text-[11.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">
                   {pick(locale, {
                     en: 'Make With My AI',
@@ -351,6 +359,7 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
                     zh: 'AI 复刻与宣发',
                   })}
                 </span>
+                <ArrowRight className="w-3 h-3 shrink-0" />
               </button>
 
               <button
@@ -368,7 +377,6 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
                 }
                 className="py-2.5 px-3 rounded-full ft-pill text-[11.5px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
               >
-                <Wand2 className="w-3.5 h-3.5 text-[var(--signal-vermilion)] shrink-0" />
                 <span className="truncate">
                   {pick(locale, {
                     en: 'Edit in Studio',
@@ -395,10 +403,10 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenDesignerCard(activeCase.studioHandle)}
-                className="hover:underline inline-flex items-center gap-1 font-mono-tech text-[var(--signal-vermilion)] cursor-pointer"
+                className="hover:underline inline-flex items-center gap-0.5 font-mono-tech text-[var(--signal-vermilion)] cursor-pointer"
               >
-                <IdCard className="w-3 h-3" />
                 <span>@{activeCase.studioHandle}</span>
+                <ArrowUpRight className="w-3 h-3 opacity-80" />
               </button>
             </div>
 
@@ -461,7 +469,6 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
                 onClick={() => onOpenAiPlaybook(matchedLook, activeVariant, activeCase)}
                 className="w-full py-2.5 px-3.5 rounded-full ft-btn-primary text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {pick(locale, {
                     en: 'Replicate With My AI',
@@ -489,7 +496,6 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
                 }
                 className="w-full py-2 px-3.5 rounded-full ft-pill text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
-                <Wand2 className="w-3.5 h-3.5 text-[var(--signal-vermilion)] shrink-0" />
                 <span>
                   {pick(locale, {
                     en: 'Open in Atelier',
