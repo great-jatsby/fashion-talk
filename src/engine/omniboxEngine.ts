@@ -183,8 +183,9 @@ export function classifyOmniboxInput(
       ...parsedChart,
       garmentLengthCm: candidateLenCm,
       shoulderCm: multiRows[0]?.shoulderCm ?? parsedChart.shoulderCm,
-      viewerHeightCm: currentProfile.heightCm,
-      viewerBuild: currentProfile.build,
+      garmentBustCm: multiRows[0]?.garmentBustCm ?? parsedChart.garmentBustCm,
+      viewerHeightCm: parsedChart.viewerHeightCm ?? currentProfile.heightCm,
+      viewerBuild: parsedChart.viewerBuild ?? currentProfile.build,
     });
     return {
       kind: 'store-size-chart',

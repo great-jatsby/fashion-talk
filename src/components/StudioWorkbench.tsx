@@ -37,6 +37,7 @@ import {
   formatBuildLabel,
 } from '../engine/fitPhysics';
 import { computeGarmentDiff } from '../engine/garmentDiff';
+import { prefetchChunk } from '../engine/instantPrefetch';
 import type { AnatomyZoneId, GarmentAnatomyPin } from '../engine/garmentHotspots';
 import type { CuratedOutfitFormula } from '../engine/outfitComposer';
 import type { QuickstartTab } from '../engine/routeResolver';
@@ -787,6 +788,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
 
         <button
           type="button"
+          onPointerEnter={() => prefetchChunk('duel')}
           onClick={() => setDragCardOpen(true)}
           className="px-3.5 py-1.5 rounded-full ft-card text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:border-[var(--signal-sage)] transition-colors"
         >

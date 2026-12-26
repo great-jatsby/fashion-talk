@@ -669,23 +669,46 @@ export default {
         const midiMin = Math.round(span * 0.695);
         const midiMax = Math.max(midiMin + 5, Math.round(span * 0.745));
         const maxiCeil = Math.max(midiMax + 12, Math.floor(span * 0.92));
-        const titleLine = name ? `${name} · ${h} cm (${build})` : `${h} cm (${build}) · Silhouette Passport`;
+        const titleLine = name ? `${name} · ${h}cm (${build})` : `${h}cm (${build}) Passport`;
+        const diagramGroup = buildTwinProportionSvgGroup(
+          computeTwinProportionGeometry({
+            boxX: 608,
+            boxY: 86,
+            boxW: 504,
+            boxH: 454,
+            garmentLengthCm: midiMax,
+            category: 'coat',
+            left: {
+              heightCm: h,
+              title: `YOU · ${h}CM`,
+              sublabel: `Midi ${midiMin}-${midiMax}cm`,
+              accentHex: '#2D5944',
+            },
+            right: {
+              heightCm: 178,
+              title: `RUNWAY · 178CM`,
+              sublabel: `Maxi <= ${maxiCeil}cm`,
+              accentHex: '#6E6960',
+            },
+          }),
+          '0 CM FLOOR DATUM',
+        );
         return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <rect width="1200" height="630" fill="#F2F1ED"/>
   <rect x="42" y="42" width="1116" height="546" rx="28" fill="#FAF9F7" stroke="#18181A" stroke-opacity="0.1"/>
-  <text x="88" y="114" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19" letter-spacing="3">FASHION TALK · GOLDEN GARMENT LENGTH PASSPORT</text>
-  <rect x="920" y="82" width="192" height="46" rx="23" fill="#EFECE5" stroke="#18181A" stroke-opacity="0.12"/>
-  <text x="1016" y="112" text-anchor="middle" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19" font-weight="700">${passportCode}</text>
-  <text x="88" y="182" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="54" font-weight="600">${titleLine}</text>
-  <rect x="88" y="232" width="496" height="156" rx="22" fill="#EFECE5"/>
-  <text x="122" y="282" fill="#2D5944" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19">GOLDEN MIDI COAT SWEET-SPOT</text>
-  <text x="122" y="348" fill="#2D5944" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="48" font-weight="700">${midiMin}–${midiMax} cm</text>
-  <rect x="616" y="232" width="496" height="156" rx="22" fill="#EFECE5"/>
-  <text x="650" y="282" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19">NO-DRAG MAXI SAFE CEILING</text>
-  <text x="650" y="348" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="48" font-weight="700">&lt;= ${maxiCeil} cm</text>
-  <rect x="88" y="458" width="708" height="66" rx="33" fill="#18181A"/>
-  <text x="126" y="500" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">Compare your height fit → fashiontalk.app/twin</text>
+  <text x="84" y="110" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700" letter-spacing="2.4">FASHION TALK · SILHOUETTE PASSPORT · ${passportCode}</text>
+  <text x="84" y="168" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="44" font-weight="600">${titleLine}</text>
+  <text x="84" y="206" fill="#5C5850" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="600">EXACT CM SWEET-SPOTS · ZERO-DRAG CALIBRATED</text>
+  <rect x="84" y="238" width="492" height="86" rx="20" fill="#EFECE5"/>
+  <text x="112" y="289" fill="#2D5944" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="600">GOLDEN MIDI COAT</text>
+  <text x="548" y="290" text-anchor="end" fill="#2D5944" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="25" font-weight="700">${midiMin}–${midiMax} cm</text>
+  <rect x="84" y="340" width="492" height="86" rx="20" fill="#EFECE5"/>
+  <text x="112" y="391" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="600">NO-DRAG MAXI CEILING</text>
+  <text x="548" y="392" text-anchor="end" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="25" font-weight="700">&lt;= ${maxiCeil} cm</text>
+  <rect x="84" y="474" width="492" height="66" rx="33" fill="#18181A"/>
+  <text x="330" y="514" text-anchor="middle" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18.5" font-weight="600">Compare your height → fashiontalk.app/twin</text>
+  ${diagramGroup}
 </svg>`;
       });
     }

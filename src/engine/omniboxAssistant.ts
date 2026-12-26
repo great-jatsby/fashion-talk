@@ -35,8 +35,8 @@ export function evaluateOmniboxLiveState(
       ? evaluateMultiSizeStoreTable(
           intent.rawChartText,
           {
-            heightCm: fitProfile.heightCm,
-            build: fitProfile.build,
+            heightCm: intent.spec.viewerHeightCm,
+            build: intent.spec.viewerBuild,
             unit: fitProfile.unit,
             bustCm: intent.spec.viewerBustCm,
           },

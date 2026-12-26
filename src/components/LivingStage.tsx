@@ -954,7 +954,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                     </span>
                   </span>
                   <span className="font-mono-tech text-[10.5px] ft-muted shrink-0">
-                    {inlineStoreVerdict.spec.garmentLengthCm}cm · {fitProfile.heightCm}cm
+                    {inlineStoreVerdict.spec.garmentLengthCm}cm · {inlineStoreVerdict.spec.viewerHeightCm}cm
                   </span>
                 </div>
                 {inlineMultiSizeSummary && (

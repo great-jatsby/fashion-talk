@@ -3206,4 +3206,63 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
       { numRuns: 180 },
     );
   });
+
+  it('I-40 & Bug B53 (C39): Combined Buyer Self-Height × Store Model Height × Bare/Multi-Size Garment Single-Shot Orthogonality', () => {
+    const saved184: UserFitProfile = {
+      heightCm: 184,
+      build: 'tall',
+      fitPref: 'relaxed',
+      unit: 'cm',
+    };
+
+    // 1. All 6 clause permutations of (selfHeight, modelHeight, bareGarmentLength) extract exact orthogonal triple!
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 145, max: 205 }),
+        fc.integer({ min: 155, max: 195 }),
+        fc.integer({ min: 36, max: 144 }),
+        fc.constantFrom<StoreFitCategory>('coat', 'trench', 'dress', 'blazer'),
+        (selfH, modelH, garmentLen, cat) => {
+          const clauses = [`I'm ${selfH}cm`, `Model is ${modelH}cm`, `${garmentLen}cm ${cat}`];
+          const perms = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+          ];
+          for (const [a, b, c] of perms) {
+            const query = `${clauses[a]}, ${clauses[b]}, ${clauses[c]}`;
+            const parsed = parseStoreSizeChartText(query, { heightCm: 184, build: 'tall' });
+            expect(parsed.viewerHeightCm).toBe(selfH);
+            expect(parsed.modelHeightCm).toBe(modelH);
+            expect(parsed.garmentLengthCm).toBe(garmentLen);
+            expect(parsed.category).toBe(cat);
+
+            const omni = classifyOmniboxInput(query, saved184);
+            expect(omni.kind).toBe('store-size-chart');
+            if (omni.kind === 'store-size-chart') {
+              expect(omni.spec.viewerHeightCm).toBe(selfH);
+              expect(omni.spec.modelHeightCm).toBe(modelH);
+              expect(omni.spec.garmentLengthCm).toBe(garmentLen);
+            }
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
+
+    // 2. Single-shot "160cm | my bust 93cm | XS..L table" overrides stale 184cm saved profile and picks Size M (not L!)
+    const singleShot =
+      '160cm | my bust 93cm | Double-Faced Wool Coat — XS: Bust 84cm Back length 96cm / S: Bust 90cm Back length 98cm / M: Bust 98cm Back length 101cm / L: Bust 106cm Back length 108cm';
+    const summary = evaluateMultiSizeStoreTable(singleShot, {
+      heightCm: 184,
+      build: 'tall',
+      unit: 'cm',
+    })!;
+    expect(summary.winningSizeLabel).toBe('M');
+    expect(summary.winningRow.spec.viewerHeightCm).toBe(160);
+    expect(summary.winningRow.spec.viewerBustCm).toBe(93);
+  });
 });

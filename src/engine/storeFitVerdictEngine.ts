@@ -150,6 +150,50 @@ export function resolveStoreFitInitialViewer(
   };
 }
 
+function extractBuyerSelfHeightCm(rawText: string): number | undefined {
+  const norm = normalizeMeasurementTypography(rawText || '');
+  // Scrub store-model clauses, currency prices, and GSM weights first so "Model is 178cm" or "$158" NEVER leaks into viewerHeightCm!
+  const scrubbed = norm
+    .replace(
+      /(?:model|modelo|模特)[^0-9.\n,;|/]{0,24}(?:(?:[456]\s*(?:'|ft)\s*\d{0,2}\s*"?)|(?:1[5-9]\d)\s*(?:cm|厘米|公分)?)/gi,
+      ' ',
+    )
+    .replace(/(?:[$¥￥€£]|(?:usd|rmb|cny|eur|gbp|hkd|twd|jpy|price|售价)\s*)\d{2,4}(?:\.\d+)?/gi, ' ')
+    .replace(
+      /\b\d{2,4}(?:\.\d+)?\s*(?:gsm|g\/m2|g\/㎡|g\b|克重|克|oz\b|%|元|块|刀|usd|rmb|cny|eur|gbp|hkd|pcs|件|支)/gi,
+      ' ',
+    );
+
+  const ftSelf = scrubbed.match(
+    /(?:(?:i'm|i am|im|my\s*height(?:\s*is)?|viewer|buyer|mido|我(?:身高)?|本人(?:身高)?|身高)\s*[:：=]?\s*|(?:^|\s))([456])\s*(?:'|ft|foot|feet)\s*(\d{1,2})?(?!\d)\s*"?(?=[\s|,;/]|$)/i,
+  );
+  if (ftSelf) {
+    const ft = Number(ftSelf[1]);
+    const inch = ftSelf[2] !== undefined ? Number(ftSelf[2]) : 0;
+    if (inch >= 0 && inch <= 11) {
+      const cm = Math.round((ft * 12 + inch) * 2.54);
+      if (cm >= 145 && cm <= 205) return cm;
+    }
+  }
+
+  const explicitCmSelf = scrubbed.match(
+    /(?:i'm|i am|im|my\s*height(?:\s*is)?|viewer|buyer|mido|我(?:身高)?|本人(?:身高)?|身高)\s*[:：=]?\s*(14[5-9]|1[5-9]\d|20[0-5])(?!\d)\s*(?:cm|厘米|公分)?/i,
+  );
+  if (explicitCmSelf) {
+    return Number(explicitCmSelf[1]);
+  }
+
+  // Leading "<145..205>cm | <garment or table>" prefix (strictly >= 145cm so never collides with <= 144cm garment lengths)
+  const leadingPrefixSelf = scrubbed.match(
+    /^\s*(14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)(?=\s*(?:[|,;/]|my\b|bust\b|chest\b|胸围|xs\b|s\b|m\b|l\b))/i,
+  );
+  if (leadingPrefixSelf) {
+    return Number(leadingPrefixSelf[1]);
+  }
+
+  return undefined;
+}
+
 function extractBuyerSelfBustCm(rawText: string): number | undefined {
   const norm = normalizeMeasurementTypography(rawText || '');
   const selfPatterns = [
@@ -228,17 +272,42 @@ export function parseStoreSizeChartText(
     out.hasStretch = true;
   }
 
+  // 2.5. Buyer self-height extraction (strictly disjoint from "Model is 178cm")
+  const explicitSelfHeight = extractBuyerSelfHeightCm(text);
+  if (explicitSelfHeight !== undefined) {
+    out.viewerHeightCm = explicitSelfHeight;
+    if (!fallbackViewer) {
+      out.viewerBuild =
+        explicitSelfHeight <= 160 ? 'petite' : explicitSelfHeight >= 178 ? 'tall' : 'balanced';
+    } else if (explicitSelfHeight !== fallbackViewer.heightCm) {
+      out.viewerBuild =
+        explicitSelfHeight <= 160
+          ? 'petite'
+          : explicitSelfHeight >= 178
+            ? 'tall'
+            : fallbackViewer.build;
+    }
+  }
+
   // 3. Garment length extraction:
-  // Strip sleeve/inseam/bust/waist/hip measurements first so "Sleeve length: 60cm, Back length: 118cm"
-  // or "Bust: 96cm" NEVER hijacks garment length extraction!
+  // Strip model-height clauses, buyer self-height clauses, and sleeve/inseam/bust/waist/hip measurements first
+  // so "I'm 158cm, Model is 178cm, 124cm coat" or "Sleeve length: 60cm, Back length: 118cm" NEVER hijacks garmentLengthCm!
   const cleanedForLength = lower
     .replace(/\(\s*1[5-8]\d\s*\/\s*\d{2,3}[a-z]?\s*\)/gi, ' ')
     .replace(
-      /(?:sleeve\s*length|inseam|bust|chest|waist|hips?|cuff|袖长|裤长|内长|胸围|腰围|臀围|袖口)\s*[:：=]?\s*\d{1,4}(?:\.\d+)?\s*(?:"|''|in\b|inch|inches|pulgadas|mm|毫米|cm|厘米|公分)?/gi,
+      /(?:model|modelo|模特)[^0-9.\n,;|/]{0,24}(?:(?:[456]\s*(?:'|ft)\s*\d{0,2}\s*"?)|(?:1[5-9]\d)\s*(?:cm|厘米|公分)?)/gi,
+      ' ',
+    )
+    .replace(
+      /(?:i'm|i am|im|my\s*height(?:\s*is)?|viewer|buyer|mido|我(?:身高)?|本人(?:身高)?|身高)\s*[:：=]?\s*(?:(?:[456]\s*(?:'|ft)\s*\d{0,2}\s*"?)|(?:14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)?)/gi,
+      ' ',
+    )
+    .replace(
+      /(?:sleeve\s*length|inseam|half\s*(?:bust|chest)|1\/2\s*(?:bust|chest)|pit[\s-]*to[\s-]*pit|bust|chest|pecho|waist|hips?|cuff|袖长|裤长|内长|半胸围|1\/2胸围|胸围|腰围|臀围|袖口)\s*[:：=]?\s*\d{1,4}(?:\.\d+)?\s*(?:"|''|in\b|inch|inches|pulgadas|mm|毫米|cm|厘米|公分)?/gi,
       ' ',
     );
 
-  // Order of precedence prevents unit misparsing (inches -> millimeters -> centimeters -> bare natural "<N>cm <category>"):
+  // Order of precedence prevents unit misparsing (inches -> millimeters -> labeled cm -> bare natural "<N>cm <category>"):
   const lenKeywordPrefix =
     '(?:back\\s*length|center\\s*back(?:\\s*length)?|garment\\s*length|total\\s*length|body\\s*length|length|largo(?:\\s*total)?|衣长|裙长|后中长|全长)';
   const inchUnit = '(?:"|\'\'|in\\b|inch|inches|pulgadas)';
@@ -260,13 +329,9 @@ export function parseStoreSizeChartText(
     );
 
   // Notice `(?!\d)` prevents `"1180mm"` from truncating to `"118"`!
-  const lenCmMatch =
-    cleanedForLength.match(
-      new RegExp(`${lenKeywordPrefix}\\s*[:：=]?\\s*(\\d{2,3}(?:\\.\\d+)?)(?!\\d)\\s*(?:cm|厘米|公分)?`, 'i'),
-    ) ??
-    cleanedForLength.match(
-      /(\d{2,3}(?:\.\d+)?)(?!\d)\s*(?:cm|厘米|公分)\s*(?:back\s*)?(?:length|largo|衣长|裙长|长)?/i,
-    );
+  const labeledLenCmMatch = cleanedForLength.match(
+    new RegExp(`${lenKeywordPrefix}\\s*[:：=]?\\s*(\\d{2,3}(?:\\.\\d+)?)(?!\\d)\\s*(?:cm|厘米|公分)?`, 'i'),
+  );
 
   if (lenInchMatch) {
     const inches = Number(lenInchMatch[1]);
@@ -279,18 +344,23 @@ export function parseStoreSizeChartText(
     if (Number.isFinite(cm) && cm >= 36 && cm <= 155) {
       out.garmentLengthCm = cm;
     }
-  } else if (lenCmMatch) {
-    const val = Number(lenCmMatch[1]);
-    // Only treat bare `<N>cm` without a `length` keyword as garmentLengthCm when it is NOT immediately
-    // preceded by `model/身高/height/mido` (e.g. "I am 158cm" is a human height, NOT a 158cm coat!).
-    const fullHit = lenCmMatch[0];
-    const hitIdx = cleanedForLength.indexOf(fullHit);
-    const prefixCtx = hitIdx > 0 ? cleanedForLength.slice(Math.max(0, hitIdx - 18), hitIdx) : '';
-    const looksLikeHumanHeight =
-      !new RegExp(lenKeywordPrefix, 'i').test(fullHit) &&
-      /(?:model|modelo|模特|身高|height|mido|i am|i'm|im )\s*$/i.test(prefixCtx);
-    if (!looksLikeHumanHeight && Number.isFinite(val) && val >= 36 && val <= 155) {
+  } else if (labeledLenCmMatch) {
+    const val = Number(labeledLenCmMatch[1]);
+    if (Number.isFinite(val) && val >= 36 && val <= 155) {
       out.garmentLengthCm = Math.round(val);
+    }
+  } else {
+    // Scan all bare `<N>cm` candidates so leading heights >= 145cm never shadow a subsequent `124cm coat`!
+    const bareCmRe =
+      /(\d{2,3}(?:\.\d+)?)(?!\d)\s*(?:cm|厘米|公分)\s*(?:back\s*)?(?:length|largo|衣长|裙长|长)?/gi;
+    let bm: RegExpExecArray | null;
+    while ((bm = bareCmRe.exec(cleanedForLength)) !== null) {
+      const val = Number(bm[1]);
+      if (!Number.isFinite(val) || val < 36 || val > 144) continue;
+      const prefixCtx = bm.index > 0 ? cleanedForLength.slice(Math.max(0, bm.index - 18), bm.index) : '';
+      if (/(?:model|modelo|模特|身高|height|mido|i am|i'm|im )\s*$/i.test(prefixCtx)) continue;
+      out.garmentLengthCm = Math.round(val);
+      break;
     }
   }
 
@@ -777,6 +847,14 @@ export function evaluateMultiSizeStoreTable(
     heightCm: viewer.heightCm,
     build: viewer.build,
   });
+  const effectiveViewerHeightCm =
+    extractBuyerSelfHeightCm(rawText) !== undefined
+      ? (baseMeta.viewerHeightCm ?? viewer.heightCm)
+      : viewer.heightCm;
+  const effectiveViewerBuild =
+    extractBuyerSelfHeightCm(rawText) !== undefined
+      ? (baseMeta.viewerBuild ?? viewer.build)
+      : viewer.build;
   const effectiveViewerBustCm = viewer.bustCm ?? baseMeta.viewerBustCm;
 
   const evaluated: EvaluatedMultiSizeRow[] = rows.map((row) => {
@@ -784,8 +862,8 @@ export function evaluateMultiSizeStoreTable(
       category: baseMeta.category,
       hasStretch: baseMeta.hasStretch,
       modelHeightCm: baseMeta.modelHeightCm,
-      viewerHeightCm: viewer.heightCm,
-      viewerBuild: viewer.build,
+      viewerHeightCm: effectiveViewerHeightCm,
+      viewerBuild: effectiveViewerBuild,
       garmentLengthCm: row.garmentLengthCm,
       shoulderCm: row.shoulderCm,
       garmentBustCm: row.garmentBustCm,
