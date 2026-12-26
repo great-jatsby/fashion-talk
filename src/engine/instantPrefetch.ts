@@ -6,6 +6,7 @@
  */
 
 export type PrefetchTargetId =
+  | 'omnibox'
   | 'studios'
   | 'designer-card'
   | 'saved'
@@ -25,6 +26,7 @@ export type PrefetchTargetId =
 const prefetchedIds = new Set<PrefetchTargetId>();
 
 const CHUNK_LOADERS: Record<PrefetchTargetId, () => Promise<unknown>> = {
+  omnibox: () => import('./omniboxAssistant'),
   studios: () => import('../components/DesignersDirectory'),
   'designer-card': () => import('../components/DesignerCardView'),
   saved: () => import('../components/ArchiveView'),
@@ -92,9 +94,11 @@ export function schedulePostLcpIdlePrefetch(): () => void {
   }
 
   const idleQueue: PrefetchTargetId[] = [
+    'omnibox',
     'studio-workbench',
     'fit-passport',
     'store-fit',
+    'duel',
     'capsule',
     'quickstart',
     'studios',

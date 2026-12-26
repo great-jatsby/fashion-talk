@@ -1,4 +1,9 @@
 import { classifyStaticAssetResponse } from '../src/engine/assetIntegrity';
+import {
+  buildTwinProportionSvgGroup,
+  computeTwinProportionGeometry,
+} from '../src/engine/proportionDiagram';
+import type { StoreFitCategory } from '../src/engine/urlSpecCodecs';
 
 interface Env {
   ASSETS: Fetcher;
@@ -572,28 +577,62 @@ export default {
         const hA = Math.min(205, Math.max(145, Number.isFinite(rawA) ? Math.round(rawA) : 158));
         const rawB = Number(url.searchParams.get('b') || (hA <= 165 ? '174' : '158'));
         const hB = Math.min(205, Math.max(145, Number.isFinite(rawB) ? Math.round(rawB) : 174));
-        const cat = escapeAttr((url.searchParams.get('cat') || 'coat').toLowerCase().slice(0, 12));
+        const rawCat = (url.searchParams.get('cat') || 'coat').toLowerCase();
+        const validCat: StoreFitCategory =
+          rawCat === 'trench' || rawCat === 'dress' || rawCat === 'blazer' || rawCat === 'top'
+            ? rawCat
+            : 'coat';
+        const cat = escapeAttr(validCat);
         const rawCm = Number(url.searchParams.get('cm') || '118');
         const cm = Math.min(155, Math.max(36, Number.isFinite(rawCm) ? Math.round(rawCm) : 118));
-        const nameA = escapeAttr((url.searchParams.get('na') || 'Friend A').trim().slice(0, 16));
-        const nameB = escapeAttr((url.searchParams.get('nb') || 'Friend B').trim().slice(0, 16));
+        const nameA = (url.searchParams.get('na') || 'Friend A').trim().slice(0, 14);
+        const nameB = (url.searchParams.get('nb') || 'Friend B').trim().slice(0, 14);
         const clrA = Math.round(hA * 0.815 - cm);
         const clrB = Math.round(hB * 0.815 - cm);
         const diff = Math.abs(clrA - clrB);
+        const colorA = clrA >= 6 ? '#2D5944' : '#A64636';
+        const colorB = clrB >= 6 ? '#2D5944' : '#8C5A1B';
+        const clrTextA = clrA >= 0 ? `+${clrA} cm gap` : `Drags ${Math.abs(clrA)} cm`;
+        const clrTextB = clrB >= 0 ? `+${clrB} cm gap` : `Drags ${Math.abs(clrB)} cm`;
+        const diagramGroup = buildTwinProportionSvgGroup(
+          computeTwinProportionGeometry({
+            boxX: 608,
+            boxY: 86,
+            boxW: 504,
+            boxH: 454,
+            garmentLengthCm: cm,
+            category: validCat,
+            left: {
+              heightCm: hA,
+              title: `${nameA.toUpperCase()} · ${hA}CM`,
+              sublabel: clrTextA,
+              accentHex: colorA,
+            },
+            right: {
+              heightCm: hB,
+              title: `${nameB.toUpperCase()} · ${hB}CM`,
+              sublabel: clrTextB,
+              accentHex: colorB,
+            },
+          }),
+          '0 CM FLOOR DATUM',
+        );
         return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <rect width="1200" height="630" fill="#F2F1ED"/>
   <rect x="42" y="42" width="1116" height="546" rx="28" fill="#FAF9F7" stroke="#18181A" stroke-opacity="0.1"/>
-  <text x="88" y="112" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19" letter-spacing="3">FASHION TALK · BESTIE HEIGHT PROPORTION DUEL</text>
-  <text x="88" y="178" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="50" font-weight="600">${hA}cm vs ${hB}cm · ${cm}cm ${cat.toUpperCase()}</text>
-  <rect x="88" y="226" width="496" height="172" rx="22" fill="#EFECE5"/>
-  <text x="122" y="274" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="21" font-weight="700">${nameA} · ${hA} cm</text>
-  <text x="122" y="344" fill="${clrA >= 6 ? '#2D5944' : '#A64636'}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="44" font-weight="700">${clrA >= 0 ? `+${clrA} cm gap` : `Drags ${Math.abs(clrA)} cm`}</text>
-  <rect x="616" y="226" width="496" height="172" rx="22" fill="#EFECE5"/>
-  <text x="650" y="274" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="21" font-weight="700">${nameB} · ${hB} cm</text>
-  <text x="650" y="344" fill="${clrB >= 6 ? '#2D5944' : '#A64636'}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="44" font-weight="700">${clrB >= 0 ? `+${clrB} cm gap` : `Drags ${Math.abs(clrB)} cm`}</text>
-  <rect x="88" y="458" width="848" height="66" rx="33" fill="#18181A"/>
-  <text x="126" y="500" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">${diff}cm hem difference · Add your height → fashiontalk.app/duel</text>
+  <text x="84" y="110" fill="#A64636" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700" letter-spacing="2.4">FASHION TALK · HEIGHT PROPORTION DUEL</text>
+  <text x="84" y="168" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="48" font-weight="600">${hA}cm vs ${hB}cm</text>
+  <text x="84" y="206" fill="#5C5850" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19" font-weight="600">${cm}CM ${cat.toUpperCase()} · ${diff}CM HEM SHIFT</text>
+  <rect x="84" y="238" width="492" height="86" rx="20" fill="#EFECE5"/>
+  <text x="112" y="289" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700">${escapeAttr(nameA)} · ${hA} cm</text>
+  <text x="548" y="290" text-anchor="end" fill="${colorA}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="25" font-weight="700">${clrTextA}</text>
+  <rect x="84" y="340" width="492" height="86" rx="20" fill="#EFECE5"/>
+  <text x="112" y="391" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700">${escapeAttr(nameB)} · ${hB} cm</text>
+  <text x="548" y="392" text-anchor="end" fill="${colorB}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="25" font-weight="700">${clrTextB}</text>
+  <rect x="84" y="474" width="492" height="66" rx="33" fill="#18181A"/>
+  <text x="330" y="514" text-anchor="middle" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18.5" font-weight="600">Add your height → fashiontalk.app/duel</text>
+  ${diagramGroup}
 </svg>`;
       });
     }
@@ -654,7 +693,12 @@ export default {
     // Edge-Rendered Any-Store Buy-or-Tailor Verdict SVG Card (/api/og/fit.svg?cat=coat&cm=124&h=158&m=178&b=petite)
     if (url.pathname === '/api/og/fit.svg') {
       return serveEdgeCachedSvg(() => {
-        const cat = escapeAttr((url.searchParams.get('cat') || 'coat').toLowerCase().slice(0, 12));
+        const rawCat = (url.searchParams.get('cat') || 'coat').toLowerCase();
+        const validCat: StoreFitCategory =
+          rawCat === 'trench' || rawCat === 'dress' || rawCat === 'blazer' || rawCat === 'top'
+            ? rawCat
+            : 'coat';
+        const cat = escapeAttr(validCat);
         const rawCm = Number(url.searchParams.get('cm') || '120');
         const cm = Math.min(155, Math.max(36, Number.isFinite(rawCm) ? Math.round(rawCm) : 120));
         const rawH = Number(url.searchParams.get('h') || '162');
@@ -665,13 +709,14 @@ export default {
         const modelSpan = m * 0.815;
         const ratio = cm / buyerSpan;
         const clearance = Math.round(buyerSpan - cm);
+        const modelClr = Math.round(modelSpan - cm);
         const dropVsModel = Math.round((ratio - cm / modelSpan) * buyerSpan);
-        const goldenCm = Math.round(buyerSpan * (cat === 'blazer' ? 0.51 : cat === 'top' ? 0.42 : 0.74));
+        const goldenCm = Math.round(buyerSpan * (validCat === 'blazer' ? 0.51 : validCat === 'top' ? 0.42 : 0.74));
         const verdictKind = ratio >= 0.96 ? 'SKIP / HEELS' : ratio >= 0.88 || dropVsModel >= 9 ? `TAILOR -${Math.max(4, cm - goldenCm)}CM` : 'BUY · CLEAN FIT';
         const badgeColor = ratio >= 0.96 ? '#A64636' : ratio >= 0.88 || dropVsModel >= 9 ? '#8C5A1B' : '#2D5944';
         const zoneText =
           ratio >= 0.96
-            ? 'Floor-Sweeping (Drags in Flats)'
+            ? 'Floor-Sweeping (Drags)'
             : ratio >= 0.87
               ? 'Ankle-Grazing Long'
               : ratio >= 0.72
@@ -679,23 +724,46 @@ export default {
                 : ratio >= 0.6
                   ? 'At the Knee'
                   : 'Hip / Cropped Proportion';
-        const clearanceStr = clearance >= 0 ? `${clearance} cm above floor` : `Drags ${Math.abs(clearance)} cm`;
+        const clearanceStr = clearance >= 0 ? `+${clearance} cm above floor` : `Drags ${Math.abs(clearance)} cm`;
+        const diagramGroup = buildTwinProportionSvgGroup(
+          computeTwinProportionGeometry({
+            boxX: 608,
+            boxY: 86,
+            boxW: 504,
+            boxH: 454,
+            garmentLengthCm: cm,
+            category: validCat,
+            left: {
+              heightCm: m,
+              title: `MODEL · ${m}CM`,
+              sublabel: modelClr >= 0 ? `+${modelClr} cm` : `Drags ${Math.abs(modelClr)} cm`,
+              accentHex: '#6E6960',
+            },
+            right: {
+              heightCm: h,
+              title: `YOU · ${h}CM`,
+              sublabel: clearance >= 0 ? `+${clearance} cm` : `Drags ${Math.abs(clearance)} cm`,
+              accentHex: badgeColor,
+            },
+          }),
+          '0 CM FLOOR DATUM',
+        );
         return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <rect width="1200" height="630" fill="#F2F1ED"/>
   <rect x="42" y="42" width="1116" height="546" rx="28" fill="#FAF9F7" stroke="#18181A" stroke-opacity="0.1"/>
-  <text x="88" y="114" fill="${badgeColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19" letter-spacing="3">FASHION TALK · ANY-STORE FIT VERDICT (/FIT)</text>
-  <rect x="850" y="80" width="262" height="48" rx="24" fill="${badgeColor}" fill-opacity="0.12"/>
-  <text x="981" y="111" text-anchor="middle" fill="${badgeColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="19" font-weight="700">${escapeAttr(verdictKind)}</text>
-  <text x="88" y="182" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="52" font-weight="600">${cm} cm ${cat.toUpperCase()} on ${h} cm Frame</text>
-  <rect x="88" y="232" width="496" height="156" rx="22" fill="#EFECE5"/>
-  <text x="122" y="282" fill="#5C5850" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">REAL HEM LANDING ZONE</text>
-  <text x="122" y="344" fill="${badgeColor}" font-family="Georgia, 'Times New Roman', serif" font-size="36" font-weight="600">${zoneText}</text>
-  <rect x="616" y="232" width="496" height="156" rx="22" fill="#EFECE5"/>
-  <text x="650" y="282" fill="#5C5850" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">FLOOR CLEARANCE VS ${m}CM MODEL</text>
-  <text x="650" y="344" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="34" font-weight="700">${clearanceStr} (${dropVsModel >= 0 ? `+${dropVsModel}` : dropVsModel}cm)</text>
-  <rect x="88" y="458" width="748" height="66" rx="33" fill="#18181A"/>
-  <text x="126" y="500" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">Test this ${cm}cm piece on YOUR height → fashiontalk.app/fit</text>
+  <text x="84" y="110" fill="${badgeColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" font-weight="700" letter-spacing="2.4">FASHION TALK · ANY-STORE FIT VERDICT</text>
+  <text x="84" y="166" fill="#18181A" font-family="Georgia, 'Times New Roman', serif" font-size="46" font-weight="600">${cm}cm ${cat.toUpperCase()} on ${h}cm</text>
+  <text x="84" y="206" fill="${badgeColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700">${escapeAttr(verdictKind)} · ${escapeAttr(zoneText)}</text>
+  <rect x="84" y="238" width="492" height="86" rx="20" fill="#EFECE5"/>
+  <text x="112" y="289" fill="#5C5850" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="600">FLOOR CLEARANCE</text>
+  <text x="548" y="290" text-anchor="end" fill="${badgeColor}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="23" font-weight="700">${clearanceStr}</text>
+  <rect x="84" y="340" width="492" height="86" rx="20" fill="#EFECE5"/>
+  <text x="112" y="391" fill="#5C5850" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="600">DROP VS ${m}CM MODEL</text>
+  <text x="548" y="392" text-anchor="end" fill="#18181A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="23" font-weight="700">${dropVsModel >= 0 ? `+${dropVsModel}` : dropVsModel} cm shift</text>
+  <rect x="84" y="474" width="492" height="66" rx="33" fill="#18181A"/>
+  <text x="330" y="514" text-anchor="middle" fill="#FAF9F7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18.5" font-weight="600">Test on your height → fashiontalk.app/fit</text>
+  ${diagramGroup}
 </svg>`;
       });
     }
@@ -749,6 +817,54 @@ export default {
       });
     }
 
+    // Sub-2ms Edge-Cached Public Tool HTML Rewriter (strips unneeded Explore hero preload & SWR-caches OG HTML)
+    const serveToolOgHtml = async (meta: {
+      ogTitle: string;
+      ogDesc: string;
+      ogImg: string;
+      ogUrl: string;
+    }): Promise<Response> => {
+      const cache = typeof caches !== 'undefined' ? caches.default : null;
+      const cacheKey = cache && request.method === 'GET' ? new Request(request.url, { method: 'GET' }) : null;
+      if (cache && cacheKey) {
+        const hit = await cache.match(cacheKey);
+        if (hit) return withSecurityHeaders(hit, appEnv);
+      }
+      const indexRes = await env.ASSETS.fetch(
+        new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers }),
+      );
+      const rewritten = new HTMLRewriter()
+        .on('link[rel="preload"][as="image"]', { element(el) { el.remove(); } })
+        .on('title', { element(el) { el.setInnerContent(meta.ogTitle); } })
+        .on('meta[property="og:title"]', { element(el) { el.setAttribute('content', escapeAttr(meta.ogTitle)); } })
+        .on('meta[property="og:description"]', { element(el) { el.setAttribute('content', escapeAttr(meta.ogDesc)); } })
+        .on('meta[name="description"]', { element(el) { el.setAttribute('content', escapeAttr(meta.ogDesc)); } })
+        .on('head', {
+          element(el) {
+            el.append(`<link rel="canonical" href="${escapeAttr(meta.ogUrl)}" />`, { html: true });
+            el.append(`<meta property="og:url" content="${escapeAttr(meta.ogUrl)}" />`, { html: true });
+            el.append(`<meta property="og:image" content="${escapeAttr(meta.ogImg)}" />`, { html: true });
+            el.append(`<meta name="twitter:card" content="summary_large_image" />`, { html: true });
+            el.append(`<meta name="twitter:title" content="${escapeAttr(meta.ogTitle)}" />`, { html: true });
+            el.append(`<meta name="twitter:description" content="${escapeAttr(meta.ogDesc)}" />`, { html: true });
+            el.append(`<meta name="twitter:image" content="${escapeAttr(meta.ogImg)}" />`, { html: true });
+          },
+        })
+        .transform(indexRes);
+
+      const headers = new Headers(rewritten.headers);
+      headers.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
+      const cacheable = new Response(rewritten.body, {
+        status: rewritten.status,
+        statusText: rewritten.statusText,
+        headers,
+      });
+      if (cache && cacheKey && ctx) {
+        ctx.waitUntil(cache.put(cacheKey, cacheable.clone()));
+      }
+      return withSecurityHeaders(cacheable, appEnv);
+    };
+
     // Dynamic OG Unfurl for Viral Height × City 3-Piece Capsule Links (/capsule?h=158&city=tokyo&c=14)
     if (
       url.pathname === '/capsule' ||
@@ -770,31 +886,12 @@ export default {
                 : 'Tokyo';
       const rawC = Number(url.searchParams.get('c') || '14');
       const tempC = Math.min(36, Math.max(-5, Number.isFinite(rawC) ? Math.round(rawC) : 14));
-      const ogTitle = `${h}cm · ${cityLabel} ${tempC}°C 3-Piece Height-Verified Capsule · FASHION TALK`;
-      const ogDesc = `No-drag verified 3-piece indie wardrobe layered for ${tempC}°C in ${cityLabel} on a ${h}cm frame ($0 AI tokens).`;
-      const ogImg = `${siteUrl}/api/og/capsule.svg${url.search}`;
-      const ogUrl = `${siteUrl}/capsule${url.search}`;
-      const indexRes = await env.ASSETS.fetch(
-        new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers }),
-      );
-      const rewritten = new HTMLRewriter()
-        .on('title', { element(el) { el.setInnerContent(ogTitle); } })
-        .on('meta[property="og:title"]', { element(el) { el.setAttribute('content', escapeAttr(ogTitle)); } })
-        .on('meta[property="og:description"]', { element(el) { el.setAttribute('content', escapeAttr(ogDesc)); } })
-        .on('meta[name="description"]', { element(el) { el.setAttribute('content', escapeAttr(ogDesc)); } })
-        .on('head', {
-          element(el) {
-            el.append(`<link rel="canonical" href="${escapeAttr(ogUrl)}" />`, { html: true });
-            el.append(`<meta property="og:url" content="${escapeAttr(ogUrl)}" />`, { html: true });
-            el.append(`<meta property="og:image" content="${escapeAttr(ogImg)}" />`, { html: true });
-            el.append(`<meta name="twitter:card" content="summary_large_image" />`, { html: true });
-            el.append(`<meta name="twitter:title" content="${escapeAttr(ogTitle)}" />`, { html: true });
-            el.append(`<meta name="twitter:description" content="${escapeAttr(ogDesc)}" />`, { html: true });
-            el.append(`<meta name="twitter:image" content="${escapeAttr(ogImg)}" />`, { html: true });
-          },
-        })
-        .transform(indexRes);
-      return withSecurityHeaders(rewritten, appEnv);
+      return serveToolOgHtml({
+        ogTitle: `${h}cm · ${cityLabel} ${tempC}°C 3-Piece Height-Verified Capsule · FASHION TALK`,
+        ogDesc: `No-drag verified 3-piece indie wardrobe layered for ${tempC}°C in ${cityLabel} on a ${h}cm frame ($0 AI tokens).`,
+        ogImg: `${siteUrl}/api/og/capsule.svg${url.search}`,
+        ogUrl: `${siteUrl}/capsule${url.search}`,
+      });
     }
 
     // Dynamic OG Unfurl for Viral Bestie Height Duel Links (/duel?a=158&b=174&cat=coat&cm=118)
@@ -811,31 +908,12 @@ export default {
       const rawCm = Number(url.searchParams.get('cm') || '118');
       const cm = Math.min(155, Math.max(36, Number.isFinite(rawCm) ? Math.round(rawCm) : 118));
       const diff = Math.abs(Math.round(hA * 0.815 - cm) - Math.round(hB * 0.815 - cm));
-      const ogTitle = `${hA}cm vs ${hB}cm in a ${cm}cm ${cat.toUpperCase()} (${diff}cm Hem Shift) · FASHION TALK`;
-      const ogDesc = `Compare how the exact same ${cm}cm ${cat} lands on ${hA}cm vs ${hB}cm frames — tap to plug in your own height in 3 seconds ($0 AI tokens).`;
-      const ogImg = `${siteUrl}/api/og/duel.svg${url.search}`;
-      const ogUrl = `${siteUrl}/duel${url.search}`;
-      const indexRes = await env.ASSETS.fetch(
-        new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers }),
-      );
-      const rewritten = new HTMLRewriter()
-        .on('title', { element(el) { el.setInnerContent(ogTitle); } })
-        .on('meta[property="og:title"]', { element(el) { el.setAttribute('content', escapeAttr(ogTitle)); } })
-        .on('meta[property="og:description"]', { element(el) { el.setAttribute('content', escapeAttr(ogDesc)); } })
-        .on('meta[name="description"]', { element(el) { el.setAttribute('content', escapeAttr(ogDesc)); } })
-        .on('head', {
-          element(el) {
-            el.append(`<link rel="canonical" href="${escapeAttr(ogUrl)}" />`, { html: true });
-            el.append(`<meta property="og:url" content="${escapeAttr(ogUrl)}" />`, { html: true });
-            el.append(`<meta property="og:image" content="${escapeAttr(ogImg)}" />`, { html: true });
-            el.append(`<meta name="twitter:card" content="summary_large_image" />`, { html: true });
-            el.append(`<meta name="twitter:title" content="${escapeAttr(ogTitle)}" />`, { html: true });
-            el.append(`<meta name="twitter:description" content="${escapeAttr(ogDesc)}" />`, { html: true });
-            el.append(`<meta name="twitter:image" content="${escapeAttr(ogImg)}" />`, { html: true });
-          },
-        })
-        .transform(indexRes);
-      return withSecurityHeaders(rewritten, appEnv);
+      return serveToolOgHtml({
+        ogTitle: `${hA}cm vs ${hB}cm in a ${cm}cm ${cat.toUpperCase()} (${diff}cm Hem Shift) · FASHION TALK`,
+        ogDesc: `Compare how the exact same ${cm}cm ${cat} lands on ${hA}cm vs ${hB}cm frames — tap to plug in your own height in 3 seconds ($0 AI tokens).`,
+        ogImg: `${siteUrl}/api/og/duel.svg${url.search}`,
+        ogUrl: `${siteUrl}/duel${url.search}`,
+      });
     }
 
     // Dynamic OG Unfurl for Viral Any-Store Fit Verdict Links (/fit?cat=coat&cm=124&h=158)
@@ -848,34 +926,15 @@ export default {
       const rawCm = Number(url.searchParams.get('cm') || '120');
       const cm = Math.min(155, Math.max(36, Number.isFinite(rawCm) ? Math.round(rawCm) : 120));
       const rawH = Number(url.searchParams.get('h') || '162');
-      const h = Math.min(200, Math.max(148, Number.isFinite(rawH) ? Math.round(rawH) : 162));
+      const h = Math.min(205, Math.max(145, Number.isFinite(rawH) ? Math.round(rawH) : 162));
       const buyerSpan = h * 0.815;
       const clearance = Math.round(buyerSpan - cm);
-      const ogTitle = `${cm}cm ${cat.toUpperCase()} on ${h}cm Height (${clearance >= 0 ? `${clearance}cm above floor` : `Drags ${Math.abs(clearance)}cm`}) · FASHION TALK`;
-      const ogDesc = `Paste any store size-chart line or test how this ${cm}cm ${cat} lands on your exact height in 3 seconds ($0 AI tokens).`;
-      const ogImg = `${siteUrl}/api/og/fit.svg${url.search}`;
-      const ogUrl = `${siteUrl}${url.pathname}${url.search}`;
-      const indexRes = await env.ASSETS.fetch(
-        new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers }),
-      );
-      const rewritten = new HTMLRewriter()
-        .on('title', { element(el) { el.setInnerContent(ogTitle); } })
-        .on('meta[property="og:title"]', { element(el) { el.setAttribute('content', escapeAttr(ogTitle)); } })
-        .on('meta[property="og:description"]', { element(el) { el.setAttribute('content', escapeAttr(ogDesc)); } })
-        .on('meta[name="description"]', { element(el) { el.setAttribute('content', escapeAttr(ogDesc)); } })
-        .on('head', {
-          element(el) {
-            el.append(`<link rel="canonical" href="${escapeAttr(ogUrl)}" />`, { html: true });
-            el.append(`<meta property="og:url" content="${escapeAttr(ogUrl)}" />`, { html: true });
-            el.append(`<meta property="og:image" content="${escapeAttr(ogImg)}" />`, { html: true });
-            el.append(`<meta name="twitter:card" content="summary_large_image" />`, { html: true });
-            el.append(`<meta name="twitter:title" content="${escapeAttr(ogTitle)}" />`, { html: true });
-            el.append(`<meta name="twitter:description" content="${escapeAttr(ogDesc)}" />`, { html: true });
-            el.append(`<meta name="twitter:image" content="${escapeAttr(ogImg)}" />`, { html: true });
-          },
-        })
-        .transform(indexRes);
-      return withSecurityHeaders(rewritten, appEnv);
+      return serveToolOgHtml({
+        ogTitle: `${cm}cm ${cat.toUpperCase()} on ${h}cm Height (${clearance >= 0 ? `${clearance}cm above floor` : `Drags ${Math.abs(clearance)}cm`}) · FASHION TALK`,
+        ogDesc: `Paste any store size-chart line or test how this ${cm}cm ${cat} lands on your exact height in 3 seconds ($0 AI tokens).`,
+        ogImg: `${siteUrl}/api/og/fit.svg${url.search}`,
+        ogUrl: `${siteUrl}${url.pathname}${url.search}`,
+      });
     }
 
     // Dynamic OG Unfurl for Viral Fit Twin Passport Links (/twin?h=158&b=petite&a=eastern&n=Sora)
@@ -886,55 +945,20 @@ export default {
       url.pathname === '/fit-passport'
     ) {
       const rawH = Number(url.searchParams.get('h') || '165');
-      const h = Math.min(200, Math.max(148, Number.isFinite(rawH) ? Math.round(rawH) : 165));
+      const h = Math.min(205, Math.max(145, Number.isFinite(rawH) ? Math.round(rawH) : 165));
       const span = h * 0.81;
       const midiMin = Math.round(span * 0.695);
       const midiMax = Math.max(midiMin + 5, Math.round(span * 0.745));
       const maxiCeil = Math.max(midiMax + 12, Math.floor(span * 0.92));
       const name = (url.searchParams.get('n') || '').trim().slice(0, 20);
-      const ogTitle = name
-        ? `${name} (${h} cm) · Golden Coat Length Passport · FASHION TALK`
-        : `${h} cm Golden Garment Length Passport · FASHION TALK`;
-      const ogDesc = `Golden Midi Coat: ${midiMin}–${midiMax} cm · No-Drag Maxi Ceiling: <= ${maxiCeil} cm. Tap to compare your height proportions in 10 seconds.`;
-      const ogImg = `${siteUrl}/api/og/twin.svg${url.search}`;
-      const ogUrl = `${siteUrl}/twin${url.search}`;
-      const indexRes = await env.ASSETS.fetch(
-        new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers }),
-      );
-      const rewritten = new HTMLRewriter()
-        .on('title', {
-          element(el) {
-            el.setInnerContent(ogTitle);
-          },
-        })
-        .on('meta[property="og:title"]', {
-          element(el) {
-            el.setAttribute('content', escapeAttr(ogTitle));
-          },
-        })
-        .on('meta[property="og:description"]', {
-          element(el) {
-            el.setAttribute('content', escapeAttr(ogDesc));
-          },
-        })
-        .on('meta[name="description"]', {
-          element(el) {
-            el.setAttribute('content', escapeAttr(ogDesc));
-          },
-        })
-        .on('head', {
-          element(el) {
-            el.append(`<link rel="canonical" href="${escapeAttr(ogUrl)}" />`, { html: true });
-            el.append(`<meta property="og:url" content="${escapeAttr(ogUrl)}" />`, { html: true });
-            el.append(`<meta property="og:image" content="${escapeAttr(ogImg)}" />`, { html: true });
-            el.append(`<meta name="twitter:card" content="summary_large_image" />`, { html: true });
-            el.append(`<meta name="twitter:title" content="${escapeAttr(ogTitle)}" />`, { html: true });
-            el.append(`<meta name="twitter:description" content="${escapeAttr(ogDesc)}" />`, { html: true });
-            el.append(`<meta name="twitter:image" content="${escapeAttr(ogImg)}" />`, { html: true });
-          },
-        })
-        .transform(indexRes);
-      return withSecurityHeaders(rewritten, appEnv);
+      return serveToolOgHtml({
+        ogTitle: name
+          ? `${name} (${h} cm) · Golden Coat Length Passport · FASHION TALK`
+          : `${h} cm Golden Garment Length Passport · FASHION TALK`,
+        ogDesc: `Golden Midi Coat: ${midiMin}–${midiMax} cm · No-Drag Maxi Ceiling: <= ${maxiCeil} cm. Tap to compare your height proportions in 10 seconds.`,
+        ogImg: `${siteUrl}/api/og/twin.svg${url.search}`,
+        ogUrl: `${siteUrl}/twin${url.search}`,
+      });
     }
 
     // Edge healthcheck endpoint
@@ -1221,6 +1245,11 @@ export default {
       const absoluteOgImage = toAbsoluteUrl(siteUrl, look.customImageUrl);
 
       const rewritten = new HTMLRewriter()
+        .on('link[rel="preload"][as="image"]', {
+          element(el) {
+            el.remove();
+          },
+        })
         .on('title', {
           element(el) {
             el.setInnerContent(ogTitle);

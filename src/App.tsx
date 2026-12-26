@@ -373,9 +373,17 @@ export function App() {
     }, 3200);
   }, []);
 
-  // Sync <html lang> whenever user switches EN / ES / ZH
+  // Sync <html lang> whenever user switches EN / ES / ZH, and on-demand load CJK webfonts ONLY for 'zh'
   useEffect(() => {
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : locale === 'es' ? 'es' : 'en';
+    if (locale === 'zh' && !document.getElementById('ft-cjk-fonts')) {
+      const link = document.createElement('link');
+      link.id = 'ft-cjk-fonts';
+      link.rel = 'stylesheet';
+      link.href =
+        'https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;600&display=swap';
+      document.head.appendChild(link);
+    }
     try {
       localStorage.setItem(STORAGE_KEYS.locale, JSON.stringify(locale));
     } catch {
@@ -1313,46 +1321,28 @@ export function App() {
   };
 
   const handleExportBackup = () => {
-    const payload = {
-      schema: 'fashion-talk/user-backup/v1',
-      exportedAt: new Date().toISOString(),
-      fitProfile,
-      likes: Array.from(likedIds),
-      userDesigns,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json;charset=utf-8',
+    void import('./engine/userBackup').then(({ triggerUserBackupDownload }) => {
+      triggerUserBackupDownload(fitProfile, likedIds, userDesigns);
+      showToast(
+        pick(locale, {
+          en: 'Backup exported — your saved pieces & iterations are safely downloaded.',
+          es: 'Backup exportado correctamente.',
+          zh: '数据备份已下载到本地（包含你的改款历史、收藏与身形档案）。',
+        }),
+      );
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `fashion-talk-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast(
-      pick(locale, {
-        en: 'Backup exported — your saved pieces & iterations are safely downloaded.',
-        es: 'Backup exportado correctamente.',
-        zh: '数据备份已下载到本地（包含你的改款历史、收藏与身形档案）。',
-      }),
-    );
   };
 
   const handleImportBackupFile = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || '{}')) as {
-          userDesigns?: FashionDesign[];
-          likes?: string[];
-          fitProfile?: Partial<UserFitProfile>;
-        };
+    void import('./engine/userBackup')
+      .then(({ readUserBackupFile }) => readUserBackupFile(file))
+      .then((parsed) => {
         if (Array.isArray(parsed.userDesigns)) {
           setUserDesigns((prev) => {
             const existingIds = new Set(prev.map((d) => d.id));
-            const fresh = parsed.userDesigns!.filter((d) => d?.id && d?.dna && !existingIds.has(d.id));
+            const fresh = parsed.userDesigns!.filter(
+              (d) => d?.id && d?.dna && !existingIds.has(d.id),
+            );
             return [...fresh, ...prev];
           });
         }
@@ -1369,7 +1359,8 @@ export function App() {
             zh: '本地数据备份已成功恢复！',
           }),
         );
-      } catch {
+      })
+      .catch(() => {
         showToast(
           pick(locale, {
             en: 'Could not read that backup file — make sure it is a valid Fashion Talk .json export.',
@@ -1377,9 +1368,7 @@ export function App() {
             zh: '无法解析该备份文件，请确认它是 Fashion Talk 导出的 .json 文件。',
           }),
         );
-      }
-    };
-    reader.readAsText(file);
+      });
   };
 
   if (embedSlug) {

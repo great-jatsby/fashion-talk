@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   Download,
   Loader2,
+  Scissors,
   Share2,
   X,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { FashionDesign, Locale, UserFitProfile } from '../types/fashion';
 import { TailorRuleIcon } from './AtelierIcons';
 import { GarmentImage } from './GarmentImage';
+import { TwinProportionDiagram } from './TwinProportionDiagram';
 
 interface BestieDuelModalProps {
   open: boolean;
@@ -30,6 +32,7 @@ interface BestieDuelModalProps {
   catalogLooks: FashionDesign[];
   onUpdateFitProfile: (next: UserFitProfile) => void;
   onInspectLook: (look: FashionDesign) => void;
+  onAutoTailorStudioLook?: (tailorPrompt: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -50,6 +53,7 @@ export const BestieDuelModal: React.FC<BestieDuelModalProps> = ({
   catalogLooks,
   onUpdateFitProfile,
   onInspectLook,
+  onAutoTailorStudioLook,
   onNotify,
 }) => {
   const defaultFriendB = fitProfile.heightCm <= 165 ? 174 : 158;
@@ -395,10 +399,66 @@ export const BestieDuelModal: React.FC<BestieDuelModalProps> = ({
           </div>
         </div>
 
+        {/* Live Side-by-Side Twin Silhouette & Hem-Line Ruler */}
+        <TwinProportionDiagram
+          garmentLengthCm={garmentLengthCm}
+          category={category}
+          locale={locale}
+          badgeText={pick(locale, {
+            en: `${duel.absFloorClearanceDiffCm}cm hem shift`,
+            es: `${duel.absFloorClearanceDiffCm}cm de diferencia`,
+            zh: `落差 ${duel.absFloorClearanceDiffCm}cm`,
+          })}
+          left={{
+            heightCm: heightACm,
+            title: `${(nameA || pick(locale, { en: 'YOU', es: 'TÚ', zh: '我' })).toUpperCase()} · ${heightACm}cm`,
+            sublabel:
+              duel.verdictA.floorClearanceCm >= 0
+                ? `+${duel.verdictA.floorClearanceCm}cm`
+                : `Drags ${Math.abs(duel.verdictA.floorClearanceCm)}cm`,
+            accentHex: duel.verdictA.decision === 'buy' ? '#2D5944' : '#A64636',
+          }}
+          right={{
+            heightCm: heightBCm,
+            title: `${(nameB || pick(locale, { en: 'BESTIE', es: 'AMIGA', zh: '闺蜜' })).toUpperCase()} · ${heightBCm}cm`,
+            sublabel:
+              duel.verdictB.floorClearanceCm >= 0
+                ? `+${duel.verdictB.floorClearanceCm}cm`
+                : `Drags ${Math.abs(duel.verdictB.floorClearanceCm)}cm`,
+            accentHex: duel.verdictB.decision === 'buy' ? '#2D5944' : '#8C5A1B',
+          }}
+        />
+
         {/* Joint Compatibility & Shared Sweet-Spot Banner */}
-        <div className="p-4 rounded-2xl ft-card border border-[var(--signal-sage)]/35 space-y-1.5">
-          <p className="text-sm font-semibold text-[var(--ink)]">{duel.compatibilityHeadline}</p>
-          <p className="text-xs ft-secondary leading-relaxed">{duel.compatibilitySummary}</p>
+        <div className="p-4 rounded-2xl ft-card border border-[var(--signal-sage)]/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1.5 min-w-0">
+            <p className="text-sm font-semibold text-[var(--ink)]">{duel.compatibilityHeadline}</p>
+            <p className="text-xs ft-secondary leading-relaxed">{duel.compatibilitySummary}</p>
+          </div>
+          {onAutoTailorStudioLook && duel.verdictA.decision !== 'buy' && (
+            <button
+              type="button"
+              onClick={() => {
+                const prompt = pick(locale, {
+                  en: `Adjust length to ${duel.verdictA.goldenTargetCm}cm clean midi proportion for ${heightACm}cm height`,
+                  es: `Ajustar largo a proporción midi equilibrada para ${heightACm}cm`,
+                  zh: `按 ${heightACm}cm 身形将衣长改为利落不压个的黄金中长比例`,
+                });
+                onAutoTailorStudioLook(prompt);
+                onClose();
+              }}
+              className="px-3.5 py-2 rounded-full ft-pill-active text-xs font-medium inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <Scissors className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
+              <span>
+                {pick(locale, {
+                  en: `Tailor for ${heightACm}cm →`,
+                  es: `Ajustar a ${heightACm}cm →`,
+                  zh: `一键改为 ${heightACm}cm 黄金衣长 →`,
+                })}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Indie Studio Pieces Fitting Both Friends */}

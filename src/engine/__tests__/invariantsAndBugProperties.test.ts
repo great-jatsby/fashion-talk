@@ -1,9 +1,16 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   classifyStaticAssetResponse,
   isTypedStaticAssetPath,
 } from '../assetIntegrity';
+import { ensureDensePaletteTriad } from '../garmentDiff';
+import {
+  buildTwinProportionSvgGroup,
+  computeTwinProportionGeometry,
+} from '../proportionDiagram';
 import {
   buildCandidateHandleSuggestions,
   normalizeHandle,
@@ -2502,6 +2509,7 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
             sizeLabel: r.sz,
             garmentLengthCm: r.length,
             shoulderCm: r.shoulder,
+            garmentBustCm: r.bust,
           }));
 
           expect(parseMultiSizeStoreTable(rowHeaderTable)).toEqual(expected);
@@ -2840,6 +2848,362 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
         },
       ),
       { numRuns: 100 },
+    );
+  });
+
+  it('I-35 & Bug B46 (C34): PWA Manifest & Maskable Couture Icon Binary Header, Safe-Zone & Palette Integrity', () => {
+    const publicDir = path.resolve(__dirname, '../../../public');
+    const manifestRaw = fs.readFileSync(path.join(publicDir, 'manifest.webmanifest'), 'utf8');
+    const manifest = JSON.parse(manifestRaw) as {
+      background_color: string;
+      theme_color: string;
+      icons: Array<{ src: string; sizes: string; type: string; purpose: string }>;
+      shortcuts: Array<{ url: string }>;
+    };
+
+    // 1. Museum Limestone (#F2F1ED) palette coherence with index.html <meta name="theme-color">
+    expect(manifest.background_color).toBe('#F2F1ED');
+    expect(manifest.theme_color).toBe('#F2F1ED');
+
+    // 2. Binary PNG signature (89 50 4E 47 0D 0A 1A 0A) + exact IHDR (width, height) verification
+    const pngSpecs: Array<[string, number, number]> = [
+      ['favicon-16x16.png', 16, 16],
+      ['favicon-32x32.png', 32, 32],
+      ['apple-touch-icon.png', 180, 180],
+      ['icons/icon-192.png', 192, 192],
+      ['icons/icon-512.png', 512, 512],
+      ['icons/icon-maskable-512.png', 512, 512],
+    ];
+    for (const [relPath, expectedW, expectedH] of pngSpecs) {
+      const buf = fs.readFileSync(path.join(publicDir, relPath));
+      // PNG 8-byte magic header
+      expect(buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(true);
+      const width = buf.readUInt32BE(16);
+      const height = buf.readUInt32BE(20);
+      expect(width).toBe(expectedW);
+      expect(height).toBe(expectedH);
+    }
+
+    // 3. Maskable icon replaced legacy 57,293B mourning-ribbon asset with Stockman dress-form
+    const maskableStat = fs.statSync(path.join(publicDir, 'icons/icon-maskable-512.png'));
+    expect(maskableStat.size).toBeGreaterThan(2000);
+    expect(maskableStat.size).toBeLessThan(40000);
+    expect(maskableStat.size).not.toBe(57293);
+    expect(manifest.icons.some((i) => i.src === '/icons/icon-maskable-512.png' && i.purpose === 'maskable')).toBe(true);
+    expect(manifest.shortcuts.some((s) => s.url.startsWith('/fit'))).toBe(true);
+    expect(manifest.shortcuts.some((s) => s.url.startsWith('/duel'))).toBe(true);
+  });
+
+  it('I-36 & Bug B47 (C35): Global [145, 205]cm Biometric Domain Coherence across Fit Physics & Utterances', () => {
+    const maxiDress: FashionDesign = {
+      ...SEED_GALLERY[3],
+      dna: { ...SEED_GALLERY[3].dna, length: 'midi' }, // 108cm garmentLen -> unclamped across entire [145, 205]cm!
+    };
+
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 145, max: 204 }),
+        arbBuild,
+        arbLocale,
+        (h, build, loc) => {
+          const pShort: UserFitProfile = { heightCm: h, build, fitPref: 'tailored', unit: 'cm' };
+          const pTaller: UserFitProfile = { heightCm: h + 1, build, fitPref: 'tailored', unit: 'cm' };
+          const fitShort = evaluateGarmentFit(maxiDress, pShort, loc);
+          const fitTaller = evaluateGarmentFit(maxiDress, pTaller, loc);
+
+          // Uncached observational equivalence
+          expect(fitShort).toEqual(evaluateGarmentFitUncached(maxiDress, pShort, loc));
+          // Strict monotonic hemRatioBuyer even at [145..147] and [200..205] boundaries (never clamped to [148, 200]!)
+          expect(fitShort.hemRatioBuyer).toBeGreaterThan(fitTaller.hemRatioBuyer);
+        },
+      ),
+      { numRuns: 140 },
+    );
+
+    // Explicit boundary proof at 145cm vs 148cm and 205cm vs 200cm
+    const fit145 = evaluateGarmentFit(
+      maxiDress,
+      { heightCm: 145, build: 'petite', fitPref: 'relaxed', unit: 'cm' },
+      'en',
+    );
+    const fit148 = evaluateGarmentFit(
+      maxiDress,
+      { heightCm: 148, build: 'petite', fitPref: 'relaxed', unit: 'cm' },
+      'en',
+    );
+    expect(fit145.hemRatioBuyer).toBeGreaterThan(fit148.hemRatioBuyer);
+    expect(`${fit145.verdictSummary} ${fit145.watchOuts.join(' ')} ${fit145.positives.join(' ')}`).toContain(
+      '145 cm',
+    );
+  });
+
+  it('I-37 & Bug B51 (C36): GarmentDNA Dense Palette Triad & Sparse-Array Freedom across 1-Swatch Import + Accent Refinement + JSON Round-Trip', () => {
+    // Explicit Counterexample C36 reproduction: 1-hex AI prose ("#3B2A24") + "add red zip" + JSON roundtrip
+    const imported1Hex = parseAiPacketToDesign(
+      'Supple espresso leather blazer (#3B2A24) with sharp shoulders',
+      '@mira_studio',
+      'en',
+    )!;
+    expect(imported1Hex).not.toBeNull();
+    expect(imported1Hex.design.dna.palette.length).toBeGreaterThanOrEqual(3);
+    expect(imported1Hex.design.dna.palette[0].hex).toBe('#3B2A24');
+    // Custom hex #3B2A24 is NEVER mislabeled "Rain Ink Teal"
+    expect(imported1Hex.design.dna.palette[0].nameEn).not.toBe('Rain Ink Teal');
+
+    const refined = parseVoiceDesign('Add a red zip and vermilion stitch', imported1Hex.design.dna, 'en');
+    const jsonRoundTripped = JSON.parse(JSON.stringify(refined.dna)) as GarmentDNA;
+    expect(jsonRoundTripped.palette.length).toBeGreaterThanOrEqual(3);
+    for (let i = 0; i < jsonRoundTripped.palette.length; i++) {
+      expect(i in refined.dna.palette).toBe(true);
+      expect(jsonRoundTripped.palette[i]).not.toBeNull();
+      expect(jsonRoundTripped.palette[i].hex).toMatch(/^#[0-9A-F]{6}$/);
+    }
+
+    // Generative property over arbitrary 0..4 partial/corrupted swatches + arbitrary accent refinements
+    const arbHex = fc
+      .integer({ min: 0, max: 0xffffff })
+      .map((n) => `#${n.toString(16).padStart(6, '0').toUpperCase()}`);
+    const arbPartialPalette = fc.array(
+      fc.oneof(
+        fc.constant(null),
+        fc.constant(undefined),
+        fc.record({
+          hex: fc.oneof(arbHex, fc.constant('invalid')),
+          name: fc.option(fc.string({ maxLength: 18 }), { nil: undefined }),
+          nameEn: fc.option(fc.string({ maxLength: 18 }), { nil: undefined }),
+        }),
+      ),
+      { minLength: 0, maxLength: 4 },
+    );
+
+    fc.assert(
+      fc.property(
+        arbPartialPalette,
+        fc.constantFrom(
+          'add red zip',
+          '加一条红拉链',
+          'switch to washed linen',
+          'vermilion accent stitch',
+          'shorten hem to midi',
+        ),
+        arbLocale,
+        (rawSwatches, utterance, loc) => {
+          const triad = ensureDensePaletteTriad(rawSwatches as never);
+          expect(triad.length).toBeGreaterThanOrEqual(3);
+
+          // Feed sparse/1-swatch JSON directly into parseAiPacketToDesign -> parseVoiceDesign -> ShareCodec -> JSON
+          const jsonPacket = JSON.stringify({
+            titleEn: 'Test Piece',
+            dna: { category: 'jacket', palette: rawSwatches },
+          });
+          const pkt = parseAiPacketToDesign(jsonPacket, '@test', loc)!;
+          expect(pkt).not.toBeNull();
+          const afterVoice = parseVoiceDesign(utterance, pkt.design.dna, loc);
+          const serialized = JSON.parse(JSON.stringify(afterVoice.dna)) as GarmentDNA;
+
+          expect(serialized.palette.length).toBeGreaterThanOrEqual(3);
+          for (let i = 0; i < serialized.palette.length; i++) {
+            expect(serialized.palette[i]).toBeTruthy();
+            expect(serialized.palette[i].hex).toMatch(/^#[0-9A-F]{6}$/);
+          }
+        },
+      ),
+      { numRuns: 120 },
+    );
+  });
+
+  it('I-38 & Bugs B48–B49 (C37): 2D Bust/Chest (Full & Half/Pit-to-Pit ×2) × Length Non-Binding Optimality & 1D Backward Reduction', () => {
+    // 1. Half-Chest / Pit-to-Pit / 1/2 Bust ×2 exact equivalence across all 3 multi-size formats
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({
+            halfChest: fc.integer({ min: 42, max: 62 }),
+            shoulder: fc.integer({ min: 38, max: 52 }),
+            length: fc.integer({ min: 56, max: 132 }),
+          }),
+          { minLength: 4, maxLength: 4 },
+        ),
+        (specs) => {
+          const sizes = ['XS', 'S', 'M', 'L'] as const;
+          const halfRowTable = [
+            'Size | Half Chest | Shoulder | Back Length',
+            ...sizes.map((sz, i) => `${sz} | ${specs[i].halfChest} | ${specs[i].shoulder} | ${specs[i].length}`),
+          ].join('\n');
+          const pitMatrix = [
+            `Size\t${sizes.join('\t')}`,
+            `Pit to Pit\t${specs.map((s) => s.halfChest).join('\t')}`,
+            `Shoulder\t${specs.map((s) => s.shoulder).join('\t')}`,
+            `Back Length\t${specs.map((s) => s.length).join('\t')}`,
+          ].join('\n');
+          const halfInline = sizes
+            .map(
+              (sz, i) =>
+                `${sz}: 半胸围 ${specs[i].halfChest}cm 肩宽 ${specs[i].shoulder}cm 衣长 ${specs[i].length}cm`,
+            )
+            .join(' / ');
+          const fullRowTable = [
+            'Size | Bust | Shoulder | Back Length',
+            ...sizes.map((sz, i) => `${sz} | ${specs[i].halfChest * 2} | ${specs[i].shoulder} | ${specs[i].length}`),
+          ].join('\n');
+
+          const expected = parseMultiSizeStoreTable(fullRowTable);
+          expect(parseMultiSizeStoreTable(halfRowTable)).toEqual(expected);
+          expect(parseMultiSizeStoreTable(pitMatrix)).toEqual(expected);
+          expect(parseMultiSizeStoreTable(halfInline)).toEqual(expected);
+        },
+      ),
+      { numRuns: 100 },
+    );
+
+    // 2. Non-binding woven chest ease law + exact 1D backward reduction when viewerBustCm is omitted
+    const woolTable =
+      'Double-Faced Wool Coat — XS: Bust 84cm Back length 96cm / S: Bust 90cm Back length 98cm / M: Bust 98cm Back length 101cm / L: Bust 106cm Back length 108cm';
+
+    // Without viewerBustCm (1D mode): 160cm petite buyer picks XS or S by golden length (~96cm)
+    const oneDimSummary = evaluateMultiSizeStoreTable(woolTable, {
+      heightCm: 160,
+      build: 'petite',
+      unit: 'cm',
+    })!;
+    expect(['XS', 'S']).toContain(oneDimSummary.winningSizeLabel);
+
+    // With viewerBustCm = 93cm (2D mode): XS (84cm, -9cm) and S (90cm, -3cm) cannot close over 93cm bust; M (98cm, +5cm ease, 101cm midi) MUST win with 'buy'!
+    const twoDimSummary = evaluateMultiSizeStoreTable(woolTable, {
+      heightCm: 160,
+      build: 'petite',
+      unit: 'cm',
+      bustCm: 93,
+    })!;
+    expect(twoDimSummary.winningSizeLabel).toBe('M');
+    expect(twoDimSummary.rows[0].verdict.decision).toBe('skip');
+    expect(twoDimSummary.rows[1].verdict.decision).toBe('skip');
+    expect(twoDimSummary.winningRow.verdict.decision).toBe('buy');
+
+    // Natural text self-bust extraction ("my bust 93cm" / "我胸围93") directly in pasted text
+    const inlineSelfBustSummary = evaluateMultiSizeStoreTable(`my bust 93cm | ${woolTable}`, {
+      heightCm: 160,
+      build: 'petite',
+      unit: 'cm',
+    })!;
+    expect(inlineSelfBustSummary.winningSizeLabel).toBe('M');
+
+    // Generative 2D URL codec bijection & binding-decision safety
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 145, max: 205 }),
+        fc.integer({ min: 48, max: 140 }),
+        fc.integer({ min: 76, max: 138 }),
+        fc.integer({ min: 72, max: 134 }),
+        fc.boolean(),
+        (viewerHeightCm, garmentLengthCm, garmentBustCm, viewerBustCm, hasStretch) => {
+          // 1D backward reduction: omitting viewerBustCm gives identical confidenceScore whether garmentBustCm is present or absent
+          const vNoBust = evaluateStoreGarmentVerdict(
+            { category: 'coat', garmentLengthCm, viewerHeightCm, hasStretch },
+            [],
+            'en',
+          );
+          const vGarmentBustOnly = evaluateStoreGarmentVerdict(
+            { category: 'coat', garmentLengthCm, garmentBustCm, viewerHeightCm, hasStretch },
+            [],
+            'en',
+          );
+          expect(vGarmentBustOnly.confidenceScore).toBe(vNoBust.confidenceScore);
+          expect(vGarmentBustOnly.decision).toBe(vNoBust.decision);
+
+          // 2D evaluation: binding chest ease NEVER yields 'buy'
+          const v2d = evaluateStoreGarmentVerdict(
+            {
+              category: 'coat',
+              garmentLengthCm,
+              garmentBustCm,
+              viewerBustCm,
+              viewerHeightCm,
+              hasStretch,
+            },
+            [],
+            'en',
+          );
+          const ease = garmentBustCm - viewerBustCm;
+          const bindFloor = hasStretch ? -4 : 2;
+          if (ease < bindFloor) {
+            expect(v2d.decision).toBe('skip');
+          }
+
+          // URL codec round-trip preserves gb & vb 1:1
+          const url = new URL(v2d.shareUrl);
+          const roundTripped = parseStoreFitSpecFromSearch(url.search)!;
+          expect(roundTripped.garmentBustCm).toBe(garmentBustCm);
+          expect(roundTripped.viewerBustCm).toBe(viewerBustCm);
+        },
+      ),
+      { numRuns: 160 },
+    );
+  });
+
+  it('I-39 & Bug B50 (C38): Twin Proportion Diagram Anatomical Coordinate Ordering, Monotonicity & SVG XML Totality', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 145, max: 205 }),
+        fc.integer({ min: 145, max: 205 }),
+        fc.integer({ min: 36, max: 155 }),
+        fc.constantFrom<StoreFitCategory>('coat', 'trench', 'dress', 'blazer', 'top'),
+        fc.string({ maxLength: 32 }),
+        (hA, hB, cm, category, rawLabel) => {
+          const geom = computeTwinProportionGeometry({
+            boxX: 608,
+            boxY: 86,
+            boxW: 504,
+            boxH: 454,
+            garmentLengthCm: cm,
+            category,
+            left: {
+              heightCm: hA,
+              title: `A <${rawLabel}> & Co`,
+              sublabel: `Gap "${rawLabel}"`,
+              accentHex: '#2D5944',
+            },
+            right: {
+              heightCm: hB,
+              title: `B ${rawLabel}`,
+              sublabel: '+12cm',
+              accentHex: 'invalid-hex',
+            },
+          });
+
+          for (const fig of [geom.left, geom.right]) {
+            expect(fig.crownY).toBeGreaterThan(geom.boxY);
+            expect(fig.headCy).toBeGreaterThan(fig.crownY);
+            expect(fig.shoulderY).toBeGreaterThan(fig.headCy);
+            expect(fig.waistY).toBeGreaterThan(fig.shoulderY);
+            expect(fig.hipY).toBeGreaterThan(fig.waistY);
+            expect(fig.kneeY).toBeGreaterThan(fig.hipY);
+            expect(fig.ankleY).toBeGreaterThan(fig.kneeY);
+            expect(geom.floorY).toBeGreaterThan(fig.ankleY);
+            expect(fig.hemY).toBeGreaterThan(fig.shoulderY);
+            expect(fig.accentHex).toMatch(/^#[0-9A-Fa-f]{6}$/);
+          }
+
+          if (hA < hB) {
+            // Taller figure has strictly higher crown (smaller Y coordinate) and larger/equal floor clearance
+            expect(geom.left.crownY).toBeGreaterThan(geom.right.crownY);
+            expect(geom.left.hemRatio).toBeGreaterThan(geom.right.hemRatio);
+            expect(geom.left.floorClearanceCm).toBeLessThanOrEqual(geom.right.floorClearanceCm);
+          }
+
+          const svgMarkup = buildTwinProportionSvgGroup(geom, '0 CM & <FLOOR>');
+          expect(svgMarkup.includes('NaN')).toBe(false);
+          expect(svgMarkup.includes('Infinity')).toBe(false);
+          // Strip valid XML tags and valid entities; zero raw '<', '>', or '&' remain!
+          const stripped = svgMarkup
+            .replace(/<\/?(?:g|rect|line|text|circle|path)\b[^>]*>/g, ' ')
+            .replace(/&(amp|lt|gt|quot);/g, '');
+          expect(stripped.includes('<')).toBe(false);
+          expect(stripped.includes('>')).toBe(false);
+          expect(stripped.includes('&')).toBe(false);
+        },
+      ),
+      { numRuns: 180 },
     );
   });
 });

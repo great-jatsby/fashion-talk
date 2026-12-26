@@ -173,6 +173,10 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
                 es: activeVariant.titleEs,
                 zh: activeVariant.titleZh,
               })}
+              width={600}
+              height={800}
+              fetchPriority="high"
+              decoding="async"
               className="w-full h-full object-cover object-top transition-opacity duration-300"
               draggable={false}
             />
@@ -186,6 +190,9 @@ export const AiCoutureShowcase: React.FC<AiCoutureShowcaseProps> = ({
                 <img
                   src={activeCase.originalImageUrl}
                   alt="Original v1 garment"
+                  width={600}
+                  height={800}
+                  decoding="async"
                   className="w-full h-full object-cover object-top"
                   draggable={false}
                 />

@@ -14,9 +14,10 @@
  *    - Unmatched dream garment query -> 1-tap instant custom design generation (zero dead ends!).
  */
 
-import { BodyBuild, FashionDesign, HeightUnit, UserFitProfile } from '../types/fashion';
+import { BodyBuild, HeightUnit, UserFitProfile } from '../types/fashion';
 import { BestieDuelSpec, parseBestieDuelText } from './duelEngine';
 import { extractFitProfileFromUtterance, normalizeMeasurementTypography } from './fitPhysics';
+import { getDesignSearchHaystack } from './searchHaystack';
 import { extractLookSlugFromInput } from './shareCodec';
 import {
   MultiSizeChartRow,
@@ -26,43 +27,7 @@ import {
   StoreFitSpec,
 } from './storeFitVerdictEngine';
 
-interface CachedHaystack {
-  dnaRef: FashionDesign['dna'];
-  titleRef: string;
-  haystack: string;
-}
-
-const haystackWeakCache = new WeakMap<FashionDesign, CachedHaystack>();
-
-export function getDesignSearchHaystack(item: FashionDesign): string {
-  const hit = haystackWeakCache.get(item);
-  if (hit && hit.dnaRef === item.dna && hit.titleRef === item.title) {
-    return hit.haystack;
-  }
-  const haystack = [
-    item.title,
-    item.titleEn,
-    item.authorHandle,
-    item.voiceQuote,
-    item.dna.category,
-    item.dna.silhouette,
-    item.dna.collar,
-    item.dna.primaryTexture,
-    item.dna.length,
-    ...item.dna.styleTags,
-    ...item.dna.fabrics.map((f) => `${f.name} ${f.nameEn}`),
-    ...item.dna.palette.map((p) => `${p.name} ${p.nameEn}`),
-  ]
-    .join(' ')
-    .toLowerCase();
-
-  haystackWeakCache.set(item, {
-    dnaRef: item.dna,
-    titleRef: item.title,
-    haystack,
-  });
-  return haystack;
-}
+export { getDesignSearchHaystack };
 
 export type OmniboxIntent =
   | { kind: 'empty' }

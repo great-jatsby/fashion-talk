@@ -25,17 +25,12 @@ import {
 import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import type { StudioCardPreviewDraft } from '../engine/cardPreviewCodec';
-import { BestieDuelSpec, evaluateBestieDuel } from '../engine/duelEngine';
-import { computeSilhouettePassport } from '../engine/fitPassportEngine';
 import { cmToFeetInches, evaluateGarmentFit, FitEvaluationResult } from '../engine/fitPhysics';
 import { prefetchChunk } from '../engine/instantPrefetch';
-import { classifyOmniboxInput, getDesignSearchHaystack } from '../engine/omniboxEngine';
+import type { OmniboxLiveEvaluation } from '../engine/omniboxAssistant';
 import type { QuickstartTab } from '../engine/routeResolver';
-import {
-  evaluateMultiSizeStoreTable,
-  evaluateStoreGarmentVerdict,
-  StoreFitSpec,
-} from '../engine/storeFitVerdictEngine';
+import { getDesignSearchHaystack } from '../engine/searchHaystack';
+import type { BestieDuelSpec, StoreFitSpec } from '../engine/urlSpecCodecs';
 import { preloadImageUrl } from '../engine/swrCache';
 import { runAtelierViewTransition } from '../engine/viewTransition';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
@@ -53,6 +48,20 @@ import { CapsuleTriptychIcon, TailorRuleIcon } from './AtelierIcons';
 import { GarmentImage } from './GarmentImage';
 import type { PhotoCreationPayload } from './NewDesignModal';
 import type { SupportModalFocus } from './SupportProjectModal';
+
+let cachedOmniboxAssistantMod: typeof import('../engine/omniboxAssistant') | null = null;
+let omniboxAssistantLoadPromise: Promise<typeof import('../engine/omniboxAssistant')> | null = null;
+
+function ensureOmniboxAssistantLoaded(): Promise<typeof import('../engine/omniboxAssistant')> {
+  if (cachedOmniboxAssistantMod) return Promise.resolve(cachedOmniboxAssistantMod);
+  if (!omniboxAssistantLoadPromise) {
+    omniboxAssistantLoadPromise = import('../engine/omniboxAssistant').then((mod) => {
+      cachedOmniboxAssistantMod = mod;
+      return mod;
+    });
+  }
+  return omniboxAssistantLoadPromise;
+}
 
 // Lazy-split Mode B Studio Workbench & secondary modals so Explore first paint is ultra-fast!
 const StudioWorkbench = lazy(() =>
@@ -486,11 +495,60 @@ export const LivingStage: React.FC<LivingStageProps> = ({
     };
   }, [isInStudio, newDesignOpen, ingestDroppedOrPastedPhoto]);
 
-  // Universal Zero-Restriction Omnibox classification (<0.15ms)
-  const omniboxIntent = useMemo(
-    () => classifyOmniboxInput(searchQuery, fitProfile),
-    [searchQuery, fitProfile],
+  // Universal Zero-Restriction Omnibox classification (<0.15ms, lazy-loaded off Explore first paint!)
+  const [omniboxReadyTick, setOmniboxReadyTick] = useState(() =>
+    cachedOmniboxAssistantMod ? 1 : 0,
   );
+
+  useEffect(() => {
+    if (!searchQuery.trim() || cachedOmniboxAssistantMod) return;
+    let active = true;
+    void ensureOmniboxAssistantLoaded().then(() => {
+      if (active) setOmniboxReadyTick((n) => n + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [searchQuery]);
+
+  const omniboxEval = useMemo<OmniboxLiveEvaluation>(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      return {
+        intent: { kind: 'empty' },
+        multiSizeSummary: null,
+        storeVerdict: null,
+        heightPassport: null,
+        bestieDuel: null,
+      };
+    }
+    if (!cachedOmniboxAssistantMod) {
+      return {
+        intent: {
+          kind: 'search-or-create',
+          filterQuery: trimmed.toLowerCase(),
+          rawPrompt: trimmed,
+        },
+        multiSizeSummary: null,
+        storeVerdict: null,
+        heightPassport: null,
+        bestieDuel: null,
+      };
+    }
+    return cachedOmniboxAssistantMod.evaluateOmniboxLiveState(
+      searchQuery,
+      fitProfile,
+      feedLooks,
+      locale,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery, fitProfile, feedLooks, locale, omniboxReadyTick]);
+
+  const omniboxIntent = omniboxEval.intent;
+  const inlineMultiSizeSummary = omniboxEval.multiSizeSummary;
+  const inlineStoreVerdict = omniboxEval.storeVerdict;
+  const inlineHeightPassport = omniboxEval.heightPassport;
+  const inlineBestieDuel = omniboxEval.bestieDuel;
 
   // Live preview fit profile when user types "158cm" or "5'2\"" directly in the Explore bar!
   const effectiveGalleryFitProfile = useMemo<UserFitProfile>(() => {
@@ -504,45 +562,6 @@ export const LivingStage: React.FC<LivingStageProps> = ({
     }
     return fitProfile;
   }, [omniboxIntent, fitProfile]);
-
-  const inlineMultiSizeSummary = useMemo(() => {
-    if (omniboxIntent.kind !== 'store-size-chart' || !omniboxIntent.multiSizeRows) return null;
-    return evaluateMultiSizeStoreTable(
-      omniboxIntent.rawChartText,
-      { heightCm: fitProfile.heightCm, build: fitProfile.build, unit: fitProfile.unit },
-      feedLooks,
-      locale,
-    );
-  }, [omniboxIntent, fitProfile, feedLooks, locale]);
-
-  const inlineStoreVerdict = useMemo(() => {
-    if (omniboxIntent.kind !== 'store-size-chart') return null;
-    if (inlineMultiSizeSummary) return inlineMultiSizeSummary.winningRow.verdict;
-    return evaluateStoreGarmentVerdict(
-      omniboxIntent.spec,
-      feedLooks,
-      locale,
-      fitProfile.unit,
-    );
-  }, [omniboxIntent, inlineMultiSizeSummary, feedLooks, locale, fitProfile.unit]);
-
-  const inlineHeightPassport = useMemo(() => {
-    if (omniboxIntent.kind !== 'height-calibration') return null;
-    return computeSilhouettePassport(
-      {
-        heightCm: omniboxIntent.heightCm,
-        build: omniboxIntent.build ?? fitProfile.build,
-        aesthetic: 'eastern',
-      },
-      feedLooks,
-      locale,
-    );
-  }, [omniboxIntent, fitProfile.build, feedLooks, locale]);
-
-  const inlineBestieDuel = useMemo(() => {
-    if (omniboxIntent.kind !== 'bestie-duel') return null;
-    return evaluateBestieDuel(omniboxIntent.duelSpec, feedLooks, locale, fitProfile.unit);
-  }, [omniboxIntent, feedLooks, locale, fitProfile.unit]);
 
   // O(1) WeakMap pre-indexed gallery search
   const filteredGallery = useMemo(() => {
@@ -800,12 +819,16 @@ export const LivingStage: React.FC<LivingStageProps> = ({
           {/* Universal Zero-Restriction Magic Omnibox */}
           <div className="space-y-2.5">
             <div className="flex items-center gap-2">
-              <div className="flex-1 flex items-center gap-2 rounded-full ft-card px-3.5 sm:px-4 py-2 sm:py-2.5 focus-within:ring-2 focus-within:ring-[var(--pill-active-ring)] transition-all min-w-0">
+              <div
+                onPointerEnter={() => void ensureOmniboxAssistantLoaded()}
+                className="flex-1 flex items-center gap-2 rounded-full ft-card px-3.5 sm:px-4 py-2 sm:py-2.5 focus-within:ring-2 focus-within:ring-[var(--pill-active-ring)] transition-all min-w-0"
+              >
                 <Search className="w-4 h-4 ft-muted shrink-0" />
                 <input
                   ref={searchInputRef}
                   type="text"
                   value={searchQuery}
+                  onFocus={() => void ensureOmniboxAssistantLoaded()}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onPaste={(e) => {
                     const clip = e.clipboardData?.getData('text/plain');

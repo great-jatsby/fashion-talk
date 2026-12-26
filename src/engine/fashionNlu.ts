@@ -11,6 +11,7 @@ import {
   SilhouetteFit,
   SleeveStyle,
 } from '../types/fashion';
+import { ensureDensePaletteTriad } from './garmentDiff';
 
 export interface LocalNluResult {
   title: string;
@@ -273,6 +274,7 @@ export function parseVoiceDesign(
   const base: GarmentDNA = prevDna
     ? structuredClone(prevDna)
     : createBlankDNA();
+  base.palette = ensureDensePaletteTriad(base.palette);
 
   const diffs: string[] = [];
   const lower = utterance.toLowerCase();

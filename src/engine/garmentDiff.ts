@@ -1,5 +1,63 @@
 import { pick } from '../data/i18n';
-import { GarmentDNA, Locale } from '../types/fashion';
+import { ColorSwatch, GarmentDNA, Locale } from '../types/fashion';
+
+const DEFAULT_ATELIER_TRIAD: ReadonlyArray<ColorSwatch> = [
+  { name: '燕麦石色', nameEn: 'Atelier Stone', hex: '#D8CEBE', role: 'primary' },
+  { name: '雾白画纸', nameEn: 'Gallery Alabaster', hex: '#EAE5DC', role: 'secondary' },
+  { name: '碳黑描边', nameEn: 'Carbon Ink', hex: '#1E1E20', role: 'accent' },
+];
+
+/**
+ * Invariant I-37: Guarantees every GarmentDNA palette is a dense (hole-free, non-null)
+ * array of >= 3 valid `#RRGGBB` swatches `[primary, secondary, accent]`, eliminating
+ * sparse-array null crashes after 1-swatch import + accent refinement + JSON serialization.
+ */
+export function ensureDensePaletteTriad(
+  rawPalette: ReadonlyArray<Partial<ColorSwatch> | null | undefined> | null | undefined,
+  fallbackTriad: ReadonlyArray<ColorSwatch> = DEFAULT_ATELIER_TRIAD,
+): ColorSwatch[] {
+  const roles: Array<'primary' | 'secondary' | 'accent'> = ['primary', 'secondary', 'accent'];
+  const dense: ColorSwatch[] = [];
+  if (Array.isArray(rawPalette)) {
+    for (let i = 0; i < rawPalette.length; i++) {
+      const sw = rawPalette[i];
+      if (
+        sw &&
+        typeof sw === 'object' &&
+        typeof sw.hex === 'string' &&
+        /^#[0-9A-Fa-f]{6}$/.test(sw.hex)
+      ) {
+        const idx = dense.length;
+        dense.push({
+          name:
+            typeof sw.name === 'string' && sw.name.trim()
+              ? sw.name.trim().slice(0, 64)
+              : `定制色卡 ${idx + 1}`,
+          nameEn:
+            typeof sw.nameEn === 'string' && sw.nameEn.trim()
+              ? sw.nameEn.trim().slice(0, 64)
+              : `Atelier Swatch ${idx + 1}`,
+          hex: sw.hex.toUpperCase(),
+          role:
+            sw.role === 'primary' || sw.role === 'secondary' || sw.role === 'accent'
+              ? sw.role
+              : (roles[idx] ?? 'accent'),
+        });
+      }
+    }
+  }
+  while (dense.length < 3) {
+    const idx = dense.length;
+    const fb = fallbackTriad[idx] ?? DEFAULT_ATELIER_TRIAD[idx] ?? DEFAULT_ATELIER_TRIAD[0];
+    dense.push({
+      name: fb.name,
+      nameEn: fb.nameEn,
+      hex: fb.hex.toUpperCase(),
+      role: roles[idx] ?? 'accent',
+    });
+  }
+  return dense.slice(0, 6);
+}
 
 export interface GarmentDiffEntry {
   field: string;

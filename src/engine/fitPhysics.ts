@@ -9,7 +9,7 @@ import { DEFAULT_FIT_PROFILE } from './fitDefaults';
 
 export { DEFAULT_FIT_PROFILE };
 
-export interface MaterialPhysics {
+interface MaterialPhysics {
   weightGsm: number;
   drapeScore: number; // 10 = crisp/rigid armor, 95 = liquid silk drape
   drapeLabel: string;
@@ -19,7 +19,7 @@ export interface MaterialPhysics {
   careNote: string;
 }
 
-export interface StylingBlueprint {
+interface StylingBlueprint {
   context: string;
   advice: string;
 }
@@ -369,7 +369,8 @@ export function evaluateGarmentFitUncached(
 ): FitEvaluationResult {
   const dna = design.dna;
   const modelHeight = 180;
-  const buyerHeight = Math.min(200, Math.max(148, profile.heightCm));
+  const rawH = Number(profile.heightCm);
+  const buyerHeight = Math.min(205, Math.max(145, Number.isFinite(rawH) ? Math.round(rawH) : 165));
 
   // Base garment length in cm on a 180cm studio model
   const baseGarmentLenCm: Record<typeof dna.length, number> = {

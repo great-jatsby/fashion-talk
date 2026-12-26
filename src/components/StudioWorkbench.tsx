@@ -77,8 +77,8 @@ const ShareKitModal = lazy(() =>
 const VoiceCaptureSheet = lazy(() =>
   import('./VoiceCaptureSheet').then((m) => ({ default: m.VoiceCaptureSheet })),
 );
-const WillItDragModal = lazy(() =>
-  import('./WillItDragModal').then((m) => ({ default: m.WillItDragModal })),
+const BestieDuelModal = lazy(() =>
+  import('./BestieDuelModal').then((m) => ({ default: m.BestieDuelModal })),
 );
 const VirtualTryOnModal = lazy(() =>
   import('./VirtualTryOnModal').then((m) => ({ default: m.VirtualTryOnModal })),
@@ -2106,13 +2106,38 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
         )}
 
         {dragCardOpen && (
-          <WillItDragModal
+          <BestieDuelModal
             open={dragCardOpen}
-            design={displayedLook}
-            defaultHeightCm={fitProfile.heightCm}
             locale={locale}
-            onAutoTailorHem={(prompt) => void handleApplyChange(prompt, false)}
-            onOpenSupportModal={onOpenSupportModal}
+            fitProfile={fitProfile}
+            initialSpec={{
+              heightACm: fitProfile.heightCm,
+              heightBCm: fitProfile.heightCm <= 165 ? 175 : 158,
+              category:
+                displayedLook.dna.category === 'trench'
+                  ? 'trench'
+                  : displayedLook.dna.category === 'dress'
+                    ? 'dress'
+                    : displayedLook.dna.category === 'blazer'
+                      ? 'blazer'
+                      : displayedLook.dna.category === 'shirt' ||
+                          displayedLook.dna.category === 'hoodie' ||
+                          displayedLook.dna.category === 'vest'
+                        ? 'top'
+                        : 'coat',
+              garmentLengthCm:
+                displayedLook.dna.length === 'cropped'
+                  ? 52
+                  : displayedLook.dna.length === 'hip'
+                    ? 68
+                    : displayedLook.dna.length === 'midi'
+                      ? 108
+                      : 132,
+            }}
+            catalogLooks={feedLooks}
+            onUpdateFitProfile={onUpdateFitProfile}
+            onInspectLook={(nextLook) => onOpenLook(nextLook)}
+            onAutoTailorStudioLook={(prompt) => void handleApplyChange(prompt, false)}
             onNotify={onNotify}
             onClose={() => setDragCardOpen(false)}
           />

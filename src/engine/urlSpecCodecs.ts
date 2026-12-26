@@ -27,6 +27,8 @@ export interface StoreFitSpec {
   viewerHeightCm: number;
   viewerBuild: BodyBuild;
   shoulderCm?: number;
+  garmentBustCm?: number;
+  viewerBustCm?: number;
   hasStretch: boolean;
   label?: string;
 }
@@ -167,6 +169,24 @@ export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
       ? Math.round(rawShoulder)
       : undefined;
 
+  const rawGarmentBust = Number(raw.garmentBustCm);
+  const garmentBustCm =
+    raw.garmentBustCm !== undefined &&
+    Number.isFinite(rawGarmentBust) &&
+    rawGarmentBust >= 70 &&
+    rawGarmentBust <= 160
+      ? Math.round(rawGarmentBust)
+      : undefined;
+
+  const rawViewerBust = Number(raw.viewerBustCm);
+  const viewerBustCm =
+    raw.viewerBustCm !== undefined &&
+    Number.isFinite(rawViewerBust) &&
+    rawViewerBust >= 68 &&
+    rawViewerBust <= 145
+      ? Math.round(rawViewerBust)
+      : undefined;
+
   const cleanLabel = (raw.label || '')
     .replace(/[\r\n<>]+/g, '')
     .trim()
@@ -180,6 +200,8 @@ export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
     viewerHeightCm,
     viewerBuild,
     shoulderCm,
+    ...(garmentBustCm !== undefined ? { garmentBustCm } : {}),
+    ...(viewerBustCm !== undefined ? { viewerBustCm } : {}),
     hasStretch: Boolean(raw.hasStretch),
     label: cleanLabel || undefined,
   };
@@ -199,6 +221,8 @@ export function buildStoreFitShareUrl(
   sp.set('b', s.viewerBuild);
   if (s.hasStretch) sp.set('st', '1');
   if (s.shoulderCm !== undefined) sp.set('sh', String(s.shoulderCm));
+  if (s.garmentBustCm !== undefined) sp.set('gb', String(s.garmentBustCm));
+  if (s.viewerBustCm !== undefined) sp.set('vb', String(s.viewerBustCm));
   if (s.label) sp.set('n', s.label);
   return `${base}/fit?${sp.toString()}`;
 }
@@ -216,6 +240,8 @@ export function parseStoreFitSpecFromSearch(search: string): StoreFitSpec | null
     viewerHeightCm: sp.get('h') ? Number(sp.get('h')) : undefined,
     viewerBuild: (sp.get('b') as BodyBuild | null) ?? undefined,
     shoulderCm: sp.get('sh') ? Number(sp.get('sh')) : undefined,
+    garmentBustCm: sp.get('gb') ? Number(sp.get('gb')) : undefined,
+    viewerBustCm: sp.get('vb') ? Number(sp.get('vb')) : undefined,
     hasStretch: sp.get('st') === '1',
     label: sp.get('n') ?? undefined,
   });
