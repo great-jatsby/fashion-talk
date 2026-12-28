@@ -663,6 +663,20 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                   {garmentLengthCm} cm ({(garmentLengthCm / 2.54).toFixed(1)}&quot;)
                 </span>
               </div>
+              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                {[58, 74, 98, 114, 128].map((cmVal) => (
+                  <button
+                    key={cmVal}
+                    type="button"
+                    onClick={() => setGarmentLengthCm(cmVal)}
+                    className={`px-2 py-0.5 rounded-full font-mono-tech text-[10.5px] cursor-pointer ${
+                      garmentLengthCm === cmVal ? 'ft-btn-primary' : 'ft-wash ft-secondary'
+                    }`}
+                  >
+                    {cmVal}cm
+                  </button>
+                ))}
+              </div>
               <input
                 type="range"
                 min={36}
@@ -683,6 +697,23 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                 <span className="font-mono-tech font-semibold">
                   {viewerHeightCm} cm ({cmToFeetInches(viewerHeightCm)})
                 </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                {[155, 160, 165, 170, 175, 180].map((hVal) => (
+                  <button
+                    key={hVal}
+                    type="button"
+                    onClick={() => {
+                      setViewerHeightCm(hVal);
+                      onUpdateFitProfile({ ...fitProfile, heightCm: hVal });
+                    }}
+                    className={`px-2 py-0.5 rounded-full font-mono-tech text-[10.5px] cursor-pointer ${
+                      viewerHeightCm === hVal ? 'ft-btn-primary' : 'ft-wash ft-secondary'
+                    }`}
+                  >
+                    {hVal}cm
+                  </button>
+                ))}
               </div>
               <input
                 type="range"

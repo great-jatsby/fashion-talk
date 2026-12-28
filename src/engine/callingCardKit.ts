@@ -181,6 +181,120 @@ export function isValidCallingCardMotif(val: unknown): val is CallingCardMotif {
   return val === 'ribbon' || val === 'shears' || val === 'sparkle' || val === 'monogram';
 }
 
+export interface StudioHighlightBadgeSpec {
+  id: string;
+  labelEn: string;
+  labelEs: string;
+  labelZh: string;
+}
+
+export const STUDIO_HIGHLIGHT_BADGES: readonly StudioHighlightBadgeSpec[] = [
+  {
+    id: 'custom-orders',
+    labelEn: 'Custom Orders Open',
+    labelEs: 'Encargos a Medida',
+    labelZh: '接受定制改款',
+  },
+  {
+    id: 'petite-tall',
+    labelEn: 'Petite & Tall Hem Fit',
+    labelEs: 'Ajuste Petite y Alto',
+    labelZh: '小个子/高挑衣长适配',
+  },
+  {
+    id: 'whatsapp-fitting',
+    labelEn: '1-on-1 WhatsApp Fitting',
+    labelEs: 'Fitting por WhatsApp',
+    labelZh: 'WhatsApp 一对一量体',
+  },
+  {
+    id: 'worldwide-ship',
+    labelEn: 'Worldwide Shipping',
+    labelEs: 'Envío Internacional',
+    labelZh: '全球直邮寄送',
+  },
+  {
+    id: 'small-batch',
+    labelEn: 'Small-Batch Handmade',
+    labelEs: 'Lote Pequeño Artesanal',
+    labelZh: '小批量慢时尚手作',
+  },
+  {
+    id: 'bridal-evening',
+    labelEn: 'Bridal & Eveningwear',
+    labelEs: 'Novia y Fiesta',
+    labelZh: '婚纱与晚礼服定制',
+  },
+] as const;
+
+const HIGHLIGHT_BADGE_MAP = new Map<string, StudioHighlightBadgeSpec>(
+  STUDIO_HIGHLIGHT_BADGES.map((b) => [b.id, b]),
+);
+
+/**
+ * Sanitizes studio card highlight badges/tags (`offerings`), whether supplied as preset IDs
+ * (`"custom-orders"`) or freeform strings from an AI agent (`?tags=Custom+Bridal,Worldwide+Shipping`).
+ * Strips HTML/control chars, deduplicates case-insensitively, and bounds to `<= 4` concise pills (`<= 36` chars).
+ */
+export function sanitizeCardOfferings(
+  raw?: readonly string[] | string | null,
+): string[] | undefined {
+  if (!raw) return undefined;
+  const rawSegments = (Array.isArray(raw) ? raw : [String(raw)]).flatMap((entry) =>
+    typeof entry === 'string' ? entry.split(/[,|;]+/) : [],
+  );
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const item of rawSegments) {
+    if (typeof item !== 'string') continue;
+    const stripped = item
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/[<>]/g, ' ')
+      .replace(/[\x00-\x1F\x7F]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 36)
+      .trim();
+    if (!stripped) continue;
+    const lower = stripped.toLowerCase();
+    const canonical = HIGHLIGHT_BADGE_MAP.has(lower) ? lower : stripped;
+    const dedupeKey = canonical.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    clean.push(canonical);
+    if (clean.length >= 4) break;
+  }
+  return clean.length > 0 ? clean : undefined;
+}
+
+export function resolveOfferingLabel(tagOrId: string, locale: Locale): string {
+  const known = HIGHLIGHT_BADGE_MAP.get(tagOrId.trim().toLowerCase());
+  if (known) {
+    return pick(locale, {
+      en: known.labelEn,
+      es: known.labelEs,
+      zh: known.labelZh,
+    });
+  }
+  return tagOrId;
+}
+
+/**
+ * Builds a 1-tap X (Twitter) broadcast intent URL for instant multi-platform studio promotion.
+ */
+export function buildXShareCardUrl(
+  profile: Pick<DesignerProfile, 'displayName' | 'specialty' | 'location'>,
+  cardUrl: string,
+  locale: Locale = 'en',
+): string {
+  const text = pick(locale, {
+    en: `${profile.displayName} — ${profile.specialty} (${profile.location}) ✨ Digital Studio Card:`,
+    es: `${profile.displayName} — ${profile.specialty} (${profile.location}) ✨ Tarjeta Digital:`,
+    zh: `${profile.displayName} — ${profile.specialty}（${profile.location}）✨ 工作室数字名片：`,
+  });
+  return `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(cardUrl)}`;
+}
+
 /**
  * Sanitizes any user-entered WhatsApp phone string (`"+33 6 12-34-56-78"`, `"https://wa.me/85291234567"`, etc.)
  * into clean international E.164 digits (`7..15` ASCII digits, no leading `+` or `00`), or `undefined` if invalid.

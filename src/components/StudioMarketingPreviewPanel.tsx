@@ -7,7 +7,6 @@ import {
   Code2,
   Copy,
   Download,
-  Edit3,
   ExternalLink,
   Globe,
   MessageCircle,
@@ -28,17 +27,13 @@ import {
   buildStudioShopifyScriptTag,
   buildStudioStoreEmbedCode,
   buildWhatsAppShareCardUrl,
-  CALLING_CARD_THEME_ORDER,
-  CALLING_CARD_THEMES,
 } from '../engine/callingCardKit';
 import {
-  buildCardPreviewShareUrl,
+  buildCompactCardShareUrl,
   buildCursorOneClickMcpDeepLink,
   buildDirectBuyerDmFitKit,
   buildShopifyCustomLiquidSnippet,
   buildStudioMarketingLaunchPost,
-  derivePreviewHandle,
-  STUDIO_PREVIEW_PRESETS,
   StudioCardPreviewDraft,
 } from '../engine/cardPreviewCodec';
 import { evaluateGarmentFit } from '../engine/fitPhysics';
@@ -50,7 +45,6 @@ import {
   StudioFitRoiSummary,
 } from '../types/fashion';
 import { GarmentImage } from './GarmentImage';
-import { HandleAvailabilityBar } from './HandleAvailabilityBar';
 import type { SupportModalFocus } from './SupportProjectModal';
 
 export type MarketingPreviewChannel = 'social' | 'deploy' | 'agent' | 'pipeline';
@@ -79,12 +73,10 @@ export const StudioMarketingPreviewPanel: React.FC<StudioMarketingPreviewPanelPr
   profile,
   looks,
   locale,
-  sessionToken,
   isPreviewDraft,
   previewDraft,
   initialChannel = 'social',
   roiSummary = null,
-  onUpdatePreviewDraft,
   onClaimHandle,
   onDownloadStoryCard,
   onInspectLook,
@@ -97,7 +89,6 @@ export const StudioMarketingPreviewPanel: React.FC<StudioMarketingPreviewPanelPr
   const [deployMode, setDeployMode] = useState<DeployTargetMode>('dm');
   const [widgetPosition, setWidgetPosition] = useState<'floating' | 'inline'>('floating');
   const [simHeightCm, setSimHeightCm] = useState<number>(158);
-  const [customizerOpen, setCustomizerOpen] = useState<boolean>(isPreviewDraft);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const origin =
@@ -134,9 +125,9 @@ export const StudioMarketingPreviewPanel: React.FC<StudioMarketingPreviewPanelPr
   const shareUrl = useMemo(
     () =>
       isPreviewDraft
-        ? buildCardPreviewShareUrl(activeDraft, origin)
+        ? buildCompactCardShareUrl(activeDraft, origin, locale)
         : `${origin.replace(/\/+$/, '')}/@${profile.handle}`,
-    [isPreviewDraft, activeDraft, origin, profile.handle],
+    [isPreviewDraft, activeDraft, origin, locale, profile.handle],
   );
 
   const bioCopy = useMemo(() => {
@@ -232,18 +223,6 @@ export const StudioMarketingPreviewPanel: React.FC<StudioMarketingPreviewPanelPr
     await copyText('share-link', shareUrl);
   };
 
-  const updateDraftField = (patch: Partial<StudioCardPreviewDraft>) => {
-    if (!onUpdatePreviewDraft) return;
-    const next: StudioCardPreviewDraft = {
-      ...activeDraft,
-      ...patch,
-    };
-    if (patch.displayName && (!patch.handle || activeDraft.handle === derivePreviewHandle(activeDraft.displayName))) {
-      next.handle = derivePreviewHandle(patch.displayName, activeDraft.handle);
-    }
-    onUpdatePreviewDraft(next);
-  };
-
   return (
     <section className="rounded-3xl ft-card p-5 sm:p-8 space-y-6 border border-[var(--signal-vermilion)]/25 animate-page-enter">
       {/* 1. TOP SHAREABLE PREVIEW BAR */}
@@ -311,25 +290,6 @@ export const StudioMarketingPreviewPanel: React.FC<StudioMarketingPreviewPanelPr
               <Share2 className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
               <span>{pick(locale, { en: 'Share', es: 'Compartir', zh: '系统转发' })}</span>
             </button>
-
-            {onUpdatePreviewDraft && (
-              <button
-                type="button"
-                onClick={() => setCustomizerOpen((v) => !v)}
-                className={`flex-1 sm:flex-initial px-3.5 py-2.5 rounded-full text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                  customizerOpen ? 'ft-pill-active' : 'ft-pill'
-                }`}
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                <span>
-                  {pick(locale, {
-                    en: customizerOpen ? 'Hide Editor' : 'Customize Preview',
-                    es: customizerOpen ? 'Ocultar' : 'Personalizar',
-                    zh: customizerOpen ? '收起定制' : '改名生成新预览',
-                  })}
-                </span>
-              </button>
-            )}
           </div>
         </div>
       </div>
@@ -354,160 +314,6 @@ export const StudioMarketingPreviewPanel: React.FC<StudioMarketingPreviewPanelPr
           </button>
         )}
       </div>
-
-      {/* 1.5 ZERO-SIGNUP 10-SECOND PREVIEW CUSTOMIZER (Live Updates Card + Share Link!) */}
-      {onUpdatePreviewDraft && customizerOpen && (
-        <div className="rounded-2xl ft-wash p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-mono-tech text-[10.5px] uppercase tracking-wider ft-muted">
-              {pick(locale, {
-                en: '1-TAP STUDIO ARCHETYPE OR ENTER YOUR BRAND NAME (UPDATES SHARE LINK LIVE)',
-                es: 'ELIGE UN ESTILO O ESCRIBE EL NOMBRE DE TU MARCA',
-                zh: '点选预设风格或输入你的品牌名（上方卡片与分享链接实时同步更新）',
-              })}
-            </p>
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {STUDIO_PREVIEW_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onUpdatePreviewDraft({ ...preset.draft })}
-                  className={`px-3 py-1 rounded-full text-[11px] whitespace-nowrap cursor-pointer ${
-                    activeDraft.handle === preset.draft.handle ? 'ft-pill-active' : 'ft-card'
-                  }`}
-                >
-                  {pick(locale, {
-                    en: preset.badgeEn,
-                    es: preset.badgeEs,
-                    zh: preset.badgeZh,
-                  })}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <label className="space-y-1">
-              <span className="text-[10.5px] font-mono-tech uppercase ft-muted">
-                {pick(locale, { en: 'Studio / Brand Name', es: 'Nombre del Estudio', zh: '工作室 / 品牌名称' })}
-              </span>
-              <input
-                type="text"
-                value={activeDraft.displayName}
-                onChange={(e) => updateDraftField({ displayName: e.target.value })}
-                placeholder="Atelier Sora"
-                className="w-full rounded-xl ft-card px-3 py-2 text-xs focus:outline-none"
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-[10.5px] font-mono-tech uppercase ft-muted">
-                {pick(locale, { en: '@Handle Link', es: 'Enlace @handle', zh: '专属 @域名后缀' })}
-              </span>
-              <div className="flex items-center rounded-xl ft-card px-3 py-2 text-xs font-mono-tech">
-                <span className="ft-muted mr-0.5">@</span>
-                <input
-                  type="text"
-                  value={activeDraft.handle}
-                  onChange={(e) =>
-                    updateDraftField({
-                      handle: derivePreviewHandle(e.target.value, 'my_atelier'),
-                    })
-                  }
-                  className="w-full bg-transparent focus:outline-none min-w-0"
-                />
-              </div>
-              <HandleAvailabilityBar
-                handle={activeDraft.handle}
-                sessionToken={sessionToken}
-                locale={locale}
-                isPreviewContext={true}
-                onSelectSuggestion={(sug) => updateDraftField({ handle: sug })}
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-[10.5px] font-mono-tech uppercase ft-muted">
-                {pick(locale, { en: 'Craft Specialty', es: 'Especialidad', zh: '主打品类 / 专长' })}
-              </span>
-              <input
-                type="text"
-                value={activeDraft.specialty}
-                onChange={(e) => updateDraftField({ specialty: e.target.value })}
-                className="w-full rounded-xl ft-card px-3 py-2 text-xs focus:outline-none"
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-[10.5px] font-mono-tech uppercase ft-muted">
-                {pick(locale, { en: 'City / Showcase Piece', es: 'Ciudad / Prenda', zh: '所在城市与代表版型' })}
-              </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                <input
-                  type="text"
-                  value={activeDraft.location}
-                  onChange={(e) => updateDraftField({ location: e.target.value })}
-                  placeholder="Tokyo"
-                  className="w-full rounded-xl ft-card px-2.5 py-2 text-xs focus:outline-none min-w-0"
-                />
-                <select
-                  value={activeDraft.featuredLookSlug}
-                  onChange={(e) => updateDraftField({ featuredLookSlug: e.target.value })}
-                  aria-label="Featured garment silhouette"
-                  className="w-full rounded-xl ft-card px-2 py-2 text-[11px] focus:outline-none min-w-0"
-                >
-                  {SEED_GALLERY.slice(0, 6).map((item) => (
-                    <option key={item.slug} value={item.slug}>
-                      {item.issueCode} · {getLocalizedTitle(item, locale).slice(0, 14)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </label>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <input
-              type="text"
-              value={activeDraft.bio}
-              onChange={(e) => updateDraftField({ bio: e.target.value })}
-              placeholder={pick(locale, {
-                en: '1-line studio story…',
-                es: 'Historia breve de tu estudio…',
-                zh: '一句话工作室理念或主理人介绍…',
-              })}
-              className="flex-1 rounded-xl ft-card px-3 py-2 text-xs focus:outline-none"
-            />
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              {CALLING_CARD_THEME_ORDER.map((th) => {
-                const tSpec = CALLING_CARD_THEMES[th];
-                return (
-                  <button
-                    key={th}
-                    type="button"
-                    onClick={() => updateDraftField({ cardTheme: th })}
-                    className={`px-2.5 py-1.5 rounded-full text-[11px] inline-flex items-center gap-1 cursor-pointer ${
-                      activeDraft.cardTheme === th ? 'ft-pill-active' : 'ft-card'
-                    }`}
-                  >
-                    <span
-                      className="w-2 h-2 rounded-full ring-1 ring-black/15"
-                      style={{ backgroundColor: tSpec.bg }}
-                    />
-                    <span>
-                      {pick(locale, {
-                        en: tSpec.shortEn,
-                        es: tSpec.shortEs,
-                        zh: tSpec.shortZh,
-                      })}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* 2. 4-CHANNEL TABS */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">

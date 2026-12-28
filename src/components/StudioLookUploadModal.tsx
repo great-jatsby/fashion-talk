@@ -500,79 +500,15 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
               )}
             </div>
 
-            <div className="sm:col-span-7 space-y-3.5">
-              <div>
-                <label className="block font-mono-tech text-[10px] uppercase ft-muted mb-1">
-                  {pick(locale, {
-                    en: 'PIECE TITLE (AUTO-NAMED IF BLANK)',
-                    es: 'TÍTULO DE PRENDA (OPCIONAL)',
-                    zh: '作品名称（留空可自动命名）',
-                  })}
-                </label>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={pick(locale, {
-                    en: 'e.g. Kyoto Rain-Washed Linen Trench',
-                    es: 'ej. Gabardina de Lino Lavado',
-                    zh: '如：京都雨洗亚麻解构风衣',
-                  })}
-                  className="w-full px-4 py-2.5 rounded-2xl ft-card text-sm focus:outline-none focus:ring-2 focus:ring-[var(--pill-active-ring)]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-mono-tech text-[10px] uppercase ft-muted mb-1">
-                  {pick(locale, {
-                    en: 'DESIGNER VOICE NOTE / BEHIND THE SEAM',
-                    es: 'NOTA DE VOZ / HISTORIA',
-                    zh: '设计师灵感与工艺手记',
-                  })}
-                </label>
-                <textarea
-                  rows={2}
-                  value={voiceNote}
-                  onChange={(e) => setVoiceNote(e.target.value)}
-                  placeholder={pick(locale, {
-                    en: 'Describe the drape, movement, or craft story behind this silhouette…',
-                    es: 'Describe la caída, el tejido o la inspiración…',
-                    zh: '写下这件衣服的面料垂感、剪裁初衷或适合的穿着场景…',
-                  })}
-                  className="w-full px-4 py-2.5 rounded-2xl ft-card text-xs focus:outline-none focus:ring-2 focus:ring-[var(--pill-active-ring)]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-mono-tech text-[10px] uppercase ft-muted mb-1 inline-flex items-center gap-1">
-                  <Link2 className="w-3 h-3" />
-                  <span>
-                    {pick(locale, {
-                      en: 'OR IMAGE URL (OPTIONAL)',
-                      es: 'O URL DE IMAGEN (OPCIONAL)',
-                      zh: '或粘贴外部图片 URL（可选）',
-                    })}
-                  </span>
-                </label>
-                <input
-                  type="url"
-                  value={imageUrlInput}
-                  onChange={(e) => {
-                    setImageUrlInput(e.target.value);
-                    if (e.target.value.trim()) {
-                      setOptimized(null);
-                      setCutoutUrl(null);
-                    }
-                  }}
-                  placeholder="https://cdn.yourstudio.com/look-01.jpg"
-                  className="w-full px-4 py-2 rounded-2xl ft-card text-xs focus:outline-none"
-                />
-              </div>
-
-              {/* Category & Length Pills */}
-              <div className="space-y-2">
+            <div className="sm:col-span-7 space-y-4">
+              {/* Zero-Typing First: Tap Category & Length -> Ready to Publish Immediately! */}
+              <div className="space-y-2.5">
                 <span className="block font-mono-tech text-[10px] uppercase ft-muted">
-                  {pick(locale, { en: 'SILHOUETTE & LENGTH', es: 'SILUETA Y LARGO', zh: '品类与衣长' })}
+                  {pick(locale, {
+                    en: '2 · TAP PIECE TYPE & LENGTH (ZERO TYPING NEEDED)',
+                    es: '2 · ELIGE TIPO Y LARGO (SIN ESCRIBIR)',
+                    zh: '2 · 点选衣服品类与长度（无需打字即可直接发布）',
+                  })}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {CATEGORIES.map((c) => (
@@ -580,8 +516,8 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
                       key={c.id}
                       type="button"
                       onClick={() => setCategory(c.id)}
-                      className={`px-3 py-1 rounded-full text-[11px] cursor-pointer ${
-                        category === c.id ? 'ft-pill-active' : 'ft-pill'
+                      className={`px-3 py-1.5 rounded-full text-[11.5px] cursor-pointer ${
+                        category === c.id ? 'ft-btn-primary font-medium' : 'ft-pill'
                       }`}
                     >
                       {pick(locale, { en: c.en, es: c.es, zh: c.zh })}
@@ -595,7 +531,7 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
                       type="button"
                       onClick={() => setLength(l.id)}
                       className={`px-3 py-1 rounded-full text-[11px] cursor-pointer ${
-                        length === l.id ? 'ft-pill-active' : 'ft-pill'
+                        length === l.id ? 'ft-pill-active font-medium' : 'ft-pill'
                       }`}
                     >
                       {pick(locale, { en: l.en, es: l.es, zh: l.zh })}
@@ -604,51 +540,103 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
                 </div>
               </div>
 
-              {/* Editorial Issue Submission Tag */}
-              <div className="space-y-1.5">
-                <span className="block font-mono-tech text-[10px] uppercase ft-muted">
+              {/* Calm Collapsible Optional Details (Zero Form Intimidation!) */}
+              <details className="rounded-2xl ft-wash p-3.5 space-y-3 text-xs">
+                <summary className="font-medium cursor-pointer select-none ft-secondary hover:text-[var(--ink)]">
                   {pick(locale, {
-                    en: 'SUBMIT TO EDITORIAL ISSUE DROP (OPTIONAL)',
-                    es: 'ENVIAR A EDICIÓN EDITORIAL (OPCIONAL)',
-                    zh: '投稿至当期策展特辑（可选）',
+                    en: 'Optional: Custom Piece Name, Story Note, Image URL & Fabric GSM',
+                    es: 'Opcional: Nombre, Nota de Historia, URL y Gramaje GSM',
+                    zh: '选填：自定义作品名称、灵感手记、外链图片与面料克重',
                   })}
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {EDITORIAL_ISSUES.map((iss) => (
-                    <button
-                      key={iss.id}
-                      type="button"
-                      onClick={() =>
-                        setEditorialIssue((cur) => (cur === iss.id ? '' : iss.id))
-                      }
-                      className={`px-2.5 py-1 rounded-full text-[10.5px] cursor-pointer ${
-                        editorialIssue === iss.id ? 'ft-pill-active' : 'ft-pill'
-                      }`}
-                    >
-                      {pick(locale, { en: iss.badgeEn, es: iss.badgeEs, zh: iss.badgeZh })}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                </summary>
 
-              {/* Fabric Weight GSM */}
-              <div className="space-y-1.5 pt-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="ft-secondary">
-                    {pick(locale, { en: 'Fabric Weight', es: 'Peso del Tejido', zh: '面料克重' })}
-                  </span>
-                  <span className="font-mono-tech font-medium">{weightGsm} gsm</span>
+                <div className="space-y-3 pt-2">
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder={pick(locale, {
+                      en: 'Piece title (auto-named if left blank)…',
+                      es: 'Nombre de la prenda (opcional)…',
+                      zh: '作品名称（留空会自动根据色卡与品类命名）…',
+                    })}
+                    className="w-full px-3.5 py-2 rounded-xl ft-card text-xs focus:outline-none"
+                  />
+
+                  <textarea
+                    rows={2}
+                    value={voiceNote}
+                    onChange={(e) => setVoiceNote(e.target.value)}
+                    placeholder={pick(locale, {
+                      en: 'Optional craft or fit story…',
+                      es: 'Historia breve o nota de ajuste…',
+                      zh: '选填一句话面料或剪裁亮点…',
+                    })}
+                    className="w-full px-3.5 py-2 rounded-xl ft-card text-xs focus:outline-none"
+                  />
+
+                  <div>
+                    <label className="block font-mono-tech text-[10px] uppercase ft-muted mb-1 inline-flex items-center gap-1">
+                      <Link2 className="w-3 h-3" />
+                      <span>
+                        {pick(locale, {
+                          en: 'OR IMAGE URL (OPTIONAL)',
+                          es: 'O URL DE IMAGEN (OPCIONAL)',
+                          zh: '或粘贴外部图片 URL（可选）',
+                        })}
+                      </span>
+                    </label>
+                    <input
+                      type="url"
+                      value={imageUrlInput}
+                      onChange={(e) => {
+                        setImageUrlInput(e.target.value);
+                        if (e.target.value.trim()) {
+                          setOptimized(null);
+                          setCutoutUrl(null);
+                        }
+                      }}
+                      placeholder="https://cdn.yourstudio.com/look-01.jpg"
+                      className="w-full px-3.5 py-2 rounded-xl ft-card text-xs focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {EDITORIAL_ISSUES.map((iss) => (
+                      <button
+                        key={iss.id}
+                        type="button"
+                        onClick={() =>
+                          setEditorialIssue((cur) => (cur === iss.id ? '' : iss.id))
+                        }
+                        className={`px-2.5 py-1 rounded-full text-[10.5px] cursor-pointer ${
+                          editorialIssue === iss.id ? 'ft-pill-active' : 'ft-card'
+                        }`}
+                      >
+                        {pick(locale, { en: iss.badgeEn, es: iss.badgeEs, zh: iss.badgeZh })}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="ft-secondary">
+                        {pick(locale, { en: 'Fabric Weight', es: 'Peso del Tejido', zh: '面料克重' })}
+                      </span>
+                      <span className="font-mono-tech font-medium">{weightGsm} gsm</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={60}
+                      max={560}
+                      step={10}
+                      value={weightGsm}
+                      onChange={(e) => setWeightGsm(Number(e.target.value))}
+                      className="atelier-slider"
+                    />
+                  </div>
                 </div>
-                <input
-                  type="range"
-                  min={60}
-                  max={560}
-                  step={10}
-                  value={weightGsm}
-                  onChange={(e) => setWeightGsm(Number(e.target.value))}
-                  className="atelier-slider"
-                />
-              </div>
+              </details>
             </div>
           </div>
 

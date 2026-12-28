@@ -1,17 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   ArrowUpRight,
   Building2,
+  Camera,
   Check,
   Copy,
   Download,
   FileSpreadsheet,
   Globe,
   IdCard,
+  Loader2,
   MessageCircle,
   Ruler,
+  Share2,
   Sparkles,
   Store,
   Wand2,
@@ -23,24 +26,31 @@ import { getLocalizedTitle } from '../data/lookLocalization';
 import { SEED_GALLERY } from '../data/seedGallery';
 import { buildUniversalAiToolBrief } from '../engine/aiUrlBridge';
 import {
+  buildStudioBioCopy,
   buildWhatsAppDirectChatUrl,
   buildWhatsAppShareCardUrl,
+  buildXShareCardUrl,
   CALLING_CARD_MOTIFS,
   CALLING_CARD_THEME_ORDER,
   CALLING_CARD_THEMES,
   formatWhatsAppDisplay,
+  resolveOfferingLabel,
+  sanitizeCardOfferings,
+  STUDIO_HIGHLIGHT_BADGES,
 } from '../engine/callingCardKit';
 import {
-  buildCardPreviewShareUrl,
+  buildCompactCardShareUrl,
   buildCursorOneClickMcpDeepLink,
   buildDirectBuyerDmFitKit,
   buildShopifyCustomLiquidSnippet,
   composeZeroTypingStudioCopy,
+  createCleanZeroTypingStudioDraft,
   derivePreviewHandle,
+  draftToDesignerProfile,
   STUDIO_CITY_CHIPS,
   STUDIO_CRAFT_CHIPS,
-  STUDIO_PREVIEW_PRESETS,
   StudioCardPreviewDraft,
+  WHATSAPP_COUNTRY_PREFIXES,
 } from '../engine/cardPreviewCodec';
 import type { QuickstartTab } from '../engine/routeResolver';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
@@ -70,6 +80,52 @@ interface QuickLaunchModalProps {
 
 const MOTIF_IDS: readonly CallingCardMotif[] = ['ribbon', 'shears', 'sparkle', 'monogram'];
 
+const ONE_TAP_EXAMPLES: ReadonlyArray<{
+  id: string;
+  labelEn: string;
+  labelEs: string;
+  labelZh: string;
+  name: string;
+  city: string;
+  craftId: string;
+  theme: CallingCardTheme;
+  motif: CallingCardMotif;
+}> = [
+  {
+    id: 'paris-silk',
+    labelEn: 'Paris Silk',
+    labelEs: 'Seda París',
+    labelZh: '巴黎真丝坊',
+    name: 'Atelier Luna',
+    city: 'Paris',
+    craftId: 'silk-bridal',
+    theme: 'sakura',
+    motif: 'ribbon',
+  },
+  {
+    id: 'tokyo-couture',
+    labelEn: 'Tokyo Couture',
+    labelEs: 'Couture Tokio',
+    labelZh: '东京新东方',
+    name: 'Maison Kawa',
+    city: 'Tokyo',
+    craftId: 'eastern-atelier',
+    theme: 'emerald',
+    motif: 'monogram',
+  },
+  {
+    id: 'milan-tailor',
+    labelEn: 'Milan Tailoring',
+    labelEs: 'Sastrería Milán',
+    labelZh: '米兰高定西装',
+    name: 'Studio Veloce',
+    city: 'Milan',
+    craftId: 'tailoring',
+    theme: 'noir',
+    motif: 'shears',
+  },
+];
+
 export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
   open,
   initialTab = 'preview',
@@ -84,9 +140,13 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
 }) => {
   const [tab, setTab] = useState<QuickstartTab>(initialTab);
   const [selectedCraftId, setSelectedCraftId] = useState<string>('silk-bridal');
+  const [nameInput, setNameInput] = useState<string>(() => authSession?.user.displayName ?? '');
+  const [showCustomCityInput, setShowCustomCityInput] = useState<boolean>(false);
   const [showBioEditor, setShowBioEditor] = useState<boolean>(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState<boolean>(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+
   const [draft, setDraft] = useState<StudioCardPreviewDraft>(() => {
-    const base = STUDIO_PREVIEW_PRESETS[0].draft;
     if (authSession?.user) {
       return {
         handle: authSession.user.handle,
@@ -96,27 +156,23 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
         bio: authSession.user.bio,
         cardTheme: authSession.user.cardTheme || 'sakura',
         cardMotif: authSession.user.cardMotif || 'ribbon',
-        avatarHex: authSession.user.avatarHex || base.avatarHex,
-        featuredLookSlug: initialLookSlug || base.featuredLookSlug,
+        offerings: authSession.user.offerings || ['custom-orders', 'petite-tall', 'whatsapp-fitting'],
+        customCoverDataUrl: authSession.user.avatarImageUrl,
+        avatarHex: authSession.user.avatarHex || '#B83B5E',
+        featuredLookSlug: initialLookSlug || 'ft-004-refracted-crimson-dress',
         whatsapp: authSession.user.whatsapp,
         instagram: authSession.user.instagram,
         website: authSession.user.website,
         availableForWork: authSession.user.availableForWork,
       };
     }
-    const auto = composeZeroTypingStudioCopy('silk-bridal', 'Atelier Sora', 'Paris', locale);
-    return {
-      ...base,
-      displayName: 'Atelier Sora',
-      handle: 'atelier_sora',
-      location: 'Paris',
-      specialty: auto.specialty,
-      bio: auto.bio,
-      cardTheme: auto.defaultTheme,
-      cardMotif: auto.defaultMotif,
-      avatarHex: auto.defaultHex,
-      featuredLookSlug: initialLookSlug || auto.defaultLookSlug,
-    };
+    return createCleanZeroTypingStudioDraft({
+      displayName: '',
+      craftId: 'silk-bridal',
+      city: 'Paris',
+      locale,
+      featuredLookSlug: initialLookSlug,
+    });
   });
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -156,14 +212,25 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
   const motifSpec = draft.cardMotif ? CALLING_CARD_MOTIFS[draft.cardMotif] : CALLING_CARD_MOTIFS.ribbon;
 
   const previewShareUrl = useMemo(
-    () => buildCardPreviewShareUrl(draft, origin),
-    [draft, origin],
+    () => buildCompactCardShareUrl(draft, origin, locale),
+    [draft, origin, locale],
   );
 
   const whatsappShareUrl = useMemo(
     () => buildWhatsAppShareCardUrl(draft, previewShareUrl, locale),
     [draft, previewShareUrl, locale],
   );
+
+  const xShareUrl = useMemo(
+    () => buildXShareCardUrl(draft, previewShareUrl, locale),
+    [draft, previewShareUrl, locale],
+  );
+
+  const socialBioCopy = useMemo(() => {
+    const profile = draftToDesignerProfile(draft);
+    const baseBio = buildStudioBioCopy(profile, origin, locale);
+    return baseBio.replace(`${origin.replace(/\/+$/, '')}/@${profile.handle}`, previewShareUrl);
+  }, [draft, origin, locale, previewShareUrl]);
 
   const whatsappBuyerPreviewUrl = useMemo(
     () => buildWhatsAppDirectChatUrl(draft.whatsapp, draft.displayName, previewShareUrl, locale),
@@ -233,22 +300,53 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
     }
   };
 
-  const applyCraftChip = (chipId: string, nextName?: string, nextCity?: string) => {
-    setSelectedCraftId(chipId);
+  const handleNameChange = (rawVal: string) => {
+    setNameInput(rawVal);
     setDraft((prev) => {
-      const nameToUse = nextName !== undefined ? nextName : prev.displayName;
-      const cityToUse = nextCity !== undefined ? nextCity : prev.location;
-      const composed = composeZeroTypingStudioCopy(chipId, nameToUse, cityToUse, locale);
+      const fallbackLabel = pick(locale, {
+        en: 'Your Studio',
+        es: 'Tu Estudio',
+        zh: '我的独立工作室',
+      });
+      const effectiveName = rawVal.trim() || fallbackLabel;
+      const composed = composeZeroTypingStudioCopy(
+        selectedCraftId,
+        rawVal.trim(),
+        prev.location,
+        locale,
+      );
       return {
         ...prev,
-        displayName: nameToUse,
-        handle: derivePreviewHandle(nameToUse, prev.handle),
+        displayName: effectiveName,
+        handle: derivePreviewHandle(rawVal.trim(), 'my_atelier'),
+        bio: showBioEditor ? prev.bio : composed.bio,
+      };
+    });
+  };
+
+  const applyCraftChip = (chipId: string, nextNameOverride?: string, nextCityOverride?: string) => {
+    setSelectedCraftId(chipId);
+    setDraft((prev) => {
+      const rawName = nextNameOverride !== undefined ? nextNameOverride : nameInput.trim();
+      const cityToUse = nextCityOverride !== undefined ? nextCityOverride : prev.location;
+      const composed = composeZeroTypingStudioCopy(chipId, rawName, cityToUse, locale);
+      const fallbackLabel = pick(locale, {
+        en: 'Your Studio',
+        es: 'Tu Estudio',
+        zh: '我的独立工作室',
+      });
+      return {
+        ...prev,
+        craftId: composed.craftId,
+        displayName: rawName || fallbackLabel,
+        handle: derivePreviewHandle(rawName, 'my_atelier'),
         location: cityToUse,
         specialty: composed.specialty,
         bio: showBioEditor ? prev.bio : composed.bio,
         cardTheme: composed.defaultTheme,
         cardMotif: composed.defaultMotif,
-        avatarHex: composed.defaultHex,
+        offerings: composed.defaultOfferings,
+        avatarHex: prev.customCoverDataUrl ? prev.avatarHex : composed.defaultHex,
         featuredLookSlug: initialLookSlug || composed.defaultLookSlug,
       };
     });
@@ -256,13 +354,79 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
 
   const applyCityChip = (city: string) => {
     setDraft((prev) => {
-      const composed = composeZeroTypingStudioCopy(selectedCraftId, prev.displayName, city, locale);
+      const composed = composeZeroTypingStudioCopy(
+        selectedCraftId,
+        nameInput.trim(),
+        city,
+        locale,
+      );
       return {
         ...prev,
         location: city,
         bio: showBioEditor ? prev.bio : composed.bio,
       };
     });
+  };
+
+  const toggleOfferingBadge = (badgeId: string) => {
+    setDraft((prev) => {
+      const current = prev.offerings ?? [];
+      const exists = current.includes(badgeId);
+      const next = exists
+        ? current.filter((x) => x !== badgeId)
+        : current.length >= 4
+          ? [...current.slice(1), badgeId]
+          : [...current, badgeId];
+      return {
+        ...prev,
+        offerings: sanitizeCardOfferings(next) ?? [],
+      };
+    });
+  };
+
+  const applyWhatsAppPrefix = (prefix: string) => {
+    setDraft((prev) => {
+      const cur = (prev.whatsapp || '').trim();
+      const stripped = cur.replace(/^\+\d{1,3}\s*/, '');
+      return {
+        ...prev,
+        whatsapp: `${prefix} ${stripped}`.trim(),
+      };
+    });
+  };
+
+  const handleLocalCoverUpload = async (file?: File) => {
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const { optimizeAvatarPhotoFile } = await import('../engine/imageOptimizer');
+      const optimized = await optimizeAvatarPhotoFile(file);
+      setDraft((prev) => ({
+        ...prev,
+        customCoverDataUrl: optimized.dataUrl,
+        avatarHex: optimized.extractedPalette[0]?.hex || prev.avatarHex,
+      }));
+    } catch {
+      // ignore invalid file
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `${draft.displayName} · Digital Studio Card`,
+          text: `${draft.displayName} — ${draft.specialty} (${draft.location})`,
+          url: previewShareUrl,
+        });
+        return;
+      } catch {
+        // fallback to clipboard
+      }
+    }
+    await copyText('preview-only', previewShareUrl);
   };
 
   const handleDownloadClaudeJson = () => {
@@ -277,6 +441,8 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const coverPreviewSrc = draft.customCoverDataUrl || featuredVisual.imageUrl;
+
   return createPortal(
     <div
       className="fixed inset-0 z-[80] bg-[#141312]/48 backdrop-blur-[6px] flex items-end sm:items-center justify-center sm:p-5"
@@ -289,6 +455,17 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-[var(--canvas)] text-[var(--ink)] shadow-2xl border border-[var(--whisper-line)] p-5 sm:p-7 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-5 animate-page-enter"
       >
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            void handleLocalCoverUpload(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
+
         <div className="sm:hidden w-10 h-1 rounded-full bg-[var(--ink)]/15 mx-auto -mt-1" />
 
         {/* Header */}
@@ -298,7 +475,7 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
               {pick(locale, {
                 en: 'ZERO-SIGNUP STUDIO CARD & WEB AI TOOL',
                 es: 'TARJETA DIGITAL Y HERRAMIENTA WEB IA',
-                zh: '免登录工作室数字名片 · 全 AI 可调用网页工具',
+                zh: '免注册工作室数字名片 · 全 AI 可调用网页工具',
               })}
             </span>
             <h2 className="font-couture text-2xl sm:text-3xl font-medium leading-tight">
@@ -306,18 +483,18 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                 ? pick(locale, {
                     en: 'Decorate Your Studio Card in 10 Seconds',
                     es: 'Decora Tu Tarjeta de Estudio en 10 Segundos',
-                    zh: '点选标签 10 秒装扮名片 · 一键发 WhatsApp',
+                    zh: '点选标签 10 秒装扮名片 · 直接拿链接发 WhatsApp',
                   })
                 : tab === 'deploy'
                   ? pick(locale, {
-                      en: 'Let ChatGPT, Claude or Any AI Use This Tool',
-                      es: 'Usa Esta Herramienta con ChatGPT, Claude o Cualquier IA',
-                      zh: '把本工具交给你的 ChatGPT / Claude / 任意 AI 使用',
+                      en: 'Let ChatGPT, Claude or Any AI Do It for You',
+                      es: 'Deja que ChatGPT, Claude o Tu IA lo Haga por Ti',
+                      zh: '懒得自己点？复制一句话交给你的 ChatGPT / Claude / 豆包',
                     })
                   : pick(locale, {
                       en: '1-Tap Fashion Templates',
                       es: 'Plantillas en 1 Clic',
-                      zh: '一键体验场景模板',
+                      zh: '一键体验时尚工具模板',
                     })}
             </h2>
           </div>
@@ -346,9 +523,9 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
               {
                 id: 'deploy' as const,
                 icon: Wand2,
-                en: 'Use With Any AI',
-                es: 'Usar con Tu IA',
-                zh: '交给我的 AI 用',
+                en: 'Let My AI Do It',
+                es: 'Usar con Mi IA',
+                zh: '交给我的 AI 做',
               },
               {
                 id: 'use' as const,
@@ -385,54 +562,111 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
         {tab === 'preview' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left 7 Cols: Tap-to-Decorate Controls */}
-            <div className="lg:col-span-7 space-y-4">
-              {/* Step 1: Studio Name + Optional WhatsApp & Instagram */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <label className="space-y-1">
-                  <span className="text-[10.5px] font-medium ft-secondary">
-                    {pick(locale, { en: '1. Studio / Your Name', es: '1. Nombre del Estudio', zh: '1. 工作室 / 你的名字' })}
-                  </span>
-                  <input
-                    type="text"
-                    value={draft.displayName}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setDraft((prev) => {
-                        const composed = composeZeroTypingStudioCopy(
-                          selectedCraftId,
-                          val,
-                          prev.location,
-                          locale,
-                        );
-                        return {
-                          ...prev,
-                          displayName: val,
-                          handle: derivePreviewHandle(val, prev.handle),
-                          bio: showBioEditor ? prev.bio : composed.bio,
-                        };
-                      });
+            <div className="lg:col-span-7 space-y-3.5">
+              {/* Optional 1-Tap Demo Fill Bar (Zero Typing Even to Test!) */}
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="ft-muted">
+                  {pick(locale, {
+                    en: '1-tap sample:',
+                    es: 'Ejemplo 1-toque:',
+                    zh: '免打字试填示例：',
+                  })}
+                </span>
+                {ONE_TAP_EXAMPLES.map((ex) => (
+                  <button
+                    key={ex.id}
+                    type="button"
+                    onClick={() => {
+                      setNameInput(ex.name);
+                      setSelectedCraftId(ex.craftId);
+                      const composed = composeZeroTypingStudioCopy(
+                        ex.craftId,
+                        ex.name,
+                        ex.city,
+                        locale,
+                      );
+                      setDraft((prev) => ({
+                        ...prev,
+                        craftId: ex.craftId,
+                        displayName: ex.name,
+                        handle: derivePreviewHandle(ex.name, 'my_atelier'),
+                        location: ex.city,
+                        specialty: composed.specialty,
+                        bio: composed.bio,
+                        cardTheme: ex.theme,
+                        cardMotif: ex.motif,
+                        offerings: composed.defaultOfferings,
+                        featuredLookSlug: composed.defaultLookSlug,
+                      }));
                     }}
-                    placeholder="Atelier Luna"
-                    className="w-full rounded-xl ft-card px-3 py-2 text-xs font-medium focus:outline-none"
-                  />
-                </label>
+                    className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--ink)]/10 font-medium cursor-pointer"
+                  >
+                    {pick(locale, { en: ex.labelEn, es: ex.labelEs, zh: ex.labelZh })}
+                  </button>
+                ))}
+              </div>
 
-                <label className="space-y-1">
-                  <span className="text-[10.5px] font-medium text-[#1E7E48]">
-                    {pick(locale, { en: 'WhatsApp (Optional)', es: 'WhatsApp (Opcional)', zh: 'WhatsApp 号码（选填）' })}
+              {/* Step 1: Studio Name + Optional WhatsApp & Instagram (Clean, Zero Leaked Presets!) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="space-y-1">
+                  <span className="text-[10.5px] font-medium ft-secondary block">
+                    {pick(locale, {
+                      en: '1. Studio / Your Name',
+                      es: '1. Nombre del Estudio',
+                      zh: '1. 工作室 / 你的名字',
+                    })}
+                  </span>
+                  <div className="relative flex items-center">
+                    <input
+                      type="text"
+                      value={nameInput}
+                      onChange={(e) => handleNameChange(e.target.value)}
+                      placeholder={pick(locale, {
+                        en: 'e.g. Maison Luna',
+                        es: 'ej. Maison Luna',
+                        zh: '如：云织工坊 / Luna',
+                      })}
+                      aria-label="Studio or Designer Name"
+                      className="w-full rounded-xl ft-card pl-3 pr-7 py-2 text-xs font-medium focus:outline-none"
+                    />
+                    {nameInput && (
+                      <button
+                        type="button"
+                        onClick={() => handleNameChange('')}
+                        aria-label="Clear studio name"
+                        className="absolute right-2 w-4 h-4 rounded-full ft-wash flex items-center justify-center text-[10px] ft-muted hover:text-[var(--ink)] cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-[10.5px] font-medium text-[#1E7E48] block">
+                    {pick(locale, {
+                      en: 'WhatsApp (Optional)',
+                      es: 'WhatsApp (Opcional)',
+                      zh: 'WhatsApp 手机（选填）',
+                    })}
                   </span>
                   <input
                     type="tel"
                     value={draft.whatsapp || ''}
                     onChange={(e) => setDraft((prev) => ({ ...prev, whatsapp: e.target.value }))}
                     placeholder="+33 6 12 34 56 78"
+                    aria-label="WhatsApp phone number"
                     className="w-full rounded-xl ft-card px-3 py-2 text-xs focus:outline-none"
                   />
-                </label>
+                </div>
 
-                <label className="space-y-1">
-                  <span className="text-[10.5px] font-medium ft-secondary">
-                    {pick(locale, { en: 'Instagram (Optional)', es: 'Instagram (Opcional)', zh: 'Instagram（选填）' })}
+                <div className="space-y-1">
+                  <span className="text-[10.5px] font-medium ft-secondary block">
+                    {pick(locale, {
+                      en: 'Instagram (Optional)',
+                      es: 'Instagram (Opcional)',
+                      zh: 'Instagram（选填）',
+                    })}
                   </span>
                   <input
                     type="text"
@@ -440,30 +674,50 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                     onChange={(e) =>
                       setDraft((prev) => ({
                         ...prev,
-                        instagram: e.target.value.replace(/^@+/, ''),
+                        instagram: e.target.value.replace(/^@+/, '').trim() || undefined,
                       }))
                     }
-                    placeholder="@atelier.luna"
+                    placeholder="@your.studio"
+                    aria-label="Instagram handle"
                     className="w-full rounded-xl ft-card px-3 py-2 text-xs focus:outline-none"
                   />
-                </label>
+                </div>
               </div>
 
-              <HandleAvailabilityBar
-                handle={draft.handle}
-                sessionToken={sessionToken}
-                locale={locale}
-                isPreviewContext={true}
-                onSelectSuggestion={(sug) => setDraft((prev) => ({ ...prev, handle: sug }))}
-              />
+              {/* 1-Tap WhatsApp Country Code Chips (Eliminates Mobile Symbol-Keyboard Hunting!) */}
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar text-[10.5px]">
+                <span className="text-[#1E7E48] font-medium shrink-0 mr-0.5">
+                  {pick(locale, { en: 'WhatsApp code:', es: 'Prefijo:', zh: '区号快选:' })}
+                </span>
+                {WHATSAPP_COUNTRY_PREFIXES.map((p) => (
+                  <button
+                    key={p.code}
+                    type="button"
+                    onClick={() => applyWhatsAppPrefix(p.code)}
+                    className="px-2 py-0.5 rounded-full ft-wash hover:bg-[#1E7E48]/15 font-mono-tech shrink-0 cursor-pointer"
+                  >
+                    {p.code}
+                  </button>
+                ))}
+              </div>
 
-              {/* Step 2: Tap Your Style (Auto-writes Specialty & Bio — Zero Typing!) */}
+              {nameInput.trim().length > 0 && (
+                <HandleAvailabilityBar
+                  handle={draft.handle}
+                  sessionToken={sessionToken}
+                  locale={locale}
+                  isPreviewContext={true}
+                  onSelectSuggestion={(sug) => setDraft((prev) => ({ ...prev, handle: sug }))}
+                />
+              )}
+
+              {/* Step 2: Tap Your Style (Auto-writes Specialty, Bio & Highlights — Zero Typing!) */}
               <div className="space-y-1.5">
                 <span className="text-[10.5px] font-medium ft-secondary block">
                   {pick(locale, {
-                    en: '2. Tap Your Fashion Style (Auto-writes your bio — zero typing):',
+                    en: '2. Tap Your Style (Auto-writes your studio bio — zero typing):',
                     es: '2. Toca Tu Estilo (Escribe tu bio automáticamente):',
-                    zh: '2. 点选主打风格（免打字自动写好名片介绍）：',
+                    zh: '2. 点选主打风格（免打字自动写好三语名片介绍）：',
                   })}
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -489,23 +743,26 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                 </div>
               </div>
 
-              {/* Step 3: Tap Your City */}
+              {/* Step 3: Tap Your City (Clean Chips — Custom Box Only Opens If "+ Other" Tapped) */}
               <div className="space-y-1.5">
                 <span className="text-[10.5px] font-medium ft-secondary block">
                   {pick(locale, {
-                    en: '3. Tap City (or type yours):',
+                    en: '3. Tap City:',
                     es: '3. Elige Ciudad:',
-                    zh: '3. 点选所在城市（也可直接改写）：',
+                    zh: '3. 点选所在城市：',
                   })}
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {STUDIO_CITY_CHIPS.map((city) => {
-                    const active = draft.location === city;
+                    const active = draft.location === city && !showCustomCityInput;
                     return (
                       <button
                         key={city}
                         type="button"
-                        onClick={() => applyCityChip(city)}
+                        onClick={() => {
+                          setShowCustomCityInput(false);
+                          applyCityChip(city);
+                        }}
                         className={`px-2.5 py-1 rounded-full text-[11px] cursor-pointer ${
                           active ? 'ft-pill-active font-medium' : 'ft-pill'
                         }`}
@@ -514,24 +771,36 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                       </button>
                     );
                   })}
-                  <input
-                    type="text"
-                    value={draft.location}
-                    onChange={(e) => applyCityChip(e.target.value)}
-                    aria-label="Custom city"
-                    className="w-28 rounded-full ft-card px-2.5 py-1 text-[11px] focus:outline-none"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomCityInput((v) => !v)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] cursor-pointer ${
+                      showCustomCityInput ? 'ft-pill-active font-medium' : 'ft-wash ft-secondary'
+                    }`}
+                  >
+                    {pick(locale, { en: '+ Other', es: '+ Otra', zh: '+ 其他城市' })}
+                  </button>
+                  {showCustomCityInput && (
+                    <input
+                      type="text"
+                      value={draft.location}
+                      onChange={(e) => applyCityChip(e.target.value)}
+                      placeholder={pick(locale, { en: 'Your city', es: 'Tu ciudad', zh: '输入城市' })}
+                      aria-label="Custom city"
+                      className="w-28 rounded-full ft-card px-3 py-1 text-[11px] focus:outline-none"
+                    />
+                  )}
                 </div>
               </div>
 
-              {/* Step 4: Decorate Card Finish, Crest Sticker & Cover Photo */}
+              {/* Step 4: Decorate Card Theme, Crest, Highlight Badges & Your Own Photo */}
               <div className="p-3.5 rounded-2xl ft-wash space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-medium">
                     {pick(locale, {
-                      en: '4. Decorate Card Theme & Crest:',
-                      es: '4. Decora Color e Insignia:',
-                      zh: '4. 装扮名片配色、徽章与封面作品：',
+                      en: '4. Decorate Theme, Crest, Highlights & Cover Photo:',
+                      es: '4. Decora Color, Insignia, Servicios y Foto:',
+                      zh: '4. 装扮名片材质、徽章、服务标签与你自己的作品封面：',
                     })}
                   </span>
                   <button
@@ -600,17 +869,71 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                   })}
                 </div>
 
-                {/* Visual Cover Photo Picker (Tap Thumbnail) */}
+                {/* 6 Zero-Typing Studio Service / Highlight Badges */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {STUDIO_HIGHLIGHT_BADGES.map((b) => {
+                    const selected = (draft.offerings ?? []).includes(b.id);
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => toggleOfferingBadge(b.id)}
+                        className={`px-2.5 py-0.5 rounded-full text-[10.5px] cursor-pointer transition-colors ${
+                          selected
+                            ? 'bg-[var(--signal-sage)]/16 text-[var(--signal-sage)] font-semibold ring-1 ring-[var(--signal-sage)]/35'
+                            : 'ft-card ft-muted hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        {selected ? '✓ ' : '+ '}
+                        {pick(locale, {
+                          en: b.labelEn,
+                          es: b.labelEs,
+                          zh: b.labelZh,
+                        })}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Cover Photo Picker: Upload Your Own Photo FIRST + 6 Curated Covers */}
                 <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    disabled={uploadingPhoto}
+                    className={`relative px-2.5 h-14 rounded-xl shrink-0 inline-flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-all ${
+                      draft.customCoverDataUrl
+                        ? 'ring-2 ring-[var(--signal-vermilion)] ft-card'
+                        : 'border border-dashed border-[var(--ink)]/25 ft-card hover:border-[var(--signal-vermilion)]'
+                    }`}
+                  >
+                    {uploadingPhoto ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--signal-vermilion)]" />
+                    ) : (
+                      <Camera className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
+                    )}
+                    <span>
+                      {draft.customCoverDataUrl
+                        ? pick(locale, { en: 'My Photo ✓', es: 'Mi Foto ✓', zh: '已传美图 ✓' })
+                        : pick(locale, { en: '+ My Photo', es: '+ Mi Foto', zh: '+ 传我的图' })}
+                    </span>
+                  </button>
+
                   {SEED_GALLERY.slice(0, 6).map((look) => {
                     const vis = resolveArtDirectionVisual(look);
                     const lookSlug = look.slug || look.id;
-                    const active = draft.featuredLookSlug === lookSlug;
+                    const active = !draft.customCoverDataUrl && draft.featuredLookSlug === lookSlug;
                     return (
                       <button
                         key={lookSlug}
                         type="button"
-                        onClick={() => setDraft((prev) => ({ ...prev, featuredLookSlug: lookSlug }))}
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            customCoverDataUrl: undefined,
+                            featuredLookSlug: lookSlug,
+                          }))
+                        }
                         className={`relative w-11 h-14 rounded-xl overflow-hidden shrink-0 cursor-pointer transition-transform ${
                           active
                             ? 'ring-2 ring-[var(--signal-vermilion)] scale-105'
@@ -641,10 +964,10 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
               </div>
             </div>
 
-            {/* Right 5 Cols: Live Decorated Calling Card Preview + Instant Share Actions */}
+            {/* Right 5 Cols: Live Decorated Calling Card Preview + Instant Multi-Platform Share */}
             <div className="lg:col-span-5 space-y-3">
               <div
-                className="rounded-3xl p-5 space-y-4 shadow-xl transition-colors"
+                className="rounded-3xl p-5 space-y-3.5 shadow-xl transition-colors"
                 style={{
                   backgroundColor: cardSpec.bg,
                   color: cardSpec.ink,
@@ -654,7 +977,7 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                 <div className="flex items-start gap-3.5">
                   <div className="w-20 aspect-[3/4] rounded-xl overflow-hidden shrink-0 shadow-sm">
                     <GarmentImage
-                      src={featuredVisual.imageUrl}
+                      src={coverPreviewSrc}
                       alt={draft.displayName}
                       primaryHex={draft.avatarHex}
                     />
@@ -666,7 +989,7 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                         style={{ backgroundColor: cardSpec.surface, color: cardSpec.accent }}
                       >
                         <Globe className="w-2.5 h-2.5" />
-                        <span className="truncate">{draft.handle}.fashiontalk.app</span>
+                        <span className="truncate">fashiontalk.app/@{draft.handle}</span>
                       </span>
                       <span
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-medium"
@@ -676,7 +999,7 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                       </span>
                     </div>
                     <h3 className="font-couture text-2xl font-medium leading-tight truncate">
-                      {draft.displayName || 'Your Studio'}
+                      {draft.displayName}
                     </h3>
                     <p className="text-[11.5px] line-clamp-2" style={{ color: cardSpec.muted }}>
                       {draft.specialty}
@@ -687,9 +1010,27 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                   </div>
                 </div>
 
+                {/* Selected Studio Highlight Badges */}
+                {draft.offerings && draft.offerings.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {draft.offerings.map((tag) => (
+                      <span
+                        key={tag}
+                        className="px-2 py-0.5 rounded-full text-[10px] font-medium"
+                        style={{
+                          backgroundColor: cardSpec.surface,
+                          color: cardSpec.accent,
+                        }}
+                      >
+                        ✦ {resolveOfferingLabel(tag, locale)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 {draft.bio && (
                   <p
-                    className="text-xs leading-[1.65] whitespace-pre-line line-clamp-3"
+                    className="text-xs leading-[1.6] whitespace-pre-line line-clamp-3"
                     style={{ color: cardSpec.isDark ? '#E8E3D9' : '#3A3630' }}
                   >
                     {draft.bio}
@@ -724,14 +1065,30 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                 )}
               </div>
 
-              {/* 3 Instant Action Buttons */}
+              {/* Instant Live Link Bar (Shows Exact Ready-to-Share URL Immediately!) */}
+              <div className="rounded-2xl ft-wash px-3 py-2 flex items-center justify-between gap-2">
+                <span className="font-mono-tech text-[10.5px] truncate ft-secondary">
+                  {previewShareUrl}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void copyText('url-bar', previewShareUrl)}
+                  className="px-2.5 py-1 rounded-full ft-btn-primary text-[10.5px] font-medium shrink-0 cursor-pointer"
+                >
+                  {copiedKey === 'url-bar'
+                    ? pick(locale, { en: 'Copied ✓', es: 'Copiado ✓', zh: '已复制 ✓' })
+                    : pick(locale, { en: 'Copy', es: 'Copiar', zh: '复制' })}
+                </button>
+              </div>
+
+              {/* Instant Multi-Platform Share Dock */}
               <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-2">
                   <a
                     href={whatsappShareUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-3.5 py-3 rounded-full bg-[#1E7E48] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
+                    className="px-3.5 py-2.5 rounded-full bg-[#1E7E48] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
                   >
                     <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">
@@ -746,7 +1103,7 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                   <button
                     type="button"
                     onClick={() => void copyText('preview-only', previewShareUrl)}
-                    className="px-3.5 py-3 rounded-full ft-card hover:border-[var(--ink)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="px-3.5 py-2.5 rounded-full ft-card hover:border-[var(--ink)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {copiedKey === 'preview-only' ? (
                       <Check className="w-3.5 h-3.5 text-[var(--signal-sage)] shrink-0" />
@@ -757,6 +1114,47 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                       {copiedKey === 'preview-only'
                         ? pick(locale, { en: 'Link Copied!', es: '¡Copiado!', zh: '链接已复制！' })
                         : pick(locale, { en: 'Copy Card Link', es: 'Copiar Enlace', zh: '复制名片链接' })}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Secondary Platform Row: IG / TikTok Bio Copy + X Post + Native System Share */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void copyText('ig-bio', socialBioCopy)}
+                    className="px-2.5 py-2 rounded-full ft-pill text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    {copiedKey === 'ig-bio' ? (
+                      <Check className="w-3 h-3 text-[var(--signal-sage)] shrink-0" />
+                    ) : (
+                      <Copy className="w-3 h-3 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {copiedKey === 'ig-bio'
+                        ? pick(locale, { en: 'Bio ✓', es: 'Bio ✓', zh: '简介 ✓' })
+                        : pick(locale, { en: 'IG / WeChat Bio', es: 'Bio IG / TikTok', zh: '复制主页简介' })}
+                    </span>
+                  </button>
+
+                  <a
+                    href={xShareUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-2.5 py-2 rounded-full ft-pill text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <ArrowUpRight className="w-3 h-3 shrink-0" />
+                    <span className="truncate">X / Post</span>
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleNativeShare()}
+                    className="px-2.5 py-2 rounded-full ft-pill text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Share2 className="w-3 h-3 shrink-0" />
+                    <span className="truncate">
+                      {pick(locale, { en: 'More Apps', es: 'Más Apps', zh: '更多平台' })}
                     </span>
                   </button>
                 </div>
@@ -772,9 +1170,9 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                   <Sparkles className="w-4 h-4" />
                   <span>
                     {pick(locale, {
-                      en: 'Open Full Card & Download Poster →',
-                      es: 'Abrir Tarjeta Completa y Poster →',
-                      zh: '进入完整数字名片（可存图 / 永久认领）→',
+                      en: 'Open Full Card & Save Image →',
+                      es: 'Abrir Tarjeta Completa y Guardar Imagen →',
+                      zh: '打开完整名片页（下载名片海报 / 永久认领）→',
                     })}
                   </span>
                 </button>
@@ -789,23 +1187,21 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
         {tab === 'deploy' && (
           <div className="space-y-4">
             <div className="p-5 rounded-2xl ft-card border border-[var(--signal-vermilion)]/30 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="space-y-0.5">
-                  <span className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[var(--signal-vermilion)]">
-                    {pick(locale, {
-                      en: 'WORKS WITH CHATGPT · CLAUDE · GEMINI · KIMI · PERPLEXITY · CURSOR',
-                      es: 'COMPATIBLE CON CHATGPT · CLAUDE · GEMINI · PERPLEXITY · CURSOR',
-                      zh: '支持 CHATGPT · CLAUDE · GEMINI · KIMI · 豆包 · PERPLEXITY · CURSOR',
-                    })}
-                  </span>
-                  <h3 className="font-editorial text-2xl font-medium">
-                    {pick(locale, {
-                      en: 'Fashion Talk is a Web AI Tool — Any AI You Already Use Can Operate It',
-                      es: 'Fashion Talk es una Herramienta Web — Cualquier IA Puede Usarla por Ti',
-                      zh: '不必自己学软件：复制下面这段话发给你常用的 AI，它就能替你生成名片与设计链接',
-                    })}
-                  </h3>
-                </div>
+              <div className="space-y-0.5">
+                <span className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[var(--signal-vermilion)]">
+                  {pick(locale, {
+                    en: 'WORKS WITH CHATGPT · CLAUDE · GEMINI · KIMI · DOUBAO · PERPLEXITY · CURSOR',
+                    es: 'COMPATIBLE CON CHATGPT · CLAUDE · GEMINI · KIMI · PERPLEXITY · CURSOR',
+                    zh: '支持 CHATGPT · CLAUDE · GEMINI · KIMI · 豆包 · PERPLEXITY · CURSOR',
+                  })}
+                </span>
+                <h3 className="font-editorial text-2xl font-medium">
+                  {pick(locale, {
+                    en: 'Just Send Our Link or Copy Below to Your Own AI — It Guides You in 3 Simple Questions',
+                    es: 'Envía Nuestro Enlace o Copia Esto en Tu IA — Te Guía en 3 Preguntas Sencillas',
+                    zh: '直接把网址或下面这段话发给你常用的 AI，它会像私人助理一样问你 3 个问题并吐出成品链接',
+                  })}
+                </h3>
               </div>
 
               <pre className="p-3.5 rounded-xl ft-wash text-[11.5px] leading-relaxed whitespace-pre-wrap font-sans max-h-44 overflow-y-auto">
@@ -828,7 +1224,7 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                       ? pick(locale, {
                           en: 'Copied! Paste into ChatGPT / Claude Now',
                           es: '¡Copiado! Pégalo en ChatGPT o Claude',
-                          zh: '已复制！直接去粘贴给 ChatGPT / Claude / Kimi 即可',
+                          zh: '已复制！直接粘贴给 ChatGPT / Claude / 豆包即可',
                         })
                       : pick(locale, {
                           en: 'Copy 1-Click Instructions for My AI',
@@ -853,7 +1249,7 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
               </div>
             </div>
 
-            {/* Quiet Collapsible Advanced Storefront & MCP Tools (Never clutters non-technical creators) */}
+            {/* Quiet Collapsible Advanced Storefront & MCP Tools */}
             <details className="rounded-2xl ft-wash p-4 text-xs">
               <summary className="font-medium cursor-pointer select-none ft-secondary hover:text-[var(--ink)]">
                 {pick(locale, {

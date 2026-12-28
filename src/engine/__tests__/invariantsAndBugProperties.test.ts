@@ -47,11 +47,14 @@ import {
   UserFitProfile,
 } from '../../types/fashion';
 import {
+  buildCompactCardShareUrl,
   buildShopifyCustomLiquidSnippet,
   composeZeroTypingStudioCopy,
+  createCleanZeroTypingStudioDraft,
   decodeCardPreviewToken,
   derivePreviewHandle,
   encodeCardPreviewToken,
+  resolvePreviewSampleLooks,
   sanitizePreviewDraft,
   STUDIO_CRAFT_CHIPS,
   StudioCardPreviewDraft,
@@ -63,7 +66,9 @@ import {
   buildWhatsAppDirectChatUrl,
   buildWhatsAppShareCardUrl,
   CALLING_CARD_THEME_ORDER,
+  sanitizeCardOfferings,
   sanitizeWhatsAppDigits,
+  STUDIO_HIGHLIGHT_BADGES,
 } from '../callingCardKit';
 import {
   buildPlainCardUrl,
@@ -4597,5 +4602,149 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
       expect(brief).toContain('?card=1');
       expect(brief).toContain('?design=1');
     }
+  });
+
+  it('I-56 & Bugs B62–B63 (C48–C49): Zero Preset Contact/Stats Pollution & Compact /@handle?card=1 URL Bijection', () => {
+    // 1. Bugs B62 & B63: Fresh zero-typing drafts MUST NEVER leak preset @atelier_sora IG, website, WhatsApp, or fake 466/494 look likes!
+    fc.assert(
+      fc.property(
+        fc.constantFrom('', 'Maison Sakura', 'Atelier Luna', '云织工坊', 'Veloce'),
+        fc.constantFrom(...STUDIO_CRAFT_CHIPS.map((c) => c.id)),
+        fc.constantFrom('Paris', 'Tokyo', 'Shanghai', 'Milan', 'Mexico City'),
+        arbLocale,
+        (rawName, craftId, city, loc) => {
+          const fresh = createCleanZeroTypingStudioDraft({
+            displayName: rawName,
+            craftId,
+            city,
+            locale: loc,
+          });
+          expect(fresh.instagram).toBeUndefined();
+          expect(fresh.website).toBeUndefined();
+          expect(fresh.whatsapp).toBeUndefined();
+          expect(fresh.craftId).toBe(craftId);
+          expect(fresh.offerings && fresh.offerings.length).toBeGreaterThan(0);
+
+          const sampleLooks = resolvePreviewSampleLooks(fresh);
+          const totalFakeLikes = sampleLooks.reduce((sum, l) => sum + l.likes, 0);
+          expect(totalFakeLikes).toBe(0);
+
+          // 2. Compact `/@<handle>?card=1&...` URL omits redundant auto-composed bio/sp & round-trips losslessly!
+          const compactUrl = buildCompactCardShareUrl(fresh, 'https://fashiontalk.app', loc);
+          expect(compactUrl.startsWith(`https://fashiontalk.app/@${fresh.handle}?card=1`)).toBe(
+            true,
+          );
+          const u = new URL(compactUrl);
+          expect(u.searchParams.has('bio')).toBe(false);
+          expect(u.searchParams.has('sp')).toBe(false);
+          expect(compactUrl.length).toBeLessThan(175);
+
+          const route = resolveFaultTolerantRoute(u.pathname, u.search);
+          expect(route.kind).toBe('designer-card');
+          if (route.kind === 'designer-card') {
+            expect(route.handle).toBe(fresh.handle);
+            const hydrated = parsePlainCardUrlToDraft(u.search, loc, route.handle)!;
+            expect(hydrated).toEqual(sanitizePreviewDraft(fresh));
+          }
+        },
+      ),
+      { numRuns: 90 },
+    );
+
+    // Bug B66 (C54): App.tsx `openShareablePreviewCard` MUST push compact `/@handle?card=1&...` via `buildCompactCardShareUrl`, NEVER legacy `/preview/@...?c=` Base64!
+    const repoRoot = path.resolve(__dirname, '../../..');
+    const appSrc = fs.readFileSync(path.join(repoRoot, 'src/App.tsx'), 'utf8');
+    expect(appSrc).toContain('buildCompactCardShareUrl');
+    expect(appSrc).not.toContain('/preview/@${encodeURIComponent(draft.handle)}?c=');
+  });
+
+  it('I-57 & Bug B64 (C50): Script-Stripped Non-JS HTML Readability Invariant for External AI Agents', () => {
+    const repoRoot = path.resolve(__dirname, '../../..');
+    const rawHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+
+    // Simulate ChatGPT / Claude / Perplexity / Kimi / Doubao / Readability non-JS HTML extractor:
+    // Strip <head>, <script>, <style>, <noscript>, and HTML tags; inspect visible body text!
+    const strippedBodyText = rawHtml
+      .replace(/<head[\s\S]*?<\/head>/gi, ' ')
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    expect(strippedBodyText.length).toBeGreaterThan(700);
+    expect(strippedBodyText).toContain('?card=1');
+    expect(strippedBodyText).toContain('?design=1');
+    expect(strippedBodyText).toContain('/fit?');
+    expect(strippedBodyText).toContain('/duel?');
+    expect(strippedBodyText).toContain('https://wa.me/?text=');
+    expect(strippedBodyText).toContain('/llms.txt');
+  });
+
+  it('I-58: Studio Highlight Badges (offerings) XSS Sanitization, Bounded Cardinality (<=4), Codec Round-Trip & Subtractive Card Defaults', () => {
+    const arbRawOfferings = fc.array(
+      fc.oneof(
+        fc.constantFrom(...STUDIO_HIGHLIGHT_BADGES.map((b) => b.id)),
+        fc.constant('<script>alert(1)</script>Custom Bridal'),
+        fc.constant('  Petite_Fit \r\n\t '),
+        fc.string({ minLength: 0, maxLength: 60 }),
+      ),
+      { minLength: 1, maxLength: 9 },
+    );
+
+    fc.assert(
+      fc.property(arbRawOfferings, (rawList) => {
+        const clean = sanitizeCardOfferings(rawList);
+        if (clean !== undefined) {
+          expect(clean.length).toBeGreaterThanOrEqual(1);
+          expect(clean.length).toBeLessThanOrEqual(4);
+          const lowerSet = new Set<string>();
+          for (const item of clean) {
+            expect(item.length).toBeLessThanOrEqual(36);
+            expect(item.includes('<')).toBe(false);
+            expect(item.includes('>')).toBe(false);
+            expect(/[\x00-\x1F\x7F]/.test(item)).toBe(false);
+            expect(lowerSet.has(item.toLowerCase())).toBe(false);
+            lowerSet.add(item.toLowerCase());
+          }
+
+          // Round-trip through both Base64url token AND compact plain URL
+          const draft = sanitizePreviewDraft({
+            displayName: 'Atelier Luna',
+            location: 'Paris',
+            cardTheme: 'sakura',
+            offerings: clean,
+          });
+          expect(decodeCardPreviewToken(encodeCardPreviewToken(draft))?.offerings).toEqual(clean);
+
+          const url = new URL(buildCompactCardShareUrl(draft, 'https://fashiontalk.app', 'en'));
+          expect(parsePlainCardUrlToDraft(url.search, 'en', draft.handle)?.offerings).toEqual(
+            clean,
+          );
+        }
+      }),
+      { numRuns: 100 },
+    );
+
+    // Structural UI Subtractive Invariant:
+    // 1. DesignerCardView MUST default `marketingPreviewOpen` ONLY to `Boolean(initialStoreKitOpen)` (never auto-expanding on preview/card visits!)
+    // 2. StudioMarketingPreviewPanel MUST have zero duplicate `customizerOpen` state
+    const repoRoot = path.resolve(__dirname, '../../..');
+    const cardViewSrc = fs.readFileSync(
+      path.join(repoRoot, 'src/components/DesignerCardView.tsx'),
+      'utf8',
+    );
+    expect(cardViewSrc).toContain(
+      'const [marketingPreviewOpen, setMarketingPreviewOpen] = useState<boolean>(\n    Boolean(initialStoreKitOpen),\n  );',
+    );
+    const panelSrc = fs.readFileSync(
+      path.join(repoRoot, 'src/components/StudioMarketingPreviewPanel.tsx'),
+      'utf8',
+    );
+    expect(panelSrc).not.toContain('customizerOpen');
   });
 });

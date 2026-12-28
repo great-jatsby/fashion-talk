@@ -514,11 +514,14 @@ export function parseDuelSpecFromSearch(search: string): BestieDuelSpec | null {
 // 5. Plain-URL AI Tool Action Link Peekers (Zero Heavy Catalog Dependencies)
 // ---------------------------------------------------------------------------
 
-export function peekPlainCardHandleFromSearch(search: string): string | null {
+export function peekPlainCardHandleFromSearch(
+  search: string,
+  pathnameHandleHint?: string | null,
+): string | null {
   const sp = new URLSearchParams(search || '');
   const cardFlag = (sp.get('card') || '').trim().toLowerCase();
   const rawName = (sp.get('name') || sp.get('n') || sp.get('studio_name') || '').trim();
-  const rawHandle = (sp.get('handle') || sp.get('h') || '').trim();
+  const rawHandle = (sp.get('handle') || sp.get('h') || pathnameHandleHint || '').trim();
   if (cardFlag !== '1' && cardFlag !== 'new' && cardFlag !== 'true') {
     return null;
   }

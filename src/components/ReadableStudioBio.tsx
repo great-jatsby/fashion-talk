@@ -11,6 +11,7 @@ interface ReadableStudioBioProps {
   variant?: 'card' | 'directory';
   isDarkSurface?: boolean;
   accentColor?: string;
+  showAudioButton?: boolean;
 }
 
 /**
@@ -26,6 +27,7 @@ export const ReadableStudioBio: React.FC<ReadableStudioBioProps> = ({
   variant = 'card',
   isDarkSurface = false,
   accentColor,
+  showAudioButton = false,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
@@ -117,7 +119,7 @@ export const ReadableStudioBio: React.FC<ReadableStudioBioProps> = ({
           </button>
         )}
 
-        {voice.supported && (
+        {showAudioButton && voice.supported && (
           <button
             type="button"
             onClick={() =>

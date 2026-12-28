@@ -32,6 +32,7 @@ import {
   getLocalizedVoiceQuote,
 } from '../data/lookLocalization';
 import {
+  buildStudioBioCopy,
   buildStudioVCard,
   buildWhatsAppDirectChatUrl,
   buildWhatsAppShareCardUrl,
@@ -40,14 +41,21 @@ import {
   CALLING_CARD_THEMES,
   extractStudioSignaturePalette,
   formatWhatsAppDisplay,
+  resolveOfferingLabel,
+  sanitizeCardOfferings,
+  STUDIO_HIGHLIGHT_BADGES,
 } from '../engine/callingCardKit';
 import {
-  buildCardPreviewShareUrl,
+  buildCompactCardShareUrl,
+  composeZeroTypingStudioCopy,
+  createCleanZeroTypingStudioDraft,
+  derivePreviewHandle,
   draftToDesignerProfile,
-  encodeCardPreviewToken,
   resolvePreviewSampleLooks,
-  STUDIO_PREVIEW_PRESETS,
+  STUDIO_CITY_CHIPS,
+  STUDIO_CRAFT_CHIPS,
   StudioCardPreviewDraft,
+  WHATSAPP_COUNTRY_PREFIXES,
 } from '../engine/cardPreviewCodec';
 import {
   computeFallbackStudioRoiSummary,
@@ -155,8 +163,10 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   const [livePreviewDraft, setLivePreviewDraft] = useState<StudioCardPreviewDraft | null>(
     initialPreviewDraft,
   );
+  const [previewDecoratorOpen, setPreviewDecoratorOpen] = useState<boolean>(false);
+  // Calm subtractive default: ONLY open the heavy Store & MCP panel when explicitly requested via Store Kit!
   const [marketingPreviewOpen, setMarketingPreviewOpen] = useState<boolean>(
-    Boolean(initialPreviewDraft) || initialMarketingPreviewOpen || initialStoreKitOpen,
+    Boolean(initialStoreKitOpen),
   );
   const [marketingInitialChannel, setMarketingInitialChannel] = useState<'social' | 'deploy'>(
     initialStoreKitOpen ? 'deploy' : 'social',
@@ -214,6 +224,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   const [handleCheck, setHandleCheck] = useState<HandleAvailabilityResult | null>(null);
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const previewCoverInputRef = useRef<HTMLInputElement | null>(null);
   const initialEditAppliedRef = useRef(false);
 
   const cleanHandle = handle.replace(/^@/, '').toLowerCase();
@@ -229,8 +240,8 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     if (initialStoreKitOpen) {
       setMarketingInitialChannel('deploy');
       setMarketingPreviewOpen(true);
-    } else if (initialPreviewDraft || initialMarketingPreviewOpen) {
-      setMarketingPreviewOpen(true);
+    } else {
+      setMarketingPreviewOpen(false);
     }
   }, [initialPreviewDraft, initialMarketingPreviewOpen, initialStoreKitOpen, cleanHandle]);
 
@@ -309,16 +320,15 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
               .filter(Boolean)
               .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
               .join(' ');
-            const autoDraft: StudioCardPreviewDraft = {
-              ...STUDIO_PREVIEW_PRESETS[0].draft,
-              handle: cleanHandle,
+            const autoDraft = createCleanZeroTypingStudioDraft({
               displayName: prettyName || `@${cleanHandle}`,
-            };
+              locale,
+            });
             const draftProfile = draftToDesignerProfile(autoDraft);
             setLivePreviewDraft(autoDraft);
-            setMarketingPreviewOpen(true);
+            setMarketingPreviewOpen(false);
             setProfile(draftProfile);
-            setActiveTheme(draftProfile.cardTheme || 'linen');
+            setActiveTheme(draftProfile.cardTheme || 'sakura');
             setLooks(resolvePreviewSampleLooks(autoDraft, fallbackLooks));
           } else {
             const fallbackProfile: DesignerProfile =
@@ -358,12 +368,13 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     setActiveTheme(nextProfile.cardTheme || 'linen');
     setLooks(resolvePreviewSampleLooks(next, fallbackLooks));
     try {
-      const token = encodeCardPreviewToken(next);
-      window.history.replaceState(
-        {},
-        '',
-        `/preview/@${encodeURIComponent(next.handle)}?c=${encodeURIComponent(token)}`,
-      );
+      const cleanOrigin =
+        typeof window !== 'undefined' && window.location.origin.startsWith('http')
+          ? window.location.origin
+          : ENV_CONFIG.siteUrl;
+      const nextUrl = buildCompactCardShareUrl(next, cleanOrigin, locale);
+      const parsed = new URL(nextUrl);
+      window.history.replaceState({}, '', `${parsed.pathname}${parsed.search}`);
     } catch {
       // ignore
     }
@@ -661,7 +672,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     typeof window !== 'undefined' ? window.location.origin : ENV_CONFIG.siteUrl;
   const isPreviewMode = Boolean(livePreviewDraft);
   const directCardUrl = isPreviewMode && livePreviewDraft
-    ? buildCardPreviewShareUrl(livePreviewDraft, origin)
+    ? buildCompactCardShareUrl(livePreviewDraft, origin, locale)
     : `${origin}/@${profile.handle}`;
   const whatsappDirectChatUrl = buildWhatsAppDirectChatUrl(
     editing ? formWhatsapp : profile.whatsapp,
@@ -1120,25 +1131,28 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                 </span>
               )}
 
-              <span
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px]"
-                style={{ backgroundColor: theme.surface, color: theme.muted }}
-              >
-                <span>
-                  {looks.length}{' '}
-                  {pick(locale, {
-                    en: looks.length === 1 ? 'piece' : 'pieces',
-                    es: looks.length === 1 ? 'pieza' : 'piezas',
-                    zh: '件作品',
-                  })}{' '}
-                  · {totalLikes}{' '}
-                  {pick(locale, {
-                    en: totalLikes === 1 ? 'save' : 'saves',
-                    es: totalLikes === 1 ? 'guardado' : 'guardados',
-                    zh: '收藏',
-                  })}
+              {!isPreviewMode && !isUnclaimedHandle && (
+                <span
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px]"
+                  style={{ backgroundColor: theme.surface, color: theme.muted }}
+                >
+                  <span>
+                    {looks.length}{' '}
+                    {pick(locale, {
+                      en: looks.length === 1 ? 'piece' : 'pieces',
+                      es: looks.length === 1 ? 'pieza' : 'piezas',
+                      zh: '件作品',
+                    })}
+                    {totalLikes > 0
+                      ? ` · ${totalLikes} ${pick(locale, {
+                          en: totalLikes === 1 ? 'save' : 'saves',
+                          es: totalLikes === 1 ? 'guardado' : 'guardados',
+                          zh: '收藏',
+                        })}`
+                      : ''}
+                  </span>
                 </span>
-              </span>
+              )}
             </div>
 
             {/* Studio Name & Craft Metadata (Hidden on <640px since rendered beside portrait above) */}
@@ -1261,7 +1275,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
               </form>
             )}
 
-            {/* Magazine-Grade Readable & Audible Studio Bio */}
+            {/* Magazine-Grade Readable Studio Bio */}
             <ReadableStudioBio
               profile={profile}
               locale={locale}
@@ -1269,6 +1283,22 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
               isDarkSurface={isDarkCard}
               accentColor={theme.accent}
             />
+
+            {/* Studio Service & Craft Highlight Badges (Zero-Typing Decoration!) */}
+            {profile.offerings && profile.offerings.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {profile.offerings.map((tag) => (
+                  <span
+                    key={tag}
+                    className="px-2.5 py-1 rounded-full text-[11px] font-medium inline-flex items-center gap-1"
+                    style={{ backgroundColor: theme.surface, color: theme.accent }}
+                  >
+                    <span>✦</span>
+                    <span>{resolveOfferingLabel(tag, locale)}</span>
+                  </span>
+                ))}
+              </div>
+            )}
 
             {/* Woven Signature Palette DNA Strip */}
             {signaturePalette.length > 0 && (
@@ -1339,201 +1369,477 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
               </div>
             )}
 
-            {/* Primary Action Row: Copy Link · 1-Tap Share to WhatsApp · Export PNG · Save Contact .vcf · Store & Bio Kit */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => void copyWithFeedback('link', directCardUrl)}
-                className="px-5 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: isDarkCard ? '#FAF9F6' : '#111111',
-                  color: isDarkCard ? '#111111' : '#FFFFFF',
-                }}
-              >
-                {copiedId === 'link' ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {copiedId === 'link'
-                    ? pick(locale, { en: 'Card Link Copied', es: 'Enlace Copiado', zh: '名片链接已复制' })
-                    : pick(locale, { en: 'Copy Card Link', es: 'Copiar Enlace', zh: '复制名片链接' })}
-                </span>
-              </button>
+            {/* Focused Primary Action Bar: WhatsApp · Copy Link · IG/WeChat Bio · Save PNG · Decorate / Edit */}
+            <div className="space-y-2.5 pt-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <a
+                  href={whatsappShareCardUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-4 py-2.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-opacity hover:opacity-90 cursor-pointer"
+                  style={{
+                    backgroundColor: '#1E7E48',
+                    color: '#FFFFFF',
+                  }}
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>
+                    {pick(locale, {
+                      en: 'Send to WhatsApp',
+                      es: 'Enviar a WhatsApp',
+                      zh: '一键发 WhatsApp',
+                    })}
+                  </span>
+                </a>
 
-              <a
-                href={whatsappShareCardUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="px-4 py-2.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-opacity hover:opacity-90 cursor-pointer"
-                style={{
-                  backgroundColor: '#1E7E48',
-                  color: '#FFFFFF',
-                }}
-              >
-                <MessageCircle className="w-3.5 h-3.5" />
-                <span>
-                  {pick(locale, {
-                    en: 'Send to WhatsApp',
-                    es: 'Enviar a WhatsApp',
-                    zh: '一键发 WhatsApp',
-                  })}
-                </span>
-              </a>
-
-              {/* Dual-Format PNG Export Pill */}
-              <div
-                className="inline-flex items-center rounded-full p-0.5"
-                style={{ backgroundColor: theme.surface }}
-              >
                 <button
                   type="button"
-                  onClick={() => void handleDownloadCallingCard()}
-                  disabled={downloadingCard}
-                  className="px-4 py-2 rounded-full text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-80 transition-opacity cursor-pointer"
-                  style={{ color: theme.ink }}
+                  onClick={() => void copyWithFeedback('link', directCardUrl)}
+                  className="px-5 py-2.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: isDarkCard ? '#FAF9F6' : '#111111',
+                    color: isDarkCard ? '#111111' : '#FFFFFF',
+                  }}
                 >
-                  {downloadingCard ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  {copiedId === 'link' ? (
+                    <Check className="w-3.5 h-3.5" />
                   ) : (
-                    <Download className="w-3.5 h-3.5" />
+                    <Copy className="w-3.5 h-3.5" />
                   )}
                   <span>
-                    {pick(locale, {
-                      en: 'Save Card PNG',
-                      es: 'Guardar PNG',
-                      zh: '保存名片图',
-                    })}
+                    {copiedId === 'link'
+                      ? pick(locale, { en: 'Card Link Copied!', es: '¡Enlace Copiado!', zh: '名片链接已复制！' })
+                      : pick(locale, { en: 'Copy Card Link', es: 'Copiar Enlace', zh: '复制名片链接' })}
                   </span>
                 </button>
+
                 <button
                   type="button"
-                  onClick={() =>
-                    setCardFormat((f) => (f === 'business' ? 'portrait' : 'business'))
-                  }
-                  className="px-2.5 py-1.5 mr-0.5 rounded-full text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap"
-                  style={{
-                    backgroundColor: isDarkCard ? 'rgba(255,255,255,0.12)' : theme.bg,
-                    color: isDarkCard ? '#F3F0EA' : theme.muted,
+                  onClick={() => {
+                    const baseBio = buildStudioBioCopy(profile, origin, locale).replace(
+                      `${origin.replace(/\/+$/, '')}/@${profile.handle}`,
+                      directCardUrl,
+                    );
+                    void copyWithFeedback('ig-bio', baseBio);
                   }}
-                  title="Switch between Horizontal Business Card (16:9) and Portrait Story Card (4:5)"
+                  className="px-3.5 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-85 transition-opacity cursor-pointer"
+                  style={{ backgroundColor: theme.surface, color: theme.ink }}
                 >
-                  {cardFormat === 'business'
-                    ? pick(locale, { en: '16:9 Card', es: '16:9', zh: '横版名片' })
-                    : pick(locale, { en: '4:5 Story', es: '4:5', zh: '竖版画报' })}
+                  {copiedId === 'ig-bio' ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {copiedId === 'ig-bio'
+                      ? pick(locale, { en: 'Bio Copied!', es: '¡Bio Copiada!', zh: '主页简介已复制！' })
+                      : pick(locale, { en: 'Copy IG / WeChat Bio', es: 'Copiar Bio Redes', zh: '复制 IG / 微信简介' })}
+                  </span>
                 </button>
+
+                {/* Dual-Format PNG Export Pill */}
+                <div
+                  className="inline-flex items-center rounded-full p-0.5"
+                  style={{ backgroundColor: theme.surface }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadCallingCard()}
+                    disabled={downloadingCard}
+                    className="px-3.5 py-2 rounded-full text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-80 transition-opacity cursor-pointer"
+                    style={{ color: theme.ink }}
+                  >
+                    {downloadingCard ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {pick(locale, {
+                        en: 'Save Card PNG',
+                        es: 'Guardar PNG',
+                        zh: '存名片图',
+                      })}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCardFormat((f) => (f === 'business' ? 'portrait' : 'business'))
+                    }
+                    className="px-2.5 py-1.5 mr-0.5 rounded-full text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                    style={{
+                      backgroundColor: isDarkCard ? 'rgba(255,255,255,0.12)' : theme.bg,
+                      color: isDarkCard ? '#F3F0EA' : theme.muted,
+                    }}
+                    title="Switch between Horizontal Business Card (16:9) and Portrait Story Card (4:5)"
+                  >
+                    {cardFormat === 'business'
+                      ? pick(locale, { en: '16:9', es: '16:9', zh: '横版' })
+                      : pick(locale, { en: '4:5', es: '4:5', zh: '竖版' })}
+                  </button>
+                </div>
+
+                {isPreviewMode && livePreviewDraft && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDecoratorOpen((v) => !v)}
+                    className="px-4 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    style={{
+                      backgroundColor: previewDecoratorOpen ? theme.accent : theme.surface,
+                      color: previewDecoratorOpen ? '#FFFFFF' : theme.ink,
+                    }}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>
+                      {pick(locale, {
+                        en: previewDecoratorOpen ? 'Done Decorating ✓' : 'Decorate Card',
+                        es: previewDecoratorOpen ? 'Listo ✓' : 'Decorar Tarjeta',
+                        zh: previewDecoratorOpen ? '完成装扮 ✓' : '装扮名片',
+                      })}
+                    </span>
+                  </button>
+                )}
+
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={startEditing}
+                    className="px-4 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    style={{
+                      backgroundColor: isDarkCard ? 'rgba(255,255,255,0.12)' : '#EDEAE2',
+                      color: theme.ink,
+                    }}
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>
+                      {pick(locale, {
+                        en: 'Edit Card & Link',
+                        es: 'Editar Tarjeta',
+                        zh: '编辑名片与链接',
+                      })}
+                    </span>
+                  </button>
+                )}
+
+                {profile.availableForWork && !isOwner && !isPreviewMode && looks[0] && onRequestCustomOrder && (
+                  <button
+                    type="button"
+                    onClick={() => onRequestCustomOrder(looks[0])}
+                    className="px-4 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-opacity hover:opacity-90 cursor-pointer"
+                    style={{ backgroundColor: theme.accent, color: '#FFFFFF' }}
+                  >
+                    <Scissors className="w-3.5 h-3.5" />
+                    <span>
+                      {pick(locale, {
+                        en: 'Request Custom Order',
+                        es: 'Pedir a Medida',
+                        zh: '预约定制',
+                      })}
+                    </span>
+                  </button>
+                )}
               </div>
 
-              <button
-                type="button"
-                onClick={handleDownloadVCard}
-                className="px-4 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-85 transition-opacity cursor-pointer"
-                style={{ backgroundColor: theme.surface, color: theme.ink }}
+              {/* Quiet Secondary Utility Strip (Never Clutters Primary Card Actions!) */}
+              <div
+                className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-[11.5px]"
+                style={{ color: theme.muted }}
               >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>
-                  {pick(locale, {
-                    en: 'Save Contact',
-                    es: 'Guardar Contacto',
-                    zh: '存入通讯录',
-                  })}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMarketingPreviewOpen((v) => !v)}
-                className="px-4 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: marketingPreviewOpen ? theme.accent : theme.surface,
-                  color: marketingPreviewOpen ? '#FFFFFF' : theme.ink,
-                }}
-              >
-                <Store className="w-3.5 h-3.5" />
-                <span>
-                  {pick(locale, {
-                    en: marketingPreviewOpen ? 'Store & Growth Kit ✓' : 'Store Widget & Bio Growth Kit',
-                    es: marketingPreviewOpen ? 'Kit Tienda y Bio ✓' : 'Widget Tienda y Kit Bio',
-                    zh: marketingPreviewOpen ? '网店防退货与营销台 ✓' : '网店防退货 & 营销工具包',
-                  })}
-                </span>
-              </button>
-
-              {profile.availableForWork && !isOwner && looks[0] && onRequestCustomOrder && (
                 <button
                   type="button"
-                  onClick={() => onRequestCustomOrder(looks[0])}
-                  className="px-4 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-opacity hover:opacity-90 cursor-pointer"
-                  style={{ backgroundColor: theme.accent, color: '#FFFFFF' }}
+                  onClick={handleDownloadVCard}
+                  className="inline-flex items-center gap-1 hover:opacity-80 cursor-pointer"
                 >
-                  <Scissors className="w-3.5 h-3.5" />
+                  <UserPlus className="w-3 h-3" />
                   <span>
                     {pick(locale, {
-                      en: 'Request Custom Order',
-                      es: 'Pedir a Medida',
-                      zh: '预约定制 / 联系工作室',
+                      en: 'Save Contact (.vcf)',
+                      es: 'Guardar Contacto (.vcf)',
+                      zh: '存入手机通讯录 (.vcf)',
                     })}
                   </span>
                 </button>
-              )}
 
-              {isOwner && (
                 <button
                   type="button"
-                  onClick={startEditing}
-                  className="px-4 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  style={{
-                    backgroundColor: isDarkCard ? 'rgba(255,255,255,0.12)' : '#EDEAE2',
-                    color: theme.ink,
-                  }}
+                  onClick={() => setMarketingPreviewOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 hover:opacity-80 cursor-pointer"
+                  style={{ color: marketingPreviewOpen ? theme.accent : theme.muted }}
                 >
-                  <Edit3 className="w-3.5 h-3.5" />
+                  <Store className="w-3 h-3" />
                   <span>
                     {pick(locale, {
-                      en: 'Edit Card & Link',
-                      es: 'Editar Tarjeta',
-                      zh: '编辑名片与链接',
+                      en: marketingPreviewOpen
+                        ? 'Hide Website Widget & AI Tools ▴'
+                        : 'Website Fit Widget & AI Tools ▾',
+                      es: marketingPreviewOpen
+                        ? 'Ocultar Herramientas Web ▴'
+                        : 'Widget Web y Herramientas IA ▾',
+                      zh: marketingPreviewOpen
+                        ? '收起独立站测码组件与进阶工具 ▴'
+                        : '展开独立站测码组件与 AI 工具 ▾',
                     })}
                   </span>
                 </button>
-              )}
 
-              {onOpenSupportModal && (
-                <button
-                  type="button"
-                  onClick={() => onOpenSupportModal(isOwner ? 'studio_pro' : 'patron')}
-                  className="px-4 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-opacity hover:opacity-90 cursor-pointer"
-                  style={{
-                    backgroundColor: isDarkCard ? 'rgba(224,116,96,0.16)' : 'rgba(166,70,54,0.1)',
-                    color: theme.accent,
-                  }}
-                >
-                  {isOwner ? <Award className="w-3.5 h-3.5" /> : <Heart className="w-3.5 h-3.5 fill-current" />}
-                  <span>
-                    {isOwner
-                      ? profile.plan === 'pro'
-                        ? pick(locale, {
-                            en: 'Manage Studio Pro ✓',
-                            es: 'Gestionar Pro ✓',
-                            zh: '管理 Studio Pro ✓',
-                          })
-                        : pick(locale, {
-                            en: 'Upgrade to Pro ($5/mo)',
-                            es: 'Studio Pro ($5/mes)',
-                            zh: '升级 Studio Pro ($5/月)',
-                          })
-                      : pick(locale, {
-                          en: 'Support Open Fashion',
-                          es: 'Apoyar Proyecto',
-                          zh: '支持开源公益 / Pro',
-                        })}
-                  </span>
-                </button>
-              )}
+                {onOpenSupportModal && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenSupportModal(isOwner ? 'studio_pro' : 'patron')}
+                    className="inline-flex items-center gap-1 hover:opacity-80 cursor-pointer"
+                    style={{ color: theme.accent }}
+                  >
+                    {isOwner ? <Award className="w-3 h-3" /> : <Heart className="w-3 h-3" />}
+                    <span>
+                      {isOwner
+                        ? profile.plan === 'pro'
+                          ? pick(locale, { en: 'Studio Pro ✓', es: 'Studio Pro ✓', zh: 'Studio Pro ✓' })
+                          : pick(locale, { en: 'Studio Pro ($5/mo)', es: 'Studio Pro ($5/mes)', zh: '升级 Studio Pro' })
+                        : pick(locale, { en: 'Support Public Good', es: 'Apoyar Proyecto', zh: '公益支持 / Pro' })}
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
+
+        {/* =============================================================== */}
+        {/* ZERO-SIGNUP INLINE 10S CARD DECORATOR (Preview Mode)            */}
+        {/* =============================================================== */}
+        {previewDecoratorOpen && isPreviewMode && livePreviewDraft && (
+          <div className="p-5 sm:p-8 bg-[#FAF9F6] text-[#111111] border-t border-[#111111]/[0.08] space-y-4 animate-page-enter">
+            <input
+              ref={previewCoverInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                try {
+                  const { optimizeAvatarPhotoFile } = await import('../engine/imageOptimizer');
+                  const opt = await optimizeAvatarPhotoFile(file);
+                  handleUpdateLivePreviewDraft({
+                    ...livePreviewDraft,
+                    customCoverDataUrl: opt.dataUrl,
+                    avatarHex: opt.extractedPalette[0]?.hex || livePreviewDraft.avatarHex,
+                  });
+                } catch {
+                  // ignore
+                }
+              }}
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#111111]">
+                {pick(locale, {
+                  en: 'Tap Chips to Decorate Your Studio Card (Share Link Updates Live)',
+                  es: 'Toca Etiquetas para Decorar Tu Tarjeta (Enlace en Vivo)',
+                  zh: '点选标签实时装扮名片（上方展示与分享链接同步更新）',
+                })}
+              </span>
+              <button
+                type="button"
+                onClick={() => previewCoverInputRef.current?.click()}
+                className="px-3 py-1 rounded-full bg-[#111111] text-white text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Camera className="w-3 h-3" />
+                <span>
+                  {livePreviewDraft.customCoverDataUrl
+                    ? pick(locale, { en: 'Change My Photo ✓', es: 'Cambiar Mi Foto ✓', zh: '更换我的照片 ✓' })
+                    : pick(locale, { en: '+ Upload My Photo', es: '+ Subir Mi Foto', zh: '+ 上传我的作品/头像' })}
+                </span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <input
+                type="text"
+                value={livePreviewDraft.displayName}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const composed = composeZeroTypingStudioCopy(
+                    livePreviewDraft.craftId || 'silk-bridal',
+                    val,
+                    livePreviewDraft.location,
+                    locale,
+                  );
+                  handleUpdateLivePreviewDraft({
+                    ...livePreviewDraft,
+                    displayName: val || 'Your Studio',
+                    handle: derivePreviewHandle(val, 'my_atelier'),
+                    bio: composed.bio,
+                  });
+                }}
+                placeholder={pick(locale, { en: 'Studio Name', es: 'Nombre del Estudio', zh: '工作室 / 品牌名' })}
+                className="rounded-xl bg-white ring-1 ring-black/10 px-3 py-2 text-xs font-medium focus:outline-none"
+              />
+              <input
+                type="tel"
+                value={livePreviewDraft.whatsapp || ''}
+                onChange={(e) =>
+                  handleUpdateLivePreviewDraft({
+                    ...livePreviewDraft,
+                    whatsapp: e.target.value,
+                  })
+                }
+                placeholder="WhatsApp (+33 6 12 34 56 78)"
+                className="rounded-xl bg-white ring-1 ring-black/10 px-3 py-2 text-xs focus:outline-none"
+              />
+              <input
+                type="text"
+                value={livePreviewDraft.instagram || ''}
+                onChange={(e) =>
+                  handleUpdateLivePreviewDraft({
+                    ...livePreviewDraft,
+                    instagram: e.target.value.replace(/^@+/, '').trim() || undefined,
+                  })
+                }
+                placeholder="Instagram (@your.studio)"
+                className="rounded-xl bg-white ring-1 ring-black/10 px-3 py-2 text-xs focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {WHATSAPP_COUNTRY_PREFIXES.map((p) => (
+                <button
+                  key={p.code}
+                  type="button"
+                  onClick={() => {
+                    const cur = (livePreviewDraft.whatsapp || '').replace(/^\+\d{1,3}\s*/, '');
+                    handleUpdateLivePreviewDraft({
+                      ...livePreviewDraft,
+                      whatsapp: `${p.code} ${cur}`.trim(),
+                    });
+                  }}
+                  className="px-2 py-0.5 rounded-full bg-[#EFECE5] hover:bg-[#1E7E48]/15 text-[10.5px] font-mono-tech cursor-pointer"
+                >
+                  {p.code}
+                </button>
+              ))}
+            </div>
+
+            {/* Style Chips */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {STUDIO_CRAFT_CHIPS.map((chip) => {
+                const active = livePreviewDraft.craftId === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => {
+                      const composed = composeZeroTypingStudioCopy(
+                        chip.id,
+                        livePreviewDraft.displayName,
+                        livePreviewDraft.location,
+                        locale,
+                      );
+                      handleUpdateLivePreviewDraft({
+                        ...livePreviewDraft,
+                        craftId: chip.id,
+                        specialty: composed.specialty,
+                        bio: composed.bio,
+                        cardTheme: composed.defaultTheme,
+                        cardMotif: composed.defaultMotif,
+                        offerings: composed.defaultOfferings,
+                        featuredLookSlug: composed.defaultLookSlug,
+                      });
+                    }}
+                    className={`px-3 py-1 rounded-full text-[11px] cursor-pointer ${
+                      active ? 'bg-[#111111] text-white font-medium' : 'bg-[#EFECE5] text-[#3A3630]'
+                    }`}
+                  >
+                    {pick(locale, { en: chip.labelEn, es: chip.labelEs, zh: chip.labelZh })}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* City Chips + Crest Motifs + Highlight Badges */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {STUDIO_CITY_CHIPS.map((city) => (
+                <button
+                  key={city}
+                  type="button"
+                  onClick={() => {
+                    const composed = composeZeroTypingStudioCopy(
+                      livePreviewDraft.craftId || 'silk-bridal',
+                      livePreviewDraft.displayName,
+                      city,
+                      locale,
+                    );
+                    handleUpdateLivePreviewDraft({
+                      ...livePreviewDraft,
+                      location: city,
+                      bio: composed.bio,
+                    });
+                  }}
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] cursor-pointer ${
+                    livePreviewDraft.location === city
+                      ? 'bg-[#111111] text-white font-medium'
+                      : 'bg-white ring-1 ring-black/10 text-[#3A3630]'
+                  }`}
+                >
+                  {city}
+                </button>
+              ))}
+              {MOTIF_ORDER.map((mid) => {
+                const mSpec = CALLING_CARD_MOTIFS[mid];
+                return (
+                  <button
+                    key={mid}
+                    type="button"
+                    onClick={() =>
+                      handleUpdateLivePreviewDraft({ ...livePreviewDraft, cardMotif: mid })
+                    }
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] cursor-pointer ${
+                      livePreviewDraft.cardMotif === mid
+                        ? 'bg-[#B54332] text-white font-medium'
+                        : 'bg-[#EFECE5] text-[#3A3630]'
+                    }`}
+                  >
+                    {mSpec.symbol} {pick(locale, { en: mSpec.labelEn, es: mSpec.labelEs, zh: mSpec.labelZh })}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {STUDIO_HIGHLIGHT_BADGES.map((b) => {
+                const selected = (livePreviewDraft.offerings ?? []).includes(b.id);
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => {
+                      const cur = livePreviewDraft.offerings ?? [];
+                      const next = cur.includes(b.id)
+                        ? cur.filter((x) => x !== b.id)
+                        : cur.length >= 4
+                          ? [...cur.slice(1), b.id]
+                          : [...cur, b.id];
+                      handleUpdateLivePreviewDraft({
+                        ...livePreviewDraft,
+                        offerings: sanitizeCardOfferings(next) ?? [],
+                      });
+                    }}
+                    className={`px-2.5 py-0.5 rounded-full text-[10.5px] cursor-pointer ${
+                      selected
+                        ? 'bg-[#1E7E48]/15 text-[#19673B] font-semibold ring-1 ring-[#1E7E48]/30'
+                        : 'bg-white ring-1 ring-black/10 text-[#6B6860]'
+                    }`}
+                  >
+                    {selected ? '✓ ' : '+ '}
+                    {pick(locale, { en: b.labelEn, es: b.labelEs, zh: b.labelZh })}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* =============================================================== */}
         {/* OWNER INLINE CALLING CARD & CUSTOM LINK EDITOR                  */}
@@ -2041,22 +2347,60 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
 
       {/* CLEAN STUDIO LOOKBOOK PORTFOLIO WALL */}
       <section className="space-y-6">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.025em]">
-            {pick(locale, {
-              en: 'Studio Lookbook',
-              es: 'Colección del Estudio',
-              zh: '工作室作品画册',
-            })}
-          </h2>
-          <span className="text-xs ft-muted">
-            {looks.length}{' '}
-            {pick(locale, {
-              en: looks.length === 1 ? 'piece' : 'pieces',
-              es: looks.length === 1 ? 'pieza' : 'piezas',
-              zh: '件作品',
-            })}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.025em]">
+              {isPreviewMode || isUnclaimedHandle
+                ? pick(locale, {
+                    en: 'Sample Height-Fit Showcase (Preview)',
+                    es: 'Ejemplo de Galería con Guía de Altura',
+                    zh: '上身身高实测效果预览（示例版型）',
+                  })
+                : pick(locale, {
+                    en: 'Studio Lookbook',
+                    es: 'Colección del Estudio',
+                    zh: '工作室作品画册',
+                  })}
+            </h2>
+            {(isPreviewMode || isUnclaimedHandle) && (
+              <p className="text-xs ft-secondary">
+                {pick(locale, {
+                  en: 'Once you claim your free @handle and upload your own photos, your pieces replace these height-fit examples.',
+                  es: 'Al reclamar tu @handle gratis y subir tus fotos, tus prendas reemplazarán estos ejemplos.',
+                  zh: '免费认领此名片并上传你自己的作品照片后，这里将替换为你的真实款式与 150–190cm 身高测码卡。',
+                })}
+              </p>
+            )}
+          </div>
+
+          {onOpenUploadModal ? (
+            <button
+              type="button"
+              onClick={onOpenUploadModal}
+              className="px-4 py-2 rounded-full ft-pill text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
+              <span>
+                {pick(locale, {
+                  en: '+ Upload Studio Photo',
+                  es: '+ Subir Foto de Prenda',
+                  zh: '+ 上传我的作品照片',
+                })}
+              </span>
+            </button>
+          ) : (
+            !isPreviewMode &&
+            !isUnclaimedHandle && (
+              <span className="text-xs ft-muted">
+                {looks.length}{' '}
+                {pick(locale, {
+                  en: looks.length === 1 ? 'piece' : 'pieces',
+                  es: looks.length === 1 ? 'pieza' : 'piezas',
+                  zh: '件作品',
+                })}
+              </span>
+            )
+          )}
         </div>
 
         {looks.length === 0 ? (

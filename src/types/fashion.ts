@@ -182,6 +182,7 @@ export interface DesignerProfile {
   avatarImageUrl?: string;
   cardTheme?: CallingCardTheme;
   cardMotif?: CallingCardMotif;
+  offerings?: string[];
   whatsapp?: string;
   website?: string;
   instagram?: string;

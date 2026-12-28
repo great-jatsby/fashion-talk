@@ -336,9 +336,9 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--signal-vermilion)] shrink-0" />
               <span>
                 {pick(locale, {
-                  en: 'Quickstart',
-                  es: 'Inicio 1-Clic',
-                  zh: '快速开始',
+                  en: 'My Card',
+                  es: 'Mi Tarjeta',
+                  zh: '做名片',
                 })}
               </span>
             </button>

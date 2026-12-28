@@ -12,16 +12,15 @@ import {
 import {
   isValidCallingCardMotif,
   isValidCallingCardTheme,
+  sanitizeCardOfferings,
   sanitizeWhatsAppDigits,
 } from './callingCardKit';
 
 /**
  * Stateless Shareable Calling Card & Marketing Preview Codec ($0 DB / Storage Cost):
- * Encodes a complete personalized studio calling card preview into a compact URL query param
- * (`/preview/@<handle>?c=<base64url>`), enabling:
- * 1. Zero-signup 5-second Calling Card & 4-channel marketing preview generation
- * 2. Instant shareable preview links to WhatsApp, Instagram, co-founders, or buyers
- * 3. Cloudflare Worker edge dynamic Open Graph (`og:title`, `og:description`, `og:image`) unfurling
+ * Encodes a complete personalized studio calling card preview into either:
+ * - A clean, human- & AI-readable query URL (`/@<handle>?card=1&name=...&city=...&craft=...&theme=...`), OR
+ * - Legacy compact Base64url (`/preview/@<handle>?c=<base64url>`).
  */
 export interface StudioCardPreviewDraft {
   handle: string;
@@ -31,6 +30,10 @@ export interface StudioCardPreviewDraft {
   bio: string;
   cardTheme: CallingCardTheme;
   cardMotif?: CallingCardMotif;
+  craftId?: string;
+  offerings?: string[];
+  /** Client-only local uploaded photo data URL for instant preview & 4:5 / 16:9 PNG export */
+  customCoverDataUrl?: string;
   avatarHex: string;
   featuredLookSlug: string;
   whatsapp?: string;
@@ -48,6 +51,8 @@ interface CompactCardPreviewWire {
   bio: string;
   th: CallingCardTheme;
   mt?: CallingCardMotif;
+  cr?: string;
+  tg?: string[];
   hex: string;
   lk: string;
   wa?: string;
@@ -71,6 +76,7 @@ export interface ZeroTypingCraftChip {
   defaultTheme: CallingCardTheme;
   defaultMotif: CallingCardMotif;
   defaultHex: string;
+  defaultOfferings: readonly string[];
 }
 
 export const STUDIO_CRAFT_CHIPS: readonly ZeroTypingCraftChip[] = [
@@ -89,6 +95,7 @@ export const STUDIO_CRAFT_CHIPS: readonly ZeroTypingCraftChip[] = [
     defaultTheme: 'ivory',
     defaultMotif: 'shears',
     defaultHex: '#4B5257',
+    defaultOfferings: ['custom-orders', 'petite-tall', 'whatsapp-fitting'],
   },
   {
     id: 'silk-bridal',
@@ -105,6 +112,7 @@ export const STUDIO_CRAFT_CHIPS: readonly ZeroTypingCraftChip[] = [
     defaultTheme: 'sakura',
     defaultMotif: 'ribbon',
     defaultHex: '#B83B5E',
+    defaultOfferings: ['bridal-evening', 'custom-orders', 'whatsapp-fitting'],
   },
   {
     id: 'linen-slow',
@@ -121,6 +129,7 @@ export const STUDIO_CRAFT_CHIPS: readonly ZeroTypingCraftChip[] = [
     defaultTheme: 'linen',
     defaultMotif: 'sparkle',
     defaultHex: '#555E4A',
+    defaultOfferings: ['small-batch', 'petite-tall', 'worldwide-ship'],
   },
   {
     id: 'eastern-atelier',
@@ -137,6 +146,7 @@ export const STUDIO_CRAFT_CHIPS: readonly ZeroTypingCraftChip[] = [
     defaultTheme: 'emerald',
     defaultMotif: 'monogram',
     defaultHex: '#1F3A3D',
+    defaultOfferings: ['custom-orders', 'petite-tall', 'small-batch'],
   },
   {
     id: 'vintage-curated',
@@ -153,6 +163,7 @@ export const STUDIO_CRAFT_CHIPS: readonly ZeroTypingCraftChip[] = [
     defaultTheme: 'noir',
     defaultMotif: 'shears',
     defaultHex: '#141312',
+    defaultOfferings: ['whatsapp-fitting', 'worldwide-ship', 'custom-orders'],
   },
 ] as const;
 
@@ -165,6 +176,20 @@ export const STUDIO_CITY_CHIPS: readonly string[] = [
   'New York',
   'Mexico City',
   'Hong Kong',
+  'Seoul',
+] as const;
+
+export const WHATSAPP_COUNTRY_PREFIXES: ReadonlyArray<{ code: string; flag: string }> = [
+  { code: '+1', flag: 'US/CA' },
+  { code: '+44', flag: 'UK' },
+  { code: '+33', flag: 'FR' },
+  { code: '+34', flag: 'ES' },
+  { code: '+39', flag: 'IT' },
+  { code: '+81', flag: 'JP' },
+  { code: '+86', flag: 'CN' },
+  { code: '+852', flag: 'HK' },
+  { code: '+52', flag: 'MX' },
+  { code: '+65', flag: 'SG' },
 ] as const;
 
 export function composeZeroTypingStudioCopy(
@@ -173,16 +198,18 @@ export function composeZeroTypingStudioCopy(
   city: string,
   locale: Locale,
 ): {
+  craftId: string;
   specialty: string;
   bio: string;
   defaultLookSlug: string;
   defaultTheme: CallingCardTheme;
   defaultMotif: CallingCardMotif;
   defaultHex: string;
+  defaultOfferings: string[];
 } {
   const chip = STUDIO_CRAFT_CHIPS.find((c) => c.id === chipId) ?? STUDIO_CRAFT_CHIPS[0];
-  const cleanName = studioName.trim() || 'Our Atelier';
-  const cleanCity = city.trim() || 'Global Atelier';
+  const cleanName = studioName.trim() || pick(locale, { en: 'Your Studio', es: 'Tu Estudio', zh: '我的独立工作室' });
+  const cleanCity = city.trim() || 'Paris';
   const specialty = pick(locale, {
     en: chip.specialtyEn,
     es: chip.specialtyEs,
@@ -194,12 +221,48 @@ export function composeZeroTypingStudioCopy(
     zh: `${cleanName}（${cleanCity}）——${chip.bioSentenceZh}`,
   });
   return {
+    craftId: chip.id,
     specialty,
     bio,
     defaultLookSlug: chip.defaultLookSlug,
     defaultTheme: chip.defaultTheme,
     defaultMotif: chip.defaultMotif,
     defaultHex: chip.defaultHex,
+    defaultOfferings: [...chip.defaultOfferings],
+  };
+}
+
+/**
+ * Creates a 100% clean zero-typing Studio Calling Card draft with ZERO leaked contacts
+ * (`whatsapp`, `instagram`, and `website` are strictly `undefined` until the creator enters their own!).
+ */
+export function createCleanZeroTypingStudioDraft(opts?: {
+  displayName?: string;
+  craftId?: string;
+  city?: string;
+  locale?: Locale;
+  featuredLookSlug?: string;
+}): StudioCardPreviewDraft {
+  const locale = opts?.locale ?? 'en';
+  const rawName = (opts?.displayName ?? '').trim();
+  const city = (opts?.city ?? 'Paris').trim() || 'Paris';
+  const craftId = opts?.craftId ?? 'silk-bridal';
+  const composed = composeZeroTypingStudioCopy(craftId, rawName, city, locale);
+  const displayName =
+    rawName || pick(locale, { en: 'Your Studio', es: 'Tu Estudio', zh: '我的独立工作室' });
+  return {
+    handle: derivePreviewHandle(rawName, 'my_atelier'),
+    displayName,
+    specialty: composed.specialty,
+    location: city,
+    bio: composed.bio,
+    cardTheme: composed.defaultTheme,
+    cardMotif: composed.defaultMotif,
+    craftId: composed.craftId,
+    offerings: composed.defaultOfferings,
+    avatarHex: composed.defaultHex,
+    featuredLookSlug: opts?.featuredLookSlug || composed.defaultLookSlug,
+    availableForWork: true,
   };
 }
 
@@ -341,6 +404,10 @@ export function sanitizePreviewDraft(input: Partial<StudioCardPreviewDraft>): St
   const preset = STUDIO_PREVIEW_PRESETS[0].draft;
   const displayName = (input.displayName || '').trim().slice(0, 48) || preset.displayName;
   const handle = derivePreviewHandle(input.handle || displayName, preset.handle);
+  const rawCraft = input.craftId?.trim().toLowerCase();
+  const matchedCraft = rawCraft
+    ? STUDIO_CRAFT_CHIPS.find((c) => c.id === rawCraft)
+    : undefined;
   const specialty = (input.specialty || '').trim().slice(0, 72) || preset.specialty;
   const location = (input.location || '').trim().slice(0, 48) || preset.location;
   const bio = (input.bio || '')
@@ -354,6 +421,13 @@ export function sanitizePreviewDraft(input: Partial<StudioCardPreviewDraft>): St
   const cardMotif: CallingCardMotif | undefined = isValidCallingCardMotif(input.cardMotif)
     ? input.cardMotif
     : undefined;
+  const offerings = sanitizeCardOfferings(input.offerings);
+  const customCoverDataUrl =
+    input.customCoverDataUrl &&
+    (input.customCoverDataUrl.startsWith('data:image/') ||
+      /^https?:\/\//i.test(input.customCoverDataUrl))
+      ? input.customCoverDataUrl
+      : undefined;
   const avatarHex =
     input.avatarHex && /^#[0-9A-Fa-f]{6}$/.test(input.avatarHex.trim())
       ? input.avatarHex.trim().toUpperCase()
@@ -375,6 +449,9 @@ export function sanitizePreviewDraft(input: Partial<StudioCardPreviewDraft>): St
     bio,
     cardTheme,
     ...(cardMotif ? { cardMotif } : {}),
+    ...(matchedCraft ? { craftId: matchedCraft.id } : {}),
+    ...(offerings ? { offerings } : {}),
+    ...(customCoverDataUrl ? { customCoverDataUrl } : {}),
     avatarHex,
     featuredLookSlug,
     ...(whatsapp ? { whatsapp } : {}),
@@ -399,6 +476,8 @@ export function encodeCardPreviewToken(input: Partial<StudioCardPreviewDraft>): 
     av: clean.availableForWork ? 1 : 0,
   };
   if (clean.cardMotif) wire.mt = clean.cardMotif;
+  if (clean.craftId) wire.cr = clean.craftId;
+  if (clean.offerings && clean.offerings.length > 0) wire.tg = clean.offerings;
   if (clean.whatsapp) wire.wa = clean.whatsapp;
   if (clean.instagram) wire.ig = clean.instagram;
   if (clean.website) wire.web = clean.website;
@@ -421,6 +500,8 @@ export function decodeCardPreviewToken(token?: string | null): StudioCardPreview
       bio: parsed.bio,
       cardTheme: parsed.th,
       cardMotif: parsed.mt,
+      craftId: parsed.cr,
+      offerings: parsed.tg,
       avatarHex: parsed.hex,
       featuredLookSlug: parsed.lk,
       whatsapp: parsed.wa,
@@ -448,6 +529,74 @@ export function buildCardPreviewShareUrl(
   return `${origin}/preview/@${encodeURIComponent(clean.handle)}?c=${encodeURIComponent(token)}`;
 }
 
+/**
+ * Clean, short, human- & WhatsApp-friendly `/@<handle>?card=1&...` Calling Card URL.
+ * Keeps `@handle` right in the path and omits redundant auto-composed `bio`/`specialty` whenever `craftId` matches!
+ */
+export function buildCompactCardShareUrl(
+  draftInput: Partial<StudioCardPreviewDraft>,
+  siteOrigin?: string,
+  locale: Locale = 'en',
+): string {
+  const clean = sanitizePreviewDraft(draftInput);
+  const origin = (
+    siteOrigin ||
+    (typeof window !== 'undefined' && window.location.origin.startsWith('http')
+      ? window.location.origin
+      : ENV_CONFIG.siteUrl)
+  ).replace(/\/+$/, '');
+  const sp = new URLSearchParams();
+  sp.set('card', '1');
+  sp.set('name', clean.displayName);
+  if (clean.handle !== derivePreviewHandle(clean.displayName)) {
+    sp.set('handle', clean.handle);
+  }
+  sp.set('city', clean.location);
+
+  const matchedCraft = clean.craftId
+    ? STUDIO_CRAFT_CHIPS.find((c) => c.id === clean.craftId)
+    : undefined;
+  const autoForCraft = matchedCraft
+    ? composeZeroTypingStudioCopy(matchedCraft.id, clean.displayName, clean.location, locale)
+    : null;
+
+  if (matchedCraft) {
+    sp.set('craft', matchedCraft.id);
+  }
+  if (!autoForCraft || clean.specialty !== autoForCraft.specialty) {
+    sp.set('sp', clean.specialty);
+  }
+  if (!autoForCraft || clean.cardTheme !== autoForCraft.defaultTheme) {
+    sp.set('theme', clean.cardTheme);
+  }
+  if (clean.cardMotif && (!autoForCraft || clean.cardMotif !== autoForCraft.defaultMotif)) {
+    sp.set('motif', clean.cardMotif);
+  }
+  if (!autoForCraft || clean.avatarHex !== autoForCraft.defaultHex) {
+    sp.set('hex', clean.avatarHex.replace(/^#/, ''));
+  }
+  if (!autoForCraft || clean.featuredLookSlug !== autoForCraft.defaultLookSlug) {
+    sp.set('lk', clean.featuredLookSlug);
+  }
+  if (clean.whatsapp) sp.set('wa', clean.whatsapp);
+  if (clean.instagram) sp.set('ig', clean.instagram);
+  if (clean.website) sp.set('web', clean.website);
+  if (clean.offerings && clean.offerings.length > 0) {
+    const defaultJoin = autoForCraft ? autoForCraft.defaultOfferings.join(',') : '';
+    const curJoin = clean.offerings.join(',');
+    if (!autoForCraft || curJoin !== defaultJoin) {
+      sp.set('tags', curJoin);
+    }
+  }
+  if (!autoForCraft || clean.bio !== autoForCraft.bio) {
+    sp.set('bio', clean.bio);
+  }
+  if (!clean.availableForWork) {
+    sp.set('open', '0');
+  }
+  return `${origin}/@${encodeURIComponent(clean.handle)}?${sp.toString()}`;
+}
+
 export function draftToDesignerProfile(draft: StudioCardPreviewDraft): DesignerProfile {
   const matchedLook =
     SEED_GALLERY.find((l) => l.slug === draft.featuredLookSlug) ?? SEED_GALLERY[0];
@@ -460,11 +609,12 @@ export function draftToDesignerProfile(draft: StudioCardPreviewDraft): DesignerP
     bioZh: draft.bio,
     location: draft.location,
     specialty: draft.specialty,
+    offerings: draft.offerings,
     whatsapp: draft.whatsapp,
     website: draft.website,
     instagram: draft.instagram,
     avatarHex: draft.avatarHex,
-    avatarImageUrl: matchedLook?.customImageUrl,
+    avatarImageUrl: draft.customCoverDataUrl || matchedLook?.customImageUrl,
     cardTheme: draft.cardTheme,
     cardMotif: draft.cardMotif,
     availableForWork: draft.availableForWork,
@@ -483,6 +633,7 @@ export function resolvePreviewSampleLooks(
   return [primary, ...companions].filter(Boolean).map((look) => ({
     ...look,
     authorHandle: `@${draft.handle}`,
+    likes: 0,
   }));
 }
 

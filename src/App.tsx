@@ -620,8 +620,9 @@ export function App() {
         setView('designer-card');
         if (route.plainCardSearch) {
           const rawSearch = route.plainCardSearch;
+          const fallbackHandle = route.handle;
           void import('./engine/aiUrlBridge').then(({ parsePlainCardUrlToDraft }) => {
-            const plainDraft = parsePlainCardUrlToDraft(rawSearch, locale);
+            const plainDraft = parsePlainCardUrlToDraft(rawSearch, locale, fallbackHandle);
             setActiveCardPreviewDraft(plainDraft);
             if (plainDraft?.handle) {
               setSelectedDesignerHandle(plainDraft.handle);
@@ -858,14 +859,11 @@ export function App() {
         setSelectedDesignerHandle(draft.handle);
         setView('designer-card');
       }, 'drill-in');
-      void import('./engine/cardPreviewCodec').then(({ encodeCardPreviewToken }) => {
+      void import('./engine/cardPreviewCodec').then(({ buildCompactCardShareUrl }) => {
         try {
-          const token = encodeCardPreviewToken(draft);
-          window.history.pushState(
-            {},
-            '',
-            `/preview/@${encodeURIComponent(draft.handle)}?c=${encodeURIComponent(token)}`,
-          );
+          const nextUrl = buildCompactCardShareUrl(draft, window.location.origin, locale);
+          const parsed = new URL(nextUrl);
+          window.history.pushState({}, '', `${parsed.pathname}${parsed.search}`);
         } catch {
           // ignore
         }

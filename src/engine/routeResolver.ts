@@ -85,22 +85,24 @@ export function resolveFaultTolerantRoute(
     sp.get('marketing') === '1' ||
     sp.get('kit') === 'marketing';
 
-  // Universal Plain-URL AI Tool Calling Card Builder (/?card=1&name=... or /card/new?name=...)
+  // Universal Plain-URL AI Tool Calling Card Builder (/@handle?card=1&..., /?card=1&name=..., or /card/new?name=...)
   if (lower === '/card/new' || isPlainCardFlag) {
+    const pathHandleMatch = cleanPath.match(
+      /^\/(?:preview\/@?|card-preview\/@?|@|studio\/@?|designer\/@?|atelier\/@?|cards?\/@?)([a-zA-Z0-9_.-]{2,32})$/i,
+    );
+    const pathHandleHint =
+      pathHandleMatch && lower !== '/card/new' ? pathHandleMatch[1] : undefined;
+    const normalizedSearch =
+      lower === '/card/new' && !isPlainCardFlag
+        ? `${search ? `${search}&` : '?'}card=1`
+        : search;
     const plainHandle =
-      peekPlainCardHandleFromSearch(
-        lower === '/card/new' && !isPlainCardFlag
-          ? `${search ? `${search}&` : '?'}card=1`
-          : search,
-      ) || 'my_atelier';
+      peekPlainCardHandleFromSearch(normalizedSearch, pathHandleHint) || 'my_atelier';
     return {
       kind: 'designer-card',
       handle: plainHandle,
-      plainCardSearch:
-        lower === '/card/new' && !isPlainCardFlag
-          ? `${search ? `${search}&` : '?'}card=1`
-          : search,
-      marketingPreview: true,
+      plainCardSearch: normalizedSearch,
+      marketingPreview: false,
     };
   }
 

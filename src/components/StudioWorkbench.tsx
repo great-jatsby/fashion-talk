@@ -760,83 +760,6 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
         </div>
       </div>
 
-      {/* 1-CLICK GUIDED PIPELINE BAR (Ring-safe gutter, bespoke atelier icons) */}
-      <div className="ft-scroll-strip flex items-center gap-2 overflow-x-auto no-scrollbar">
-        <button
-          type="button"
-          onClick={() =>
-            setPlaybookState({
-              design: displayedLook,
-              customVisualPrompt: displayedLook.dna.imagePrompt,
-              variantLabel: localizedTitle,
-              previewImageUrl: visual.imageUrl || undefined,
-            })
-          }
-          className={`px-3.5 py-1.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-            isInCreationSession ? 'ft-pill-active' : 'ft-card'
-          }`}
-        >
-          <span className="font-mono-tech text-[10.5px] text-[var(--signal-vermilion)]">01</span>
-          <span>
-            {pick(locale, {
-              en: isInCreationSession ? 'AI Recipe ✓' : 'AI Recipe',
-              es: isInCreationSession ? 'Receta IA ✓' : 'Receta IA',
-              zh: isInCreationSession ? 'AI 配方 ✓' : 'AI 配方',
-            })}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onPointerEnter={() => prefetchChunk('duel')}
-          onClick={() => setDragCardOpen(true)}
-          className="px-3.5 py-1.5 rounded-full ft-card text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:border-[var(--signal-sage)] transition-colors"
-        >
-          <TailorRuleIcon className="w-3.5 h-3.5 text-[var(--signal-sage)] shrink-0" />
-          <span>
-            {pick(locale, {
-              en: '158/175cm Fit',
-              es: 'Ajuste 158/175cm',
-              zh: '身高测码卡',
-            })}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setCutSheetOpen(true)}
-          className="px-3.5 py-1.5 rounded-full ft-card text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:border-[var(--ink)] transition-colors"
-        >
-          <PatternBlockIcon className="w-3.5 h-3.5 shrink-0" />
-          <span>
-            {pick(locale, {
-              en: '.DXF & Sample',
-              es: '.DXF y Taller',
-              zh: '纸样与样衣',
-            })}
-          </span>
-        </button>
-
-        {onOpenQuickLaunch && (
-          <button
-            type="button"
-            onClick={() =>
-              onOpenQuickLaunch('preview', activeLook.slug || 'ft-001-rain-night-trench')
-            }
-            className="px-3.5 py-1.5 rounded-full ft-btn-primary text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-          >
-            <WovenLabelIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              {pick(locale, {
-                en: 'Card & Deploy →',
-                es: 'Tarjeta y Deploy →',
-                zh: '名片与部署 →',
-              })}
-            </span>
-          </button>
-        )}
-      </div>
-
       {/* Main Clean 2-Column Design & Iteration Studio */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 lg:gap-12 items-start">
         {/* LEFT: Pure 3:4 Visual Garment Stage with Garment-Aware Museum Matting */}
@@ -1185,81 +1108,38 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
             })()}
           </div>
 
-          {/* STEP 1: SEE THE DESIGN POINTS */}
-          <section className="space-y-2.5">
-            <h2 className="text-xs font-semibold uppercase tracking-[0.12em] ft-muted">
-              {pick(locale, {
-                en: '1 · Design Points',
-                es: '1 · Puntos de Diseño',
-                zh: '1 · 设计点拆解',
-              })}
-            </h2>
-
-            <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
-              {anatomyPins.map((pin) => {
-                const selected = activeZone === pin.id;
-                return (
+          {/* Pin Quick-Change Tray (Appears Immediately When User Taps Any Pin on the Garment Photo!) */}
+          {activeZone && (
+            <div className="rounded-2xl ft-wash p-3.5 flex flex-wrap items-center gap-2 animate-page-enter">
+              <span className="text-xs font-medium mr-1">
+                {pick(locale, {
+                  en: `Tap change for ${zoneShortLabels[activeZone]}:`,
+                  es: `Cambio rápido (${zoneShortLabels[activeZone]}):`,
+                  zh: `点选调整「${zoneShortLabels[activeZone]}」：`,
+                })}
+              </span>
+              {anatomyPins
+                .find((p) => p.id === activeZone)
+                ?.actions.map((act) => (
                   <button
-                    key={pin.id}
+                    key={act.label}
                     type="button"
-                    onClick={() => setActiveZone((cur) => (cur === pin.id ? null : pin.id))}
-                    className={`text-left p-2.5 sm:p-3.5 rounded-2xl ft-press cursor-pointer space-y-1 min-w-0 ${
-                      selected ? 'ft-pill-active' : 'ft-card'
-                    }`}
+                    onClick={() => void handleApplyChange(act.prompt, false)}
+                    className="px-3.5 py-1.5 rounded-full ft-pill-active text-xs font-medium cursor-pointer"
                   >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-[10.5px] sm:text-[11px] font-medium text-[var(--signal-vermilion)] truncate">
-                        {pin.title}
-                      </span>
-                      <span className="text-[10px] sm:text-[10.5px] ft-muted shrink-0">
-                        {selected
-                          ? pick(locale, { en: 'Editing', es: 'Editando', zh: '调整中' })
-                          : pick(locale, { en: 'Change', es: 'Cambiar', zh: '修改' })}
-                      </span>
-                    </div>
-                    <p className="text-[12px] sm:text-[13px] font-medium leading-snug line-clamp-1 sm:line-clamp-none">
-                      {pin.specSummary}
-                    </p>
-                    <p className="text-[11px] sm:text-[11.5px] leading-snug line-clamp-1 ft-secondary">
-                      {pin.detailNote}
-                    </p>
+                    {act.label}
                   </button>
-                );
-              })}
+                ))}
             </div>
+          )}
 
-            {activeZone && (
-              <div className="rounded-2xl ft-wash p-3.5 flex flex-wrap items-center gap-2 animate-page-enter">
-                <span className="text-xs font-medium mr-1">
-                  {pick(locale, {
-                    en: `Quick change for ${zoneShortLabels[activeZone]}:`,
-                    es: `Cambio rápido (${zoneShortLabels[activeZone]}):`,
-                    zh: `快速调整「${zoneShortLabels[activeZone]}」：`,
-                  })}
-                </span>
-                {anatomyPins
-                  .find((p) => p.id === activeZone)
-                  ?.actions.map((act) => (
-                    <button
-                      key={act.label}
-                      type="button"
-                      onClick={() => void handleApplyChange(act.prompt, false)}
-                      className="px-3.5 py-1.5 rounded-full ft-pill-active text-xs font-medium cursor-pointer"
-                    >
-                      {act.label}
-                    </button>
-                  ))}
-              </div>
-            )}
-          </section>
-
-          {/* STEP 2: CHANGE & ITERATE */}
+          {/* STEP 1: TAP CHIPS TO RESTYLE (ZERO TYPING) */}
           <section className="rounded-3xl ft-card p-5 sm:p-6 space-y-5">
             <h2 className="text-xs font-semibold uppercase tracking-[0.12em] ft-muted">
               {pick(locale, {
-                en: '2 · Iterate',
-                es: '2 · Iterar',
-                zh: '2 · 改款与迭代',
+                en: '1 · Tap to Restyle (No Typing Needed)',
+                es: '1 · Toca para Cambiar Color, Tejido o Corte',
+                zh: '1 · 点选标签改款（免打字换色 / 换面料 / 改版型）',
               })}
             </h2>
 
@@ -1539,7 +1419,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
             )}
           </section>
 
-          {/* STEP 3: SIMPLE FIT CHECK (Unrestricted 145–205 cm Height Domain) */}
+          {/* STEP 2: SIMPLE FIT CHECK (1-Tap Height Pills) */}
           <section className="rounded-2xl ft-card p-4 sm:p-5 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[13px] font-medium">
@@ -1554,9 +1434,9 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                 />
                 <span>
                   {pick(locale, {
-                    en: `Fit on ${heightLabel}: Size ${fit.recommendedSize} · ${fit.hemZoneBuyerLabel} (${fit.confidenceScore}% match)`,
-                    es: `Ajuste en ${heightLabel}: Talla ${fit.recommendedSize} · ${fit.hemZoneBuyerLabel}`,
-                    zh: `${heightLabel} 实穿参考：建议 ${fit.recommendedSize} 码 · 衣摆约在${fit.hemZoneBuyerLabel}（${fit.confidenceScore}% 匹配）`,
+                    en: `2 · Fit on ${heightLabel}: Size ${fit.recommendedSize} · ${fit.hemZoneBuyerLabel} (${fit.confidenceScore}%)`,
+                    es: `2 · Ajuste en ${heightLabel}: Talla ${fit.recommendedSize} · ${fit.hemZoneBuyerLabel}`,
+                    zh: `2 · ${heightLabel} 上身参考：建议 ${fit.recommendedSize} 码 · 衣摆在${fit.hemZoneBuyerLabel}（${fit.confidenceScore}%）`,
                   })}
                 </span>
               </div>
@@ -1564,36 +1444,16 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onMouseEnter={() => {
-                    void import('./VirtualTryOnModal');
-                  }}
-                  onClick={() => setVtonOpen(true)}
+                  onPointerEnter={() => prefetchChunk('duel')}
+                  onClick={() => setDragCardOpen(true)}
                   className="px-2.5 py-1 rounded-full ft-pill text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Shirt className="w-3 h-3 text-[var(--signal-vermilion)]" />
+                  <TailorRuleIcon className="w-3 h-3 text-[var(--signal-sage)]" />
                   <span>
                     {pick(locale, {
-                      en: 'Virtual Try-On',
-                      es: 'Prueba Virtual',
-                      zh: '虚拟试穿',
-                    })}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onMouseEnter={() => {
-                    void import('./MicroBatchModal');
-                  }}
-                  onClick={() => setMicroBatchOpen(true)}
-                  className="px-2.5 py-1 rounded-full ft-pill text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Users className="w-3 h-3 text-[var(--signal-sage)]" />
-                  <span>
-                    {pick(locale, {
-                      en: 'Group-Bespoke Run',
-                      es: 'Micro-Lote',
-                      zh: '同身形拼单',
+                      en: '158/175cm Fit Card',
+                      es: 'Tarjeta 158/175cm',
+                      zh: '生成身高对比卡',
                     })}
                   </span>
                 </button>
@@ -1605,7 +1465,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                 >
                   {fitExpanded
                     ? pick(locale, { en: 'Hide', es: 'Ocultar', zh: '收起' })
-                    : pick(locale, { en: 'Adjust my height', es: 'Cambiar altura', zh: '调整我的身高' })}
+                    : pick(locale, { en: 'Change Height', es: 'Cambiar Estatura', zh: '改身高' })}
                 </button>
               </div>
             </div>
@@ -1985,65 +1845,147 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
             </section>
           )}
 
-          {/* Quiet Secondary Tools Row */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs ft-secondary">
-            <button
-              type="button"
-              onClick={() => setCritiqueExpanded((v) => !v)}
-              className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] transition-colors cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
-              <span>
+          {/* STEP 3: 3 CLEAR NEXT ACTIONS + CALM COLLAPSIBLE ADVANCED TOOLS */}
+          <section className="rounded-2xl ft-card p-4 sm:p-5 space-y-3.5">
+            <h2 className="text-xs font-semibold uppercase tracking-[0.12em] ft-muted">
+              {pick(locale, {
+                en: '3 · Use or Share This Piece',
+                es: '3 · Usar o Compartir Esta Prenda',
+                zh: '3 · 立即使用或分享这件设计',
+              })}
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {onOpenQuickLaunch && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenQuickLaunch('preview', activeLook.slug || 'ft-001-rain-night-trench')
+                  }
+                  className="px-3.5 py-2.5 rounded-full ft-btn-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <WovenLabelIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {pick(locale, {
+                      en: 'My Studio Card →',
+                      es: 'Mi Tarjeta →',
+                      zh: '配工作室名片 →',
+                    })}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() =>
+                  setPlaybookState({
+                    design: displayedLook,
+                    customVisualPrompt: displayedLook.dna.imagePrompt,
+                    variantLabel: localizedTitle,
+                    previewImageUrl: visual.imageUrl || undefined,
+                  })
+                }
+                className="px-3.5 py-2.5 rounded-full ft-pill text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[var(--signal-vermilion)] shrink-0" />
+                <span className="truncate">
+                  {pick(locale, {
+                    en: 'Prompt for My AI',
+                    es: 'Prompt para Mi IA',
+                    zh: '复制给我的 AI 生图',
+                  })}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCutSheetOpen(true)}
+                className="px-3.5 py-2.5 rounded-full ft-pill text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <PatternBlockIcon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {pick(locale, {
+                    en: 'Size Table & .DXF',
+                    es: 'Tabla XS–XL y .DXF',
+                    zh: '尺寸表与 .DXF 纸样',
+                  })}
+                </span>
+              </button>
+            </div>
+
+            <details className="pt-1 text-xs">
+              <summary className="cursor-pointer select-none ft-muted hover:text-[var(--ink)] font-medium">
                 {pick(locale, {
-                  en: 'Design Critique & AI Prompts',
-                  es: 'Crítica y Prompts IA',
-                  zh: '设计意见与生图词',
+                  en: 'More Studio Tools (Virtual Try-On, Group Run, Critique, Compare & Notes)',
+                  es: 'Más Herramientas (Prueba Virtual, Micro-Lote, Crítica y Comunidad)',
+                  zh: '更多进阶工具（虚拟试穿、同身形拼单、总监意见、两件对比与讨论）',
                 })}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCommunityExpanded((v) => !v)}
-              className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] transition-colors cursor-pointer"
-            >
-              <MessageSquare className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
-              <span>
-                {pick(locale, {
-                  en: `Community Notes${comments.length > 0 ? ` (${comments.length})` : ''}`,
-                  es: `Comunidad${comments.length > 0 ? ` (${comments.length})` : ''}`,
-                  zh: `社区讨论${comments.length > 0 ? ` (${comments.length})` : ''}`,
-                })}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setOutfitExpanded((v) => !v)}
-              className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] transition-colors cursor-pointer"
-            >
-              <Shirt className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
-              <span>{pick(locale, { en: 'Outfit Ideas', es: 'Combinaciones', zh: '成套搭配建议' })}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCompareOpen(true)}
-              className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] transition-colors cursor-pointer"
-            >
-              <Scale className="w-3.5 h-3.5" />
-              <span>{pick(locale, { en: 'Compare Pieces', es: 'Comparar', zh: '两件对比' })}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenAiImportModal}
-              className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] transition-colors cursor-pointer"
-            >
-              <Wand2 className="w-3.5 h-3.5" />
-              <span>{pick(locale, { en: 'Paste AI Packet', es: 'Importar IA', zh: '粘贴 AI 方案' })}</span>
-            </button>
-          </div>
+              </summary>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-3 ft-secondary">
+                <button
+                  type="button"
+                  onClick={() => setVtonOpen(true)}
+                  className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] cursor-pointer"
+                >
+                  <Shirt className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
+                  <span>{pick(locale, { en: 'Virtual Try-On', es: 'Prueba Virtual', zh: '虚拟试穿' })}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMicroBatchOpen(true)}
+                  className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] cursor-pointer"
+                >
+                  <Users className="w-3.5 h-3.5 text-[var(--signal-sage)]" />
+                  <span>{pick(locale, { en: 'Group-Bespoke Run', es: 'Micro-Lote', zh: '同身形拼单' })}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCritiqueExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
+                  <span>{pick(locale, { en: 'Design Critique', es: 'Crítica IA', zh: '设计意见与生图词' })}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOutfitExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] cursor-pointer"
+                >
+                  <Shirt className="w-3.5 h-3.5" />
+                  <span>{pick(locale, { en: 'Outfit Ideas', es: 'Combinaciones', zh: '搭配建议' })}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCompareOpen(true)}
+                  className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] cursor-pointer"
+                >
+                  <Scale className="w-3.5 h-3.5" />
+                  <span>{pick(locale, { en: 'Compare Pieces', es: 'Comparar', zh: '两件对比' })}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCommunityExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] cursor-pointer"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>
+                    {pick(locale, {
+                      en: `Community Notes${comments.length > 0 ? ` (${comments.length})` : ''}`,
+                      es: `Comunidad${comments.length > 0 ? ` (${comments.length})` : ''}`,
+                      zh: `社区讨论${comments.length > 0 ? ` (${comments.length})` : ''}`,
+                    })}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenAiImportModal}
+                  className="inline-flex items-center gap-1.5 hover:text-[var(--ink)] cursor-pointer"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>{pick(locale, { en: 'Paste AI Packet', es: 'Importar IA', zh: '粘贴 AI 方案' })}</span>
+                </button>
+              </div>
+            </details>
+          </section>
         </div>
       </div>
 

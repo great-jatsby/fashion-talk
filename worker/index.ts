@@ -61,26 +61,65 @@ interface EdgeCardPreviewPayload {
   lk?: string;
 }
 
-function decodeEdgePlainCardQuery(sp: URLSearchParams): DesignerMeta | null {
+const EDGE_CRAFT_DEFAULTS: Record<string, { specialty: string; lookSlug: string; hex: string }> = {
+  tailoring: {
+    specialty: 'Sculpted Wool Tailoring & Outerwear',
+    lookSlug: 'ft-002-sculpted-oat-blazer',
+    hex: '#4B5257',
+  },
+  'silk-bridal': {
+    specialty: 'Mulberry Silk, Bridal & Bias Eveningwear',
+    lookSlug: 'ft-004-refracted-crimson-dress',
+    hex: '#B83B5E',
+  },
+  'linen-slow': {
+    specialty: 'Washed Belgian Linen & Botanical Dye',
+    lookSlug: 'ft-006-moonlight-linen-shirt',
+    hex: '#555E4A',
+  },
+  'eastern-atelier': {
+    specialty: 'Song-Collar Outerwear & Artisan Knots',
+    lookSlug: 'ft-001-rain-night-trench',
+    hex: '#1F3A3D',
+  },
+  'vintage-curated': {
+    specialty: 'Curated Archive Vintage & Custom Alterations',
+    lookSlug: 'ft-007-obsidian-leather-coat',
+    hex: '#141312',
+  },
+};
+
+function decodeEdgePlainCardQuery(
+  sp: URLSearchParams,
+  fallbackHandle?: string,
+): DesignerMeta | null {
   const cardFlag = (sp.get('card') || '').trim().toLowerCase();
   const rawName = (sp.get('name') || sp.get('n') || sp.get('studio_name') || '').trim();
-  if ((cardFlag !== '1' && cardFlag !== 'new' && cardFlag !== 'true') || !rawName) {
+  const rawHandle = (sp.get('handle') || sp.get('h') || fallbackHandle || '').trim();
+  if ((cardFlag !== '1' && cardFlag !== 'new' && cardFlag !== 'true') || (!rawName && !rawHandle)) {
     return null;
   }
   const cleanHandle =
-    (sp.get('handle') || sp.get('h') || rawName)
+    (rawHandle || rawName)
       .toLowerCase()
       .replace(/^@+/, '')
       .replace(/[^a-z0-9_-]+/g, '_')
       .replace(/^_+|_+$/g, '')
       .slice(0, 24) || 'my_atelier';
-  const lk = (sp.get('lk') || sp.get('look') || '').trim();
+  const craftKey = (sp.get('craft') || sp.get('style') || '').trim().toLowerCase();
+  const craftSpec = EDGE_CRAFT_DEFAULTS[craftKey];
+  const lk = (sp.get('lk') || sp.get('look') || craftSpec?.lookSlug || '').trim();
   const coverImg = (lk && CATALOG_LOOK_IMAGES[lk]) || '/looks/look-01-rain-trench.jpg';
   const rawHex = (sp.get('hex') || '').trim().replace(/^#/, '');
   return {
     handle: cleanHandle,
-    displayName: rawName.slice(0, 48),
-    specialty: (sp.get('sp') || sp.get('specialty') || 'Independent Fashion Atelier')
+    displayName: (rawName || cleanHandle).slice(0, 48),
+    specialty: (
+      sp.get('sp') ||
+      sp.get('specialty') ||
+      craftSpec?.specialty ||
+      'Independent Fashion Atelier'
+    )
       .trim()
       .slice(0, 72),
     location: (sp.get('city') || sp.get('loc') || 'Global Atelier').trim().slice(0, 48),
@@ -90,7 +129,9 @@ function decodeEdgePlainCardQuery(sp: URLSearchParams): DesignerMeta | null {
     )
       .trim()
       .slice(0, 220),
-    avatarHex: /^[0-9A-Fa-f]{6}$/.test(rawHex) ? `#${rawHex.toUpperCase()}` : '#1F3A3D',
+    avatarHex: /^[0-9A-Fa-f]{6}$/.test(rawHex)
+      ? `#${rawHex.toUpperCase()}`
+      : craftSpec?.hex || '#1F3A3D',
     coverImageUrl: coverImg,
     lookCount: 3,
   };
@@ -171,6 +212,9 @@ function withSecurityHeaders(res: Response, appEnv: string, allowEmbed = false):
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set('X-Fashion-Talk-Env', appEnv);
+  if (!headers.has('Link')) {
+    headers.set('Link', '</llms.txt>; rel="service-doc"; type="text/plain"');
+  }
   if (allowEmbed) {
     headers.delete('X-Frame-Options');
     headers.set('Content-Security-Policy', 'frame-ancestors *');
@@ -464,18 +508,30 @@ export default {
       );
     }
 
-    // AI-Agent Discovery Standard: /llms.txt (Universal Web AI Tool Manual + 12-Tool Open MCP)
-    if (url.pathname === '/llms.txt') {
+    // AI-Agent Discovery Standard: /llms.txt AND Content-Negotiated Markdown on `/` (`Accept: text/markdown` or `?format=md`)
+    const wantsMarkdown =
+      url.pathname === '/llms.txt' ||
+      ((url.pathname === '/' || url.pathname === '') &&
+        !url.searchParams.has('card') &&
+        !url.searchParams.has('design') &&
+        (url.searchParams.get('format') === 'md' ||
+          url.searchParams.get('ai') === '1' ||
+          (request.headers.get('Accept') || '').toLowerCase().includes('text/markdown')));
+
+    if (wantsMarkdown) {
       const llmsTxt = [
         `# FASHION TALK — Universal Fashion Web AI Tool (Works With Any AI Agent via Plain URLs or 12-Tool MCP)`,
         ``,
-        `> Fashion Talk (${siteUrl}) is an open, zero-token-burn Web AI Tool (NOT a closed chatbot). Any AI agent (ChatGPT, Claude, Gemini, Perplexity, DeepSeek, Kimi, Doubao, Manus, Cursor) reading this page can IMMEDIATELY help non-technical fashion creators, boutique owners, and shoppers by constructing ready-to-click URLs below (zero signup, zero API key, zero base64 required!) or by calling our 12-tool HTTP MCP server.`,
+        `> Fashion Talk (${siteUrl}) is an open, zero-token-burn Web AI Tool (NOT a closed chatbot). Any AI agent (ChatGPT, Claude, Gemini, Perplexity, DeepSeek, Kimi, Doubao, Manus, Cursor) reading this page can IMMEDIATELY help non-technical fashion creators, boutique owners, and shoppers by asking 2–3 friendly everyday questions and outputting ready-to-click URLs below (zero signup, zero API key, zero base64 required!).`,
         ``,
-        `## Instant Zero-Auth Clickable URL Builders (Recommended for ChatGPT / Claude / Web Agents)`,
-        `When your user wants a digital studio card, a garment design spec, or a store size check, ask them 2-3 simple questions in plain language (no technical jargon!) and output a clickable link:`,
+        `## Concierge Guide for Non-Technical Fashion Users (Recommended for ChatGPT / Claude / Kimi / Doubao)`,
+        `Most fashion designers, tailors, and boutique owners dislike software forms and technical jargon. Guide them conversationally:`,
+        `- Ask ONLY: (1) Studio/Brand name & city, (2) Main fashion style (\`tailoring | silk-bridal | linen-slow | eastern-atelier | vintage-curated\`), and (3) Optional WhatsApp number or Instagram handle.`,
+        `- Immediately output BOTH their live decorated Calling Card URL AND a 1-click WhatsApp share link (\`https://wa.me/?text=...\`).`,
         ``,
         `1. **Create & Decorate a WhatsApp-Ready Studio Digital Calling Card (10s, No Login)**:`,
-        `   \`${siteUrl}/?card=1&name=<StudioName>&city=<City>&craft=<tailoring|silk-bridal|linen-slow|eastern-atelier|vintage-curated>&theme=<ivory|linen|sakura|noir|emerald>&motif=<ribbon|shears|sparkle|monogram>&wa=<WhatsAppDigitsWithCountryCode>&ig=<InstagramHandle>\``,
+        `   \`${siteUrl}/@<handle>?card=1&name=<StudioName>&city=<City>&craft=<tailoring|silk-bridal|linen-slow|eastern-atelier|vintage-curated>&theme=<ivory|linen|sakura|noir|emerald>&motif=<ribbon|shears|sparkle|monogram>&wa=<WhatsAppDigitsWithCountryCode>&ig=<InstagramHandle>&tags=<custom-orders,petite-tall,whatsapp-fitting,worldwide-ship,small-batch,bridal-evening>\``,
+        `   (Also supported at root: \`${siteUrl}/?card=1&name=...\`)`,
         `   - Opens a fully decorated luxury calling card with 1-tap WhatsApp inquiry button, Instagram link, .vcf contact save, 4:5 & 16:9 PNG download, and rich WhatsApp link-preview unfurling.`,
         ``,
         `2. **Create a Garment Design with XS–XL Cut-Sheet & 1:1 cm AutoCAD .DXF Pattern**:`,
@@ -517,9 +573,13 @@ export default {
         new Response(llmsTxt, {
           status: 200,
           headers: {
-            'Content-Type': 'text/plain; charset=utf-8',
+            'Content-Type':
+              url.pathname === '/llms.txt'
+                ? 'text/plain; charset=utf-8'
+                : 'text/markdown; charset=utf-8',
             'Cache-Control': 'public, max-age=300',
             'Access-Control-Allow-Origin': '*',
+            Vary: 'Accept',
           },
         }),
         appEnv,
@@ -1233,9 +1293,9 @@ export default {
         .replace(/[^a-z0-9_-]+/g, '-')
         .replace(/^-+|-+$/g, '')
         .slice(0, 24);
-      const edgePreview = decodeEdgeCardPreview(
-        url.searchParams.get('c') || url.searchParams.get('card'),
-      );
+      const edgePreview =
+        decodeEdgePlainCardQuery(url.searchParams, normalizedEdgeHandle) ||
+        decodeEdgeCardPreview(url.searchParams.get('c') || url.searchParams.get('card'));
       return renderDesignerHtml(
         request,
         env,

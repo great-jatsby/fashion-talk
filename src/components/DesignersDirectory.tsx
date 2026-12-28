@@ -35,7 +35,7 @@ import { ReadableStudioBio } from './ReadableStudioBio';
 import { runAtelierViewTransition } from '../engine/viewTransition';
 import {
   derivePreviewHandle,
-  STUDIO_PREVIEW_PRESETS,
+  createCleanZeroTypingStudioDraft,
   StudioCardPreviewDraft,
 } from '../engine/cardPreviewCodec';
 import type { SupportModalFocus } from './SupportProjectModal';
@@ -263,19 +263,20 @@ export const DesignersDirectory: React.FC<DesignersDirectoryProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const clean = derivePreviewHandle(probeHandle, 'atelier_sora');
+                    const clean = derivePreviewHandle(probeHandle, 'my_atelier');
                     const prettyName = probeHandle.trim()
                       ? clean
                           .split(/[_-]+/)
                           .filter(Boolean)
                           .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
                           .join(' ')
-                      : STUDIO_PREVIEW_PRESETS[0].draft.displayName;
-                    onOpenPreviewCard({
-                      ...STUDIO_PREVIEW_PRESETS[0].draft,
-                      handle: clean,
-                      displayName: prettyName || clean,
-                    });
+                      : '';
+                    onOpenPreviewCard(
+                      createCleanZeroTypingStudioDraft({
+                        displayName: prettyName,
+                        locale,
+                      }),
+                    );
                   }}
                   className="font-medium text-[var(--signal-vermilion)] hover:underline inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                 >

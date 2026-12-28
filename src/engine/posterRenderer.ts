@@ -10,7 +10,12 @@ import {
 } from '../types/fashion';
 import { buildGarmentSvgMarkup } from '../components/GarmentIllustration';
 import { computeGarmentDiff } from './garmentDiff';
-import { CALLING_CARD_THEMES, extractStudioSignaturePalette } from './callingCardKit';
+import {
+  CALLING_CARD_MOTIFS,
+  CALLING_CARD_THEMES,
+  extractStudioSignaturePalette,
+  formatWhatsAppDisplay,
+} from './callingCardKit';
 import { resolveArtDirectionVisual } from './visualDirector';
 
 interface PosterOptions {
@@ -681,9 +686,16 @@ export async function renderDesignerCallingCard(
     const colW = width - pad - 56 - colX;
     let y = pad + 88;
 
+    const motif = profile.cardMotif ? CALLING_CARD_MOTIFS[profile.cardMotif] : null;
     ctx.fillStyle = theme.muted;
     ctx.font = `600 17px ${sans}`;
-    ctx.fillText('FASHION TALK  ·  STUDIO CALLING CARD', colX, y);
+    ctx.fillText(
+      motif
+        ? `${motif.symbol}  FASHION TALK  ·  STUDIO CALLING CARD`
+        : 'FASHION TALK  ·  STUDIO CALLING CARD',
+      colX,
+      y,
+    );
 
     if (profile.availableForWork) {
       ctx.textAlign = 'right';
@@ -751,9 +763,10 @@ export async function renderDesignerCallingCard(
     ctx.fillRect(colX, footLineY, colW, 1.5);
 
     const footY = height - pad - 54;
+    const waText = formatWhatsAppDisplay(profile.whatsapp);
     ctx.fillStyle = theme.ink;
     ctx.font = `600 22px ${sans}`;
-    ctx.fillText(`@${profile.handle}`, colX, footY);
+    ctx.fillText(waText ? `@${profile.handle}  ·  WhatsApp ${waText}` : `@${profile.handle}`, colX, footY);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = theme.muted;
@@ -788,9 +801,16 @@ export async function renderDesignerCallingCard(
   const innerW = width - (pad + 56) * 2;
   let y = pad + 78;
 
+  const portraitMotif = profile.cardMotif ? CALLING_CARD_MOTIFS[profile.cardMotif] : null;
   ctx.fillStyle = theme.muted;
   ctx.font = `600 17px ${sans}`;
-  ctx.fillText('FASHION TALK  ·  STUDIO CALLING CARD', innerX, y);
+  ctx.fillText(
+    portraitMotif
+      ? `${portraitMotif.symbol}  FASHION TALK  ·  STUDIO CALLING CARD`
+      : 'FASHION TALK  ·  STUDIO CALLING CARD',
+    innerX,
+    y,
+  );
 
   ctx.textAlign = 'right';
   ctx.fillStyle = theme.accent;
