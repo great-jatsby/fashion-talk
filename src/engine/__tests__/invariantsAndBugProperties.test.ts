@@ -4161,6 +4161,10 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
     expect(rosettaSummary.sizeDriftNotice).not.toBeNull();
     expect(rosettaSummary.sizeDriftNotice?.tierDelta).toBe(1);
     expect(rosettaSummary.sizeDriftNotice?.badge).toContain('Usually S → Take M');
+    // Pure zero-tape mode keeps spec.usualSize === 'S' without materializing phantom tape sliders onto spec!
+    expect(rosettaSummary.winningRow.spec.usualSize).toBe('S');
+    expect(rosettaSummary.winningRow.spec.viewerBustCm).toBeUndefined();
+    expect(rosettaSummary.winningRow.spec.viewerHipCm).toBeUndefined();
 
     // Explicit tape measurements ALWAYS override Rosetta usualSize
     const explicitTapeOverridesRosetta = evaluateMultiSizeStoreTable(runsSmallBoutiqueDress, {
@@ -4277,5 +4281,12 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
     );
     expect(designerCardSrc).not.toContain('storeKitOpen');
     expect(designerCardSrc).toContain('StudioMarketingPreviewPanel');
+
+    // StoreFitVerdictModal renders exactly ONE Usual Size Rosetta pill bar (never duplicated inside Verdict Hero Card)
+    const storeFitModalSrc = fs.readFileSync(
+      path.join(repoRoot, 'src/components/StoreFitVerdictModal.tsx'),
+      'utf8',
+    );
+    expect((storeFitModalSrc.match(/USUAL_SIZE_TIERS\.map/g) ?? []).length).toBe(1);
   });
 });

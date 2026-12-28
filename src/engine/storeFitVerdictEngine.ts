@@ -1193,13 +1193,16 @@ export function evaluateMultiSizeStoreTable(
     ? estimateContoursFromUsualSize(effectiveUsualSize, effectiveViewerBuild)
     : null;
 
-  // Explicit tape measurements ALWAYS override Rosetta usual-size estimates (Invariant I-51)
-  const effectiveViewerBustCm =
-    viewer.bustCm ?? baseMeta.viewerBustCm ?? rosettaContours?.bustCm;
-  const effectiveViewerWaistCm =
-    viewer.waistCm ?? baseMeta.viewerWaistCm ?? rosettaContours?.waistCm;
-  const effectiveViewerHipCm =
-    viewer.hipCm ?? baseMeta.viewerHipCm ?? rosettaContours?.hipCm;
+  // Explicit tape measurements ALWAYS override Rosetta usual-size estimates (Invariant I-51),
+  // while keeping spec.viewerBustCm/WaistCm/HipCm undefined in pure zero-tape mode so /fit never
+  // auto-expands optional tape sliders or shadows subsequent Usual Size pill clicks!
+  const explicitViewerBustCm = viewer.bustCm ?? baseMeta.viewerBustCm;
+  const explicitViewerWaistCm = viewer.waistCm ?? baseMeta.viewerWaistCm;
+  const explicitViewerHipCm = viewer.hipCm ?? baseMeta.viewerHipCm;
+
+  const effectiveViewerBustCm = explicitViewerBustCm ?? rosettaContours?.bustCm;
+  const effectiveViewerWaistCm = explicitViewerWaistCm ?? rosettaContours?.waistCm;
+  const effectiveViewerHipCm = explicitViewerHipCm ?? rosettaContours?.hipCm;
 
   const evaluated: EvaluatedMultiSizeRow[] = rows.map((row) => {
     const spec = sanitizeStoreFitSpec({
@@ -1211,11 +1214,11 @@ export function evaluateMultiSizeStoreTable(
       garmentLengthCm: row.garmentLengthCm,
       shoulderCm: row.shoulderCm,
       garmentBustCm: row.garmentBustCm,
-      viewerBustCm: effectiveViewerBustCm,
+      viewerBustCm: explicitViewerBustCm,
       garmentWaistCm: row.garmentWaistCm,
-      viewerWaistCm: effectiveViewerWaistCm,
+      viewerWaistCm: explicitViewerWaistCm,
       garmentHipCm: row.garmentHipCm,
-      viewerHipCm: effectiveViewerHipCm,
+      viewerHipCm: explicitViewerHipCm,
       usualSize: effectiveUsualSize,
       label: `Size ${row.sizeLabel}`,
     });
