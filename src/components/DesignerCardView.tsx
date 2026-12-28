@@ -15,6 +15,7 @@ import {
   Image as ImageIcon,
   Loader2,
   MapPin,
+  MessageCircle,
   Palette,
   Scissors,
   ShieldCheck,
@@ -32,8 +33,13 @@ import {
 } from '../data/lookLocalization';
 import {
   buildStudioVCard,
+  buildWhatsAppDirectChatUrl,
+  buildWhatsAppShareCardUrl,
+  CALLING_CARD_MOTIFS,
+  CALLING_CARD_THEME_ORDER,
   CALLING_CARD_THEMES,
   extractStudioSignaturePalette,
+  formatWhatsAppDisplay,
 } from '../engine/callingCardKit';
 import {
   buildCardPreviewShareUrl,
@@ -67,6 +73,7 @@ const StudioMarketingPreviewPanel = lazy(() =>
 import {
   AuthSessionState,
   BodyBuild,
+  CallingCardMotif,
   CallingCardTheme,
   DesignerProfile,
   FashionDesign,
@@ -99,8 +106,9 @@ interface DesignerCardViewProps {
   onProfileUpdated: (updated: DesignerProfile) => void;
 }
 
-const ACCENT_SWATCHES = ['#1F3A3D', '#141312', '#8F2429', '#4B5257', '#233554', '#563D57', '#555E4A', '#9A6B3F'];
-const THEME_ORDER: CallingCardTheme[] = ['ivory', 'linen', 'noir'];
+const ACCENT_SWATCHES = ['#1F3A3D', '#141312', '#8F2429', '#B83B5E', '#4B5257', '#233554', '#555E4A', '#9A6B3F'];
+const THEME_ORDER: readonly CallingCardTheme[] = CALLING_CARD_THEME_ORDER;
+const MOTIF_ORDER: readonly CallingCardMotif[] = ['ribbon', 'shears', 'sparkle', 'monogram'];
 
 function formatExternalHref(raw: string, base?: string): string {
   return sanitizeExternalHref(raw, base) || '#';
@@ -190,6 +198,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   const [formBio, setFormBio] = useState('');
   const [formLocation, setFormLocation] = useState('');
   const [formSpecialty, setFormSpecialty] = useState('');
+  const [formWhatsapp, setFormWhatsapp] = useState('');
   const [formWebsite, setFormWebsite] = useState('');
   const [formInstagram, setFormInstagram] = useState('');
   const [formTiktok, setFormTiktok] = useState('');
@@ -199,6 +208,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   const [formHex, setFormHex] = useState('#1F3A3D');
   const [formAvatarUrl, setFormAvatarUrl] = useState<string>('');
   const [formTheme, setFormTheme] = useState<CallingCardTheme>('ivory');
+  const [formMotif, setFormMotif] = useState<CallingCardMotif>('ribbon');
 
   const [checkingHandle, setCheckingHandle] = useState(false);
   const [handleCheck, setHandleCheck] = useState<HandleAvailabilityResult | null>(null);
@@ -400,6 +410,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     setFormBio(getLocalizedDesignerBio(profile, locale));
     setFormLocation(profile.location);
     setFormSpecialty(profile.specialty);
+    setFormWhatsapp(profile.whatsapp || '');
     setFormWebsite(profile.website || '');
     setFormInstagram(profile.instagram || '');
     setFormTiktok(profile.tiktok || '');
@@ -409,6 +420,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     setFormHex(profile.avatarHex);
     setFormAvatarUrl(profile.avatarImageUrl || '');
     setFormTheme(profile.cardTheme || activeTheme);
+    setFormMotif(profile.cardMotif || 'ribbon');
     setEditError(null);
     setRenameSuccessMsg(null);
     setHandleCheck({
@@ -461,6 +473,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
         bio: formBio,
         location: formLocation,
         specialty: formSpecialty,
+        whatsapp: formWhatsapp,
         website: formWebsite,
         instagram: formInstagram,
         tiktok: formTiktok,
@@ -470,6 +483,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
         avatarHex: formHex,
         avatarImageUrl: formAvatarUrl,
         cardTheme: formTheme,
+        cardMotif: formMotif,
       });
       if (!res.ok) {
         if (res.error === 'HANDLE_TAKEN') {
@@ -639,14 +653,24 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     );
   }
 
-  const theme = CALLING_CARD_THEMES[editing ? formTheme : activeTheme];
-  const isDarkCard = (editing ? formTheme : activeTheme) === 'noir';
+  const theme = CALLING_CARD_THEMES[editing ? formTheme : activeTheme] ?? CALLING_CARD_THEMES.ivory;
+  const isDarkCard = theme.isDark;
+  const activeMotifId: CallingCardMotif | undefined = editing ? formMotif : profile.cardMotif;
+  const activeMotifSpec = activeMotifId ? CALLING_CARD_MOTIFS[activeMotifId] : null;
   const origin =
     typeof window !== 'undefined' ? window.location.origin : ENV_CONFIG.siteUrl;
   const isPreviewMode = Boolean(livePreviewDraft);
   const directCardUrl = isPreviewMode && livePreviewDraft
     ? buildCardPreviewShareUrl(livePreviewDraft, origin)
     : `${origin}/@${profile.handle}`;
+  const whatsappDirectChatUrl = buildWhatsAppDirectChatUrl(
+    editing ? formWhatsapp : profile.whatsapp,
+    profile.displayName,
+    directCardUrl,
+    locale,
+  );
+  const whatsappDisplay = formatWhatsAppDisplay(editing ? formWhatsapp : profile.whatsapp);
+  const whatsappShareCardUrl = buildWhatsAppShareCardUrl(profile, directCardUrl, locale);
   const vanityHost = `${profile.handle}.fashiontalk.app`;
   const totalLikes = looks.reduce((sum, l) => sum + l.likes, 0);
   const portraitUrl =
@@ -708,11 +732,11 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
           </span>
         </button>
 
-        {/* Tactile Card Paper Finish Switcher */}
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full ft-card">
+        {/* Tactile Card Paper Finish Switcher (5 Luxury Themes) */}
+        <div className="inline-flex flex-wrap items-center gap-1 px-2.5 py-1 rounded-full ft-card">
           <Palette className="w-3.5 h-3.5 ft-muted" />
-          <span className="text-[11px] ft-muted hidden sm:inline">
-            {pick(locale, { en: 'Card Finish', es: 'Acabado', zh: '名片纸质' })}
+          <span className="text-[11px] ft-muted hidden sm:inline mr-0.5">
+            {pick(locale, { en: 'Finish', es: 'Acabado', zh: '名片配色' })}
           </span>
           {THEME_ORDER.map((tid) => {
             const spec = CALLING_CARD_THEMES[tid];
@@ -724,16 +748,25 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                 onClick={() => {
                   setActiveTheme(tid);
                   if (editing) setFormTheme(tid);
+                  if (livePreviewDraft) {
+                    handleUpdateLivePreviewDraft({ ...livePreviewDraft, cardTheme: tid });
+                  }
                 }}
-                className={`px-2.5 py-0.5 rounded-full text-[11px] cursor-pointer ${
+                className={`px-2.5 py-0.5 rounded-full text-[11px] inline-flex items-center gap-1 cursor-pointer ${
                   active ? 'ft-pill-active' : 'ft-secondary hover:text-[var(--ink)]'
                 }`}
               >
-                {pick(locale, {
-                  en: spec.labelEn.split(' ')[1] || spec.labelEn,
-                  es: spec.labelEs.split(' ')[0],
-                  zh: tid === 'ivory' ? '象牙白' : tid === 'linen' ? '暖亚麻' : '曜石黑',
-                })}
+                <span
+                  className="w-2 h-2 rounded-full ring-1 ring-black/15 shrink-0"
+                  style={{ backgroundColor: spec.bg }}
+                />
+                <span>
+                  {pick(locale, {
+                    en: spec.shortEn,
+                    es: spec.shortEs,
+                    zh: spec.shortZh,
+                  })}
+                </span>
               </button>
             );
           })}
@@ -985,6 +1018,22 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
               >
                 <span>fashiontalk.app/@{profile.handle}</span>
               </span>
+
+              {activeMotifSpec && (
+                <span
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium"
+                  style={{ backgroundColor: theme.surface, color: theme.accent }}
+                >
+                  <span>{activeMotifSpec.symbol}</span>
+                  <span>
+                    {pick(locale, {
+                      en: activeMotifSpec.labelEn,
+                      es: activeMotifSpec.labelEs,
+                      zh: activeMotifSpec.labelZh,
+                    })}
+                  </span>
+                </span>
+              )}
 
               {isOwner && (
                 <button
@@ -1249,9 +1298,31 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
               </div>
             )}
 
-            {/* Social & Store Links */}
-            {socialItems.length > 0 && (
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px]">
+            {/* Social, WhatsApp Direct Inquiry & Store Links */}
+            {(whatsappDirectChatUrl || socialItems.length > 0) && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px]">
+                {whatsappDirectChatUrl && (
+                  <a
+                    href={whatsappDirectChatUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-opacity hover:opacity-90"
+                    style={{
+                      backgroundColor: isDarkCard ? 'rgba(37,211,102,0.18)' : 'rgba(30,126,72,0.12)',
+                      color: isDarkCard ? '#6CE39D' : '#19673B',
+                    }}
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>
+                      {pick(locale, {
+                        en: `WhatsApp ${whatsappDisplay || ''}`.trim(),
+                        es: `WhatsApp ${whatsappDisplay || ''}`.trim(),
+                        zh: `WhatsApp 咨询 ${whatsappDisplay || ''}`.trim(),
+                      })}
+                    </span>
+                    <ArrowUpRight className="w-3 h-3 opacity-75" />
+                  </a>
+                )}
                 {socialItems.map((item) => (
                   <a
                     key={item.label}
@@ -1268,7 +1339,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
               </div>
             )}
 
-            {/* Primary Action Row: Share Link · Export PNG (Portrait/Business) · Save Contact .vcf · Store & Bio Kit */}
+            {/* Primary Action Row: Copy Link · 1-Tap Share to WhatsApp · Export PNG · Save Contact .vcf · Store & Bio Kit */}
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
@@ -1290,6 +1361,26 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                     : pick(locale, { en: 'Copy Card Link', es: 'Copiar Enlace', zh: '复制名片链接' })}
                 </span>
               </button>
+
+              <a
+                href={whatsappShareCardUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="px-4 py-2.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-opacity hover:opacity-90 cursor-pointer"
+                style={{
+                  backgroundColor: '#1E7E48',
+                  color: '#FFFFFF',
+                }}
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>
+                  {pick(locale, {
+                    en: 'Send to WhatsApp',
+                    es: 'Enviar a WhatsApp',
+                    zh: '一键发 WhatsApp',
+                  })}
+                </span>
+              </a>
 
               {/* Dual-Format PNG Export Pill */}
               <div
@@ -1677,7 +1768,19 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div>
+                <label className="block text-[10.5px] font-medium uppercase text-[#19673B] mb-1">
+                  WhatsApp
+                </label>
+                <input
+                  type="tel"
+                  value={formWhatsapp}
+                  onChange={(e) => setFormWhatsapp(e.target.value)}
+                  placeholder="+33 6 12 34 56 78"
+                  className="w-full px-3.5 py-2 rounded-xl bg-white ring-1 ring-[#19673B]/20 text-xs text-[#111111] focus:outline-none"
+                />
+              </div>
               <div>
                 <label className="block text-[10.5px] font-medium uppercase text-[#6B6860] mb-1">
                   Instagram
@@ -1772,7 +1875,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] font-medium uppercase tracking-wider text-[#6B6860]">
                   {pick(locale, { en: 'Signature Tone', es: 'Tono Firma', zh: '主色调' })}
                 </span>
@@ -1788,6 +1891,35 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                     aria-label={`Select accent tone ${hex}`}
                   />
                 ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-[#6B6860]">
+                  {pick(locale, { en: 'Crest', es: 'Insignia', zh: '装饰徽章' })}
+                </span>
+                {MOTIF_ORDER.map((mid) => {
+                  const mSpec = CALLING_CARD_MOTIFS[mid];
+                  const active = formMotif === mid;
+                  return (
+                    <button
+                      key={mid}
+                      type="button"
+                      onClick={() => setFormMotif(mid)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] cursor-pointer ${
+                        active
+                          ? 'bg-[#111111] text-white font-medium'
+                          : 'bg-[#EFECE5] text-[#3A3630] hover:bg-[#E4DFD4]'
+                      }`}
+                    >
+                      {mSpec.symbol}{' '}
+                      {pick(locale, {
+                        en: mSpec.labelEn,
+                        es: mSpec.labelEs,
+                        zh: mSpec.labelZh,
+                      })}
+                    </button>
+                  );
+                })}
               </div>
 
               <label className="inline-flex items-center gap-2 text-xs text-[#4A4740] cursor-pointer">

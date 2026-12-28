@@ -234,7 +234,9 @@ export async function verifyOtpInConvex(params: {
     bio?: string;
     specialty?: string;
     location?: string;
-    cardTheme?: 'ivory' | 'noir' | 'linen';
+    cardTheme?: 'ivory' | 'noir' | 'linen' | 'sakura' | 'emerald';
+    cardMotif?: 'ribbon' | 'shears' | 'sparkle' | 'monogram';
+    whatsapp?: string;
     avatarHex?: string;
     instagram?: string;
     website?: string;
@@ -309,7 +311,9 @@ export async function updateDesignerProfileInConvex(
     specialty: string;
     avatarHex: string;
     avatarImageUrl: string;
-    cardTheme: 'ivory' | 'noir' | 'linen';
+    cardTheme: 'ivory' | 'noir' | 'linen' | 'sakura' | 'emerald';
+    cardMotif: 'ribbon' | 'shears' | 'sparkle' | 'monogram';
+    whatsapp: string;
     website: string;
     instagram: string;
     tiktok: string;

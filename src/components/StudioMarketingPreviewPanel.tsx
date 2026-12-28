@@ -27,6 +27,9 @@ import {
   buildStudioBioCopy,
   buildStudioShopifyScriptTag,
   buildStudioStoreEmbedCode,
+  buildWhatsAppShareCardUrl,
+  CALLING_CARD_THEME_ORDER,
+  CALLING_CARD_THEMES,
 } from '../engine/callingCardKit';
 import {
   buildCardPreviewShareUrl,
@@ -41,7 +44,6 @@ import {
 import { evaluateGarmentFit } from '../engine/fitPhysics';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import {
-  CallingCardTheme,
   DesignerProfile,
   FashionDesign,
   Locale,
@@ -476,23 +478,32 @@ export const StudioMarketingPreviewPanel: React.FC<StudioMarketingPreviewPanelPr
               })}
               className="flex-1 rounded-xl ft-card px-3 py-2 text-xs focus:outline-none"
             />
-            <div className="flex items-center gap-1.5 shrink-0">
-              {(['ivory', 'linen', 'noir'] as CallingCardTheme[]).map((th) => (
-                <button
-                  key={th}
-                  type="button"
-                  onClick={() => updateDraftField({ cardTheme: th })}
-                  className={`px-3 py-1.5 rounded-full text-[11px] cursor-pointer ${
-                    activeDraft.cardTheme === th ? 'ft-pill-active' : 'ft-card'
-                  }`}
-                >
-                  {pick(locale, {
-                    en: th === 'ivory' ? 'Ivory' : th === 'linen' ? 'Linen' : 'Noir',
-                    es: th === 'ivory' ? 'Marfil' : th === 'linen' ? 'Lino' : 'Noir',
-                    zh: th === 'ivory' ? '象牙白' : th === 'linen' ? '暖亚麻' : '曜石黑',
-                  })}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {CALLING_CARD_THEME_ORDER.map((th) => {
+                const tSpec = CALLING_CARD_THEMES[th];
+                return (
+                  <button
+                    key={th}
+                    type="button"
+                    onClick={() => updateDraftField({ cardTheme: th })}
+                    className={`px-2.5 py-1.5 rounded-full text-[11px] inline-flex items-center gap-1 cursor-pointer ${
+                      activeDraft.cardTheme === th ? 'ft-pill-active' : 'ft-card'
+                    }`}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full ring-1 ring-black/15"
+                      style={{ backgroundColor: tSpec.bg }}
+                    />
+                    <span>
+                      {pick(locale, {
+                        en: tSpec.shortEn,
+                        es: tSpec.shortEs,
+                        zh: tSpec.shortZh,
+                      })}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -650,6 +661,22 @@ export const StudioMarketingPreviewPanel: React.FC<StudioMarketingPreviewPanelPr
                     : pick(locale, { en: 'Copy Launch Post', es: 'Copiar Post', zh: '复制社媒官宣文案' })}
                 </span>
               </button>
+
+              <a
+                href={buildWhatsAppShareCardUrl(profile, shareUrl, locale)}
+                target="_blank"
+                rel="noreferrer"
+                className="sm:col-span-2 px-4 py-2.5 rounded-full bg-[#1E7E48] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>
+                  {pick(locale, {
+                    en: 'Send Card Link to WhatsApp ↗',
+                    es: 'Enviar Enlace por WhatsApp ↗',
+                    zh: '一键把名片链接发到 WhatsApp ↗',
+                  })}
+                </span>
+              </a>
 
               <button
                 type="button"

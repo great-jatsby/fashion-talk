@@ -1,12 +1,21 @@
 import { pick } from '../data/i18n';
 import { getLocalizedDesignerBio } from '../data/lookLocalization';
-import { CallingCardTheme, DesignerProfile, FashionDesign, Locale } from '../types/fashion';
+import {
+  CallingCardMotif,
+  CallingCardTheme,
+  DesignerProfile,
+  FashionDesign,
+  Locale,
+} from '../types/fashion';
 
 export interface CallingCardThemeSpec {
   id: CallingCardTheme;
   labelEn: string;
   labelEs: string;
   labelZh: string;
+  shortEn: string;
+  shortEs: string;
+  shortZh: string;
   bg: string;
   surface: string;
   ink: string;
@@ -14,7 +23,17 @@ export interface CallingCardThemeSpec {
   border: string;
   accent: string;
   swatchBg: string;
+  outerCanvasBg: string;
+  isDark: boolean;
 }
+
+export const CALLING_CARD_THEME_ORDER: readonly CallingCardTheme[] = [
+  'ivory',
+  'linen',
+  'sakura',
+  'noir',
+  'emerald',
+] as const;
 
 export const CALLING_CARD_THEMES: Record<CallingCardTheme, CallingCardThemeSpec> = {
   ivory: {
@@ -22,6 +41,9 @@ export const CALLING_CARD_THEMES: Record<CallingCardTheme, CallingCardThemeSpec>
     labelEn: 'Gallery Ivory',
     labelEs: 'Marfil Galería',
     labelZh: '画廊象牙白',
+    shortEn: 'Ivory',
+    shortEs: 'Marfil',
+    shortZh: '象牙白',
     bg: '#FFFFFF',
     surface: '#F6F4EF',
     ink: '#111111',
@@ -29,25 +51,17 @@ export const CALLING_CARD_THEMES: Record<CallingCardTheme, CallingCardThemeSpec>
     border: 'rgba(17,17,17,0.08)',
     accent: '#B54332',
     swatchBg: '#FCFBFA',
-  },
-  noir: {
-    id: 'noir',
-    labelEn: 'Editorial Noir',
-    labelEs: 'Noir Editorial',
-    labelZh: '曜石秀场黑',
-    bg: '#141413',
-    surface: '#1F1E1C',
-    ink: '#FAF9F6',
-    muted: '#B5B0A6',
-    border: 'rgba(250,249,246,0.12)',
-    accent: '#E06D58',
-    swatchBg: '#191816',
+    outerCanvasBg: '#EFECE5',
+    isDark: false,
   },
   linen: {
     id: 'linen',
     labelEn: 'Warm Linen',
     labelEs: 'Lino Cálido',
     labelZh: '暖绒亚麻',
+    shortEn: 'Linen',
+    shortEs: 'Lino',
+    shortZh: '暖亚麻',
     bg: '#F4EFE6',
     surface: '#EAE3D6',
     ink: '#1A1815',
@@ -55,8 +69,175 @@ export const CALLING_CARD_THEMES: Record<CallingCardTheme, CallingCardThemeSpec>
     border: 'rgba(26,24,21,0.09)',
     accent: '#9E3A2A',
     swatchBg: '#FAF7F1',
+    outerCanvasBg: '#EAE3D6',
+    isDark: false,
+  },
+  sakura: {
+    id: 'sakura',
+    labelEn: 'Sakura Silk',
+    labelEs: 'Seda Sakura',
+    labelZh: '樱粉真丝',
+    shortEn: 'Sakura',
+    shortEs: 'Sakura',
+    shortZh: '樱粉丝',
+    bg: '#FDF5F6',
+    surface: '#F6E8EA',
+    ink: '#241619',
+    muted: '#785B61',
+    border: 'rgba(184,59,94,0.14)',
+    accent: '#B83B5E',
+    swatchBg: '#FFF9FA',
+    outerCanvasBg: '#F4E3E6',
+    isDark: false,
+  },
+  noir: {
+    id: 'noir',
+    labelEn: 'Editorial Noir',
+    labelEs: 'Noir Editorial',
+    labelZh: '曜石秀场黑',
+    shortEn: 'Noir',
+    shortEs: 'Noir',
+    shortZh: '曜石黑',
+    bg: '#141413',
+    surface: '#1F1E1C',
+    ink: '#FAF9F6',
+    muted: '#B5B0A6',
+    border: 'rgba(250,249,246,0.12)',
+    accent: '#E06D58',
+    swatchBg: '#191816',
+    outerCanvasBg: '#0C0C0B',
+    isDark: true,
+  },
+  emerald: {
+    id: 'emerald',
+    labelEn: 'Salon Emerald',
+    labelEs: 'Esmeralda Salón',
+    labelZh: '松石高定绿',
+    shortEn: 'Emerald',
+    shortEs: 'Esmeralda',
+    shortZh: '松石绿',
+    bg: '#13231E',
+    surface: '#1B312A',
+    ink: '#F5F2EB',
+    muted: '#A8BDB5',
+    border: 'rgba(245,242,235,0.14)',
+    accent: '#DFA75E',
+    swatchBg: '#172A24',
+    outerCanvasBg: '#0C1714',
+    isDark: true,
   },
 };
+
+export interface CallingCardMotifSpec {
+  id: CallingCardMotif;
+  symbol: string;
+  labelEn: string;
+  labelEs: string;
+  labelZh: string;
+}
+
+export const CALLING_CARD_MOTIFS: Record<CallingCardMotif, CallingCardMotifSpec> = {
+  ribbon: {
+    id: 'ribbon',
+    symbol: '୨୧',
+    labelEn: 'Couture Bow',
+    labelEs: 'Lazo Couture',
+    labelZh: '高定丝带结',
+  },
+  shears: {
+    id: 'shears',
+    symbol: '✂',
+    labelEn: 'Tailor Shears',
+    labelEs: 'Tijeras Sastre',
+    labelZh: '裁缝金剪',
+  },
+  sparkle: {
+    id: 'sparkle',
+    symbol: '✦',
+    labelEn: 'Atelier Star',
+    labelEs: 'Estrella Atelier',
+    labelZh: '缪斯星芒',
+  },
+  monogram: {
+    id: 'monogram',
+    symbol: '◈',
+    labelEn: 'Wax Seal',
+    labelEs: 'Sello Atelier',
+    labelZh: '火漆印章',
+  },
+};
+
+export function isValidCallingCardTheme(val: unknown): val is CallingCardTheme {
+  return (
+    val === 'ivory' ||
+    val === 'linen' ||
+    val === 'noir' ||
+    val === 'sakura' ||
+    val === 'emerald'
+  );
+}
+
+export function isValidCallingCardMotif(val: unknown): val is CallingCardMotif {
+  return val === 'ribbon' || val === 'shears' || val === 'sparkle' || val === 'monogram';
+}
+
+/**
+ * Sanitizes any user-entered WhatsApp phone string (`"+33 6 12-34-56-78"`, `"https://wa.me/85291234567"`, etc.)
+ * into clean international E.164 digits (`7..15` ASCII digits, no leading `+` or `00`), or `undefined` if invalid.
+ * Strictly immune to `javascript:`, HTML attributes, or vCard newline injection.
+ */
+export function sanitizeWhatsAppDigits(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw
+    .trim()
+    .replace(/^https?:\/\/(?:api\.whatsapp\.com\/send\?phone=|wa\.me\/)/i, '')
+    .split(/[?&/#]/)[0];
+  const digitsOnly = trimmed.replace(/\D+/g, '').replace(/^00+/, '');
+  if (digitsOnly.length < 7 || digitsOnly.length > 15) return undefined;
+  return digitsOnly;
+}
+
+export function formatWhatsAppDisplay(raw?: string | null): string | null {
+  const digits = sanitizeWhatsAppDigits(raw);
+  return digits ? `+${digits}` : null;
+}
+
+/**
+ * Builds a 1-tap client-to-studio WhatsApp inquiry link (`https://wa.me/<digits>?text=...`)
+ * rendered directly on a studio's Digital Calling Card.
+ */
+export function buildWhatsAppDirectChatUrl(
+  whatsappRaw: string | undefined,
+  studioName: string,
+  cardUrl: string,
+  locale: Locale = 'en',
+): string | null {
+  const digits = sanitizeWhatsAppDigits(whatsappRaw);
+  if (!digits) return null;
+  const msg = pick(locale, {
+    en: `Hi ${studioName}, I viewed your digital studio card (${cardUrl}) and would love to inquire about sizing / custom pieces.`,
+    es: `Hola ${studioName}, vi tu tarjeta digital (${cardUrl}) y me gustaría consultar sobre tallas / piezas a medida.`,
+    zh: `你好 ${studioName}，我看到了你的数字工作室名片（${cardUrl}），想咨询尺码与定制细节。`,
+  });
+  return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+}
+
+/**
+ * Builds a 1-tap WhatsApp broadcast link (`https://wa.me/?text=...`) so a designer or boutique owner
+ * can immediately share their decorated Digital Calling Card link to any WhatsApp chat, group, or Status.
+ */
+export function buildWhatsAppShareCardUrl(
+  profile: Pick<DesignerProfile, 'displayName' | 'specialty' | 'location'>,
+  cardUrl: string,
+  locale: Locale = 'en',
+): string {
+  const msg = pick(locale, {
+    en: `${profile.displayName} · ${profile.specialty} (${profile.location})\nDigital Studio Card & Height-Fit Lookbook → ${cardUrl}`,
+    es: `${profile.displayName} · ${profile.specialty} (${profile.location})\nTarjeta Digital y Lookbook con Guía de Altura → ${cardUrl}`,
+    zh: `${profile.displayName} · ${profile.specialty}（${profile.location}）\n工作室数字名片与身高实测画册 👉 ${cardUrl}`,
+  });
+  return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
 
 export interface StudioPaletteDot {
   hex: string;
@@ -124,9 +305,11 @@ export function buildStudioVCard(
   const cleanSite = siteUrl.replace(/\/+$/, '');
   const cardUrl = `${cleanSite}/@${profile.handle}`;
   const bio = getLocalizedDesignerBio(profile, locale);
+  const waDigits = sanitizeWhatsAppDigits(profile.whatsapp);
   const noteParts = [
     `${profile.specialty} · ${profile.location}`,
     bio,
+    waDigits ? `WhatsApp: +${waDigits}` : '',
     profile.instagram ? `Instagram: ${profile.instagram}` : '',
     profile.tiktok ? `TikTok: ${profile.tiktok}` : '',
     profile.xHandle ? `X: ${profile.xHandle}` : '',
@@ -144,6 +327,9 @@ export function buildStudioVCard(
     `URL;TYPE=WORK:${cardUrl}`,
   ];
 
+  if (waDigits) {
+    lines.push(`TEL;TYPE=CELL:+${waDigits}`);
+  }
   if (profile.website && /^https?:\/\//i.test(profile.website.trim())) {
     lines.push(`URL:${profile.website.trim()}`);
   }
@@ -154,7 +340,7 @@ export function buildStudioVCard(
 }
 
 /**
- * Generates clean, ready-to-paste Instagram / TikTok / X bio text pointing to the studio card.
+ * Generates clean, ready-to-paste Instagram / TikTok / X / WhatsApp bio text pointing to the studio card.
  */
 export function buildStudioBioCopy(
   profile: DesignerProfile,

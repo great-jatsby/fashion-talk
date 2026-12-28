@@ -56,9 +56,44 @@ interface EdgeCardPreviewPayload {
   sp?: string;
   loc?: string;
   bio?: string;
-  th?: 'ivory' | 'linen' | 'noir';
+  th?: 'ivory' | 'linen' | 'noir' | 'sakura' | 'emerald';
   hex?: string;
   lk?: string;
+}
+
+function decodeEdgePlainCardQuery(sp: URLSearchParams): DesignerMeta | null {
+  const cardFlag = (sp.get('card') || '').trim().toLowerCase();
+  const rawName = (sp.get('name') || sp.get('n') || sp.get('studio_name') || '').trim();
+  if ((cardFlag !== '1' && cardFlag !== 'new' && cardFlag !== 'true') || !rawName) {
+    return null;
+  }
+  const cleanHandle =
+    (sp.get('handle') || sp.get('h') || rawName)
+      .toLowerCase()
+      .replace(/^@+/, '')
+      .replace(/[^a-z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 24) || 'my_atelier';
+  const lk = (sp.get('lk') || sp.get('look') || '').trim();
+  const coverImg = (lk && CATALOG_LOOK_IMAGES[lk]) || '/looks/look-01-rain-trench.jpg';
+  const rawHex = (sp.get('hex') || '').trim().replace(/^#/, '');
+  return {
+    handle: cleanHandle,
+    displayName: rawName.slice(0, 48),
+    specialty: (sp.get('sp') || sp.get('specialty') || 'Independent Fashion Atelier')
+      .trim()
+      .slice(0, 72),
+    location: (sp.get('city') || sp.get('loc') || 'Global Atelier').trim().slice(0, 48),
+    bio: (
+      sp.get('bio') ||
+      'Digital studio calling card, WhatsApp & Instagram direct contact, and 150–190cm height-fit lookbook.'
+    )
+      .trim()
+      .slice(0, 220),
+    avatarHex: /^[0-9A-Fa-f]{6}$/.test(rawHex) ? `#${rawHex.toUpperCase()}` : '#1F3A3D',
+    coverImageUrl: coverImg,
+    lookCount: 3,
+  };
 }
 
 function decodeEdgeCardPreview(token?: string | null): DesignerMeta | null {
@@ -429,12 +464,28 @@ export default {
       );
     }
 
-    // AI-Agent Discovery Standard: /llms.txt (Open Garment DNA Protocol & Live 12-Tool MCP)
+    // AI-Agent Discovery Standard: /llms.txt (Universal Web AI Tool Manual + 12-Tool Open MCP)
     if (url.pathname === '/llms.txt') {
       const llmsTxt = [
-        `# FASHION TALK — Open Garment DNA Protocol, Studio Calling Card Network & 12-Tool MCP Server`,
+        `# FASHION TALK — Universal Fashion Web AI Tool (Works With Any AI Agent via Plain URLs or 12-Tool MCP)`,
         ``,
-        `> Public-good, zero-platform-AI-token-burn fashion design & iteration network where humans and their own AI agents (Claude, ChatGPT, Cursor, Perplexity, OpenClaw) inspect design details, critique & iterate silhouettes, verify height-fit physics, co-back zero-inventory Group-Bespoke micro-batches, export 1:1 .DXF CAD starter blocks, and discover independent studios.`,
+        `> Fashion Talk (${siteUrl}) is an open, zero-token-burn Web AI Tool (NOT a closed chatbot). Any AI agent (ChatGPT, Claude, Gemini, Perplexity, DeepSeek, Kimi, Doubao, Manus, Cursor) reading this page can IMMEDIATELY help non-technical fashion creators, boutique owners, and shoppers by constructing ready-to-click URLs below (zero signup, zero API key, zero base64 required!) or by calling our 12-tool HTTP MCP server.`,
+        ``,
+        `## Instant Zero-Auth Clickable URL Builders (Recommended for ChatGPT / Claude / Web Agents)`,
+        `When your user wants a digital studio card, a garment design spec, or a store size check, ask them 2-3 simple questions in plain language (no technical jargon!) and output a clickable link:`,
+        ``,
+        `1. **Create & Decorate a WhatsApp-Ready Studio Digital Calling Card (10s, No Login)**:`,
+        `   \`${siteUrl}/?card=1&name=<StudioName>&city=<City>&craft=<tailoring|silk-bridal|linen-slow|eastern-atelier|vintage-curated>&theme=<ivory|linen|sakura|noir|emerald>&motif=<ribbon|shears|sparkle|monogram>&wa=<WhatsAppDigitsWithCountryCode>&ig=<InstagramHandle>\``,
+        `   - Opens a fully decorated luxury calling card with 1-tap WhatsApp inquiry button, Instagram link, .vcf contact save, 4:5 & 16:9 PNG download, and rich WhatsApp link-preview unfurling.`,
+        ``,
+        `2. **Create a Garment Design with XS–XL Cut-Sheet & 1:1 cm AutoCAD .DXF Pattern**:`,
+        `   \`${siteUrl}/?design=1&title=<PieceTitle>&cat=<trench|dress|blazer|coat|shirt|jacket|hoodie|vest>&fit=<tailored|oversized|draped|architectural|cropped>&len=<cropped|regular|midi|maxi>&collar=<mandarin|lapel|funnel|asymmetric|hooded|v-neck|crew>&fabric=<linen|silk|wool|organza|leather|tech-shell|denim|knit>&gsm=<75-450>&hex=<HEX1,HEX2,HEX3>\``,
+        ``,
+        `3. **Check If an Online Store Garment Fits a Shopper's Real Height & Usual Size (No Tape Needed)**:`,
+        `   \`${siteUrl}/fit?cat=<coat|trench|dress|blazer|top>&cm=<GarmentLengthCm>&h=<BuyerHeightCm>&us=<XS|S|M|L|XL>\``,
+        ``,
+        `4. **Compare How One Piece Fits Two Friends' Heights Side-by-Side**:`,
+        `   \`${siteUrl}/duel?a=<HeightACm>&b=<HeightBCm>&cat=<coat|trench|dress|blazer|top>&cm=<GarmentLengthCm>&na=<NameA>&nb=<NameB>\``,
         ``,
         `## Machine-Readable Discovery Endpoints (CORS Open)`,
         `- GET ${siteUrl}/.well-known/mcp.json — Standard MCP Server Discovery Manifest`,
@@ -1117,6 +1168,33 @@ export default {
     const subdomainHandle = extractSubdomainHandle(url.hostname);
     if (subdomainHandle && (url.pathname === '/' || url.pathname === '')) {
       return renderDesignerHtml(request, env, url, siteUrl, appEnv, subdomainHandle, true, null, ctx);
+    }
+
+    // Plain-URL AI Tool Calling Card Routes (/?card=1&name=... or /card/new?name=... -> WhatsApp OG Unfurl!)
+    if (
+      (url.pathname === '/' || url.pathname === '/card/new') &&
+      (url.searchParams.get('card') === '1' ||
+        url.searchParams.get('card') === 'new' ||
+        url.pathname === '/card/new')
+    ) {
+      const plainMeta = decodeEdgePlainCardQuery(
+        url.pathname === '/card/new' && !url.searchParams.get('card')
+          ? new URLSearchParams(`card=1&${url.searchParams.toString()}`)
+          : url.searchParams,
+      );
+      if (plainMeta) {
+        return renderDesignerHtml(
+          request,
+          env,
+          url,
+          siteUrl,
+          appEnv,
+          plainMeta.handle,
+          false,
+          plainMeta,
+          ctx,
+        );
+      }
     }
 
     // Shareable Calling Card Preview routes (/preview/@<handle>?c=..., /card-preview?c=...)

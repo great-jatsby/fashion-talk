@@ -557,7 +557,13 @@ describe('Visual Director & Zero-Backend Share Codecs', () => {
     expect(embed).toContain('<iframe');
     expect(embed).toContain('https://fashiontalk.app/embed/look/ft-001-rain-night-trench');
 
-    expect(Object.keys(CALLING_CARD_THEMES)).toEqual(['ivory', 'noir', 'linen']);
+    expect(Object.keys(CALLING_CARD_THEMES)).toEqual([
+      'ivory',
+      'linen',
+      'sakura',
+      'noir',
+      'emerald',
+    ]);
   });
 
   it('normalizes fault-tolerant routes, sanitizes external URLs, adapts museum stage mats, and builds AI critique prompts', () => {

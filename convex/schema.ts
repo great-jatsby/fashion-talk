@@ -98,7 +98,24 @@ export default defineSchema({
     avatarHex: v.string(),
     avatarImageUrl: v.optional(v.string()),
     avatarStorageId: v.optional(v.id('_storage')),
-    cardTheme: v.optional(v.union(v.literal('ivory'), v.literal('noir'), v.literal('linen'))),
+    cardTheme: v.optional(
+      v.union(
+        v.literal('ivory'),
+        v.literal('noir'),
+        v.literal('linen'),
+        v.literal('sakura'),
+        v.literal('emerald'),
+      ),
+    ),
+    cardMotif: v.optional(
+      v.union(
+        v.literal('ribbon'),
+        v.literal('shears'),
+        v.literal('sparkle'),
+        v.literal('monogram'),
+      ),
+    ),
+    whatsapp: v.optional(v.string()),
     website: v.optional(v.string()),
     instagram: v.optional(v.string()),
     tiktok: v.optional(v.string()),

@@ -642,7 +642,7 @@ export async function renderDesignerCallingCard(
     if (!ctx) throw new Error('Canvas 2D context unavailable');
 
     // Outer ambient frame
-    ctx.fillStyle = themeId === 'noir' ? '#0C0C0B' : '#EFECE5';
+    ctx.fillStyle = theme.outerCanvasBg;
     ctx.fillRect(0, 0, width, height);
 
     const pad = 42;
@@ -773,7 +773,7 @@ export async function renderDesignerCallingCard(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context unavailable');
 
-  ctx.fillStyle = themeId === 'noir' ? '#0C0C0B' : '#EFECE5';
+  ctx.fillStyle = theme.outerCanvasBg;
   ctx.fillRect(0, 0, width, height);
 
   const pad = 44;

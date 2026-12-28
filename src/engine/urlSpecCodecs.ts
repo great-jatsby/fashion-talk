@@ -509,3 +509,35 @@ export function parseDuelSpecFromSearch(search: string): BestieDuelSpec | null {
     nameB: sp.get('nb') ?? undefined,
   });
 }
+
+// ---------------------------------------------------------------------------
+// 5. Plain-URL AI Tool Action Link Peekers (Zero Heavy Catalog Dependencies)
+// ---------------------------------------------------------------------------
+
+export function peekPlainCardHandleFromSearch(search: string): string | null {
+  const sp = new URLSearchParams(search || '');
+  const cardFlag = (sp.get('card') || '').trim().toLowerCase();
+  const rawName = (sp.get('name') || sp.get('n') || sp.get('studio_name') || '').trim();
+  const rawHandle = (sp.get('handle') || sp.get('h') || '').trim();
+  if (cardFlag !== '1' && cardFlag !== 'new' && cardFlag !== 'true') {
+    return null;
+  }
+  const basis = (rawHandle || rawName)
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24)
+    .replace(/^_+|_+$/g, '');
+  if (!basis) return 'my_atelier';
+  return basis.length < 3 ? `${basis}_atelier`.slice(0, 24) : basis;
+}
+
+export function hasPlainDesignQueryInSearch(search: string): boolean {
+  const sp = new URLSearchParams(search || '');
+  const flag = (sp.get('design') || '').trim().toLowerCase();
+  if (flag !== '1' && flag !== 'new' && flag !== 'true') return false;
+  return Boolean((sp.get('title') || sp.get('t') || sp.get('cat') || sp.get('category') || '').trim());
+}

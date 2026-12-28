@@ -9,6 +9,7 @@ import {
   Play,
   Plus,
   Search,
+  Sparkles,
   Upload,
   Volume2,
   VolumeX,
@@ -44,7 +45,7 @@ import {
   UserFitProfile,
 } from '../types/fashion';
 import { AiCoutureShowcase } from './AiCoutureShowcase';
-import { CapsuleTriptychIcon, TailorRuleIcon } from './AtelierIcons';
+import { CapsuleTriptychIcon, TailorRuleIcon, WovenLabelIcon } from './AtelierIcons';
 import { GarmentImage } from './GarmentImage';
 import type { PhotoCreationPayload } from './NewDesignModal';
 import type { SupportModalFocus } from './SupportProjectModal';
@@ -788,425 +789,166 @@ export const LivingStage: React.FC<LivingStageProps> = ({
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-8 lg:gap-10 items-center">
         <div className="lg:col-span-5 space-y-4 sm:space-y-5">
           <div className="space-y-2 sm:space-y-3">
+            <span className="inline-flex items-center gap-1.5 font-mono-tech text-[10.5px] uppercase tracking-[0.16em] text-[var(--signal-vermilion)]">
+              <WovenLabelIcon className="w-3.5 h-3.5" />
+              {pick(locale, {
+                en: 'WEB AI TOOL · BROWSER OR ANY AI AGENT',
+                es: 'HERRAMIENTA WEB IA · NAVEGADOR O CUALQUIER IA',
+                zh: '时尚 WEB AI 工具 · 免技术点选即用，或交由任意 AI 调用',
+              })}
+            </span>
             <h1
               className="font-couture font-medium tracking-[-0.024em] leading-[1.04]"
-              style={{ fontSize: 'clamp(2.05rem, 6.2vw, 3.75rem)' }}
+              style={{ fontSize: 'clamp(2.05rem, 6.2vw, 3.65rem)' }}
             >
               {pick(locale, {
                 en: (
                   <>
-                    See every design detail.{' '}
+                    See every cut.{' '}
                     <span className="italic font-normal text-[var(--signal-vermilion)]">
-                      Make it yours.
+                      Share your studio.
                     </span>
                   </>
                 ),
                 es: (
                   <>
-                    Entiende cada detalle.{' '}
+                    Entiende cada corte.{' '}
                     <span className="italic font-normal text-[var(--signal-vermilion)]">
-                      Hazlo tuyo.
+                      Comparte tu estudio.
                     </span>
                   </>
                 ),
                 zh: (
                   <>
-                    看懂每一处剪裁，
-                    <span className="text-[var(--signal-vermilion)]">用你的 AI 改出专属版。</span>
+                    看清每一处剪裁，
+                    <span className="text-[var(--signal-vermilion)]">十秒装扮工作室名片。</span>
                   </>
                 ),
               })}
             </h1>
 
-            <p className="text-[13.5px] sm:text-[15px] ft-secondary leading-relaxed max-w-[44ch]">
+            <p className="text-[13.5px] sm:text-[14.5px] ft-secondary leading-relaxed max-w-[44ch]">
               {pick(locale, {
-                en: 'Inspect real cuts, paste any store size chart, or drop a photo — zero signup required.',
-                es: 'Inspecciona cada corte, pega cualquier guía de tallas o suelta una foto sin registro.',
-                zh: '免登录即用：看清剪裁落点、直接粘贴任意网店尺码表，或拖入/⌘V 粘贴穿搭图改款。',
+                en: 'No typing or tech skills needed: tap to get a WhatsApp-ready studio card, create garment specs from a photo, or check any store size.',
+                es: 'Sin tecnicismos ni escribir: crea tu tarjeta para WhatsApp, diseña desde una foto o mide cualquier talla de tienda.',
+                zh: '无需懂技术、不用敲复杂指令：点选标签即可拿到可发 WhatsApp 的工作室数字名片、传图做设计，或实测网购尺码。',
               })}
             </p>
           </div>
 
-          {/* Universal Zero-Restriction Magic Omnibox */}
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-2">
-              <div
-                onPointerEnter={() => void ensureOmniboxAssistantLoaded()}
-                className="flex-1 flex items-center gap-2 rounded-full ft-card px-3.5 sm:px-4 py-2 sm:py-2.5 focus-within:ring-2 focus-within:ring-[var(--pill-active-ring)] transition-all min-w-0"
+          {/* 3 Self-Explanatory Zero-Typing Human Entry Cards (Replaces intimidating multi-syntax CLI Omnibox!) */}
+          <div className="space-y-2">
+            {onOpenQuickLaunch && (
+              <button
+                type="button"
+                onPointerEnter={() => prefetchChunk('quickstart')}
+                onClick={() => onOpenQuickLaunch('preview')}
+                className="w-full px-4 py-3 rounded-2xl ft-btn-primary text-left flex items-center justify-between gap-3 cursor-pointer shadow-sm group"
               >
-                <Search className="w-4 h-4 ft-muted shrink-0" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onFocus={() => void ensureOmniboxAssistantLoaded()}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  onPaste={(e) => {
-                    const clip = e.clipboardData?.getData('text/plain');
-                    // Preserve multi-line/tab table pastes that HTML5 <input type="text"> would strip!
-                    if (clip && /[\r\n\t]/.test(clip)) {
-                      e.preventDefault();
-                      setSearchQuery(clip);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && omniboxIntent.kind === 'search-or-create' && filteredGallery.length === 0) {
-                      const base = feedLooks[0];
-                      if (base && omniboxIntent.rawPrompt) {
-                        prefetchChunk('studio-workbench');
-                        void onSpeakEdit(omniboxIntent.rawPrompt, base, true);
-                      }
-                    }
-                  }}
-                  placeholder={pick(locale, {
-                    en: 'Search, paste store size (124cm coat), type 158cm, or @studio…',
-                    es: 'Busca, pega talla (124cm abrigo), escribe 158cm o @estudio…',
-                    zh: '搜款式、直接贴尺码（衣长124）、输身高 158cm 或 @名片…',
-                  })}
-                  className="flex-1 bg-transparent text-[13px] sm:text-[13.5px] placeholder:text-[var(--ink-muted)] focus:outline-none min-w-0"
-                  aria-label="Universal search, store size-chart verdict, height calibration, or studio lookup"
-                />
-                {searchQuery ? (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="w-6 h-6 rounded-full ft-wash ft-muted flex items-center justify-center cursor-pointer shrink-0"
-                    aria-label="Clear search"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                ) : (
-                  <kbd className="hidden sm:inline-flex items-center justify-center w-5 h-5 rounded-md ft-wash text-[10px] font-medium ft-muted">
-                    /
-                  </kbd>
-                )}
-              </div>
+                <div className="min-w-0">
+                  <div className="text-[13.5px] font-semibold leading-snug flex items-center gap-2">
+                    <WovenLabelIcon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">
+                      {pick(locale, {
+                        en: 'Get My Studio Card (10s · WhatsApp Ready)',
+                        es: 'Crear Mi Tarjeta de Estudio (10s · WhatsApp)',
+                        zh: '10 秒领工作室数字名片（直发 WhatsApp / IG）',
+                      })}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] opacity-80 truncate mt-0.5">
+                    {pick(locale, {
+                      en: 'Tap theme & style chips, get an instant link — zero signup',
+                      es: 'Elige color y estilo con 1 toque, enlace al instante sin registro',
+                      zh: '免登录 · 点选配色与徽章即拿专属链接，一键转发客户',
+                    })}
+                  </p>
+                </div>
+                <ArrowUpRight className="w-4 h-4 shrink-0 opacity-85 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+              </button>
+            )}
 
-              {onOpenQuickLaunch && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onPointerEnter={() => prefetchChunk('new-design')}
+                onClick={() => setNewDesignOpen(true)}
+                disabled={isGenerating}
+                className="px-3.5 py-3 rounded-2xl ft-card hover:border-[var(--ink)] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors group"
+              >
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold leading-snug inline-flex items-center gap-1.5">
+                    {isGenerating ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5 text-[var(--signal-vermilion)] shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {pick(locale, {
+                        en: 'Design from Photo / Chips',
+                        es: 'Diseñar con Foto / Chips',
+                        zh: '传图 / 点标签做设计',
+                      })}
+                    </span>
+                  </div>
+                  <p className="text-[11px] ft-muted truncate mt-0.5">
+                    {pick(locale, {
+                      en: 'Cut-sheet & 1:1 .DXF, zero typing',
+                      es: 'Tabla XS–XL y .DXF sin escribir',
+                      zh: '免打字生成尺寸表与 1:1 纸样',
+                    })}
+                  </p>
+                </div>
+                <ArrowUpRight className="w-3.5 h-3.5 ft-muted group-hover:text-[var(--ink)] shrink-0" />
+              </button>
+
+              {onOpenStoreFitVerdict && (
                 <button
                   type="button"
-                  onClick={() => onOpenQuickLaunch('preview')}
-                  className="sm:hidden px-3 py-2 rounded-full ft-btn-primary text-[11.5px] font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  onPointerEnter={() => prefetchChunk('store-fit')}
+                  onClick={() => onOpenStoreFitVerdict()}
+                  className="px-3.5 py-3 rounded-2xl ft-card hover:border-[var(--signal-sage)] text-left flex items-center justify-between gap-2 cursor-pointer transition-colors group"
                 >
-                  <span>{pick(locale, { en: 'Start', es: '1-Clic', zh: '一键' })}</span>
-                </button>
-              )}
-
-              {onOpenDemoModal && (
-                <button
-                  type="button"
-                  onClick={onOpenDemoModal}
-                  className="sm:hidden px-2.5 py-2 rounded-full ft-pill-active text-[11.5px] font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                >
-                  <Play className="w-3 h-3 text-[var(--signal-vermilion)] fill-current" />
-                  <span>24s</span>
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold leading-snug inline-flex items-center gap-1.5">
+                      <TailorRuleIcon className="w-3.5 h-3.5 text-[var(--signal-sage)] shrink-0" />
+                      <span className="truncate">
+                        {pick(locale, {
+                          en: 'Check Store Size Fit',
+                          es: 'Medir Talla de Tienda',
+                          zh: '测网店尺码防退货',
+                        })}
+                      </span>
+                    </div>
+                    <p className="text-[11px] ft-muted truncate mt-0.5">
+                      {pick(locale, {
+                        en: 'Tap Usual S/M/L or 1-tap paste',
+                        es: 'Elige tu talla S/M/L o pega tabla',
+                        zh: '点常穿尺码或一键贴尺码表',
+                      })}
+                    </p>
+                  </div>
+                  <ArrowUpRight className="w-3.5 h-3.5 ft-muted group-hover:text-[var(--ink)] shrink-0" />
                 </button>
               )}
             </div>
-
-            {/* 1-Tap Zero-Typing Instant Try Micro-Chips (3 concise single-row pills, zero wrapping clutter!) */}
-            {!searchQuery && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="font-mono-tech text-[10px] uppercase tracking-[0.12em] ft-muted mr-0.5">
-                  {pick(locale, { en: 'Try:', es: 'Prueba:', zh: '点一下即测:' })}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('158cm')}
-                  className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer"
-                >
-                  158cm
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSearchQuery('XS: 104cm / S: 112cm / M: 118cm / L: 124cm wool coat')
-                  }
-                  className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer"
-                >
-                  {pick(locale, {
-                    en: 'XS–L Size Table',
-                    es: 'Tabla XS–L',
-                    zh: 'XS–L 尺码表选码',
-                  })}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('158 vs 174 coat 118cm')}
-                  className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer"
-                >
-                  {pick(locale, {
-                    en: '158 vs 174cm',
-                    es: '158 vs 174cm',
-                    zh: '158 vs 174 闺蜜同穿',
-                  })}
-                </button>
-              </div>
-            )}
-
-            {/* Instant Zero-Modal Inline Omnibox Smart Response Cards */}
-            {inlineStoreVerdict && omniboxIntent.kind === 'store-size-chart' && (
-              <div className="rounded-2xl ft-card p-3.5 border border-[var(--signal-sage)]/35 space-y-2 animate-page-enter">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold inline-flex items-center gap-1.5 text-[var(--ink)]">
-                    {inlineStoreVerdict.decision === 'buy' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[var(--signal-sage)] shrink-0" />
-                    ) : (
-                      <AlertTriangle className="w-3.5 h-3.5 text-[var(--signal-vermilion)] shrink-0" />
-                    )}
-                    <span>
-                      {inlineMultiSizeSummary
-                        ? pick(locale, {
-                            en: `★ Pick Size ${inlineMultiSizeSummary.winningSizeLabel} (${inlineMultiSizeSummary.winningRow.garmentLengthCm}cm) · ${inlineStoreVerdict.confidenceScore}% Match`,
-                            es: `★ Mejor Talla: ${inlineMultiSizeSummary.winningSizeLabel} (${inlineMultiSizeSummary.winningRow.garmentLengthCm}cm) · ${inlineStoreVerdict.confidenceScore}%`,
-                            zh: `★ 推荐选 ${inlineMultiSizeSummary.winningSizeLabel} 码（衣长 ${inlineMultiSizeSummary.winningRow.garmentLengthCm}cm）· ${inlineStoreVerdict.confidenceScore}% 契合`,
-                          })
-                        : inlineStoreVerdict.headline}
-                    </span>
-                  </span>
-                  <span className="font-mono-tech text-[10.5px] ft-muted shrink-0">
-                    {inlineStoreVerdict.spec.garmentLengthCm}cm · {inlineStoreVerdict.spec.viewerHeightCm}cm
-                  </span>
-                </div>
-                {inlineMultiSizeSummary?.sizeDriftNotice && (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--signal-ochre)]/14 text-[var(--signal-ochre)] border border-[var(--signal-ochre)]/30 text-[11px] font-medium">
-                    <AlertTriangle className="w-3 h-3 shrink-0" />
-                    <span>{inlineMultiSizeSummary.sizeDriftNotice.badge}</span>
-                  </div>
-                )}
-                {inlineMultiSizeSummary && (
-                  <div className="flex flex-wrap items-center gap-1">
-                    {inlineMultiSizeSummary.rows.map((r) => (
-                      <span
-                        key={r.sizeLabel}
-                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono-tech ${
-                          r.sizeLabel === inlineMultiSizeSummary.winningSizeLabel
-                            ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] font-semibold'
-                            : 'ft-wash ft-muted'
-                        }`}
-                      >
-                        {r.sizeLabel} {r.garmentLengthCm}cm
-                        {r.garmentHipCm ? ` · H${r.garmentHipCm}` : r.garmentBustCm ? ` · B${r.garmentBustCm}` : ''} ({r.verdict.confidenceScore}%)
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <p className="text-[11.5px] ft-secondary leading-relaxed line-clamp-2">
-                  {inlineStoreVerdict.hipNote || inlineStoreVerdict.bustNote || inlineStoreVerdict.summary}
-                </p>
-                {onOpenStoreFitVerdict && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenStoreFitVerdict(
-                        inlineMultiSizeSummary
-                          ? inlineMultiSizeSummary.winningRow.spec
-                          : omniboxIntent.spec,
-                        omniboxIntent.rawChartText,
-                      )
-                    }
-                    className="text-xs font-medium text-[var(--signal-vermilion)] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>
-                      {pick(locale, {
-                        en: 'Open Full Fit Verdict & Save 4:5 Share Card (/fit) →',
-                        es: 'Abrir Veredicto Completo y Tarjeta 4:5 (/fit) →',
-                        zh: '展开完整改衣建议与 4:5 落点对比图 (/fit) →',
-                      })}
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {inlineBestieDuel && omniboxIntent.kind === 'bestie-duel' && (
-              <div className="rounded-2xl ft-card p-3.5 border border-[var(--signal-vermilion)]/35 space-y-2 animate-page-enter">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[var(--ink)]">
-                    {inlineBestieDuel.compatibilityHeadline}
-                  </span>
-                  <span className="font-mono-tech text-[10.5px] ft-muted shrink-0">
-                    {inlineBestieDuel.spec.heightACm} vs {inlineBestieDuel.spec.heightBCm}cm
-                  </span>
-                </div>
-                <p className="text-[11.5px] ft-secondary leading-relaxed">
-                  {inlineBestieDuel.compatibilitySummary}
-                </p>
-                {onOpenBestieDuel && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenBestieDuel(inlineBestieDuel.spec)}
-                    className="text-xs font-medium text-[var(--signal-vermilion)] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>
-                      {pick(locale, {
-                        en: 'Open Interactive Bestie Duel & Save 4:5 Card (/duel) →',
-                        es: 'Abrir Duelo con Amiga y Tarjeta 4:5 (/duel) →',
-                        zh: '打开闺蜜同款对比器并导出 4:5 对比图 (/duel) →',
-                      })}
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {omniboxIntent.kind === 'tool-deep-link' && onOpenToolDeepLink && (
-              <div className="rounded-2xl ft-card p-3.5 flex items-center justify-between gap-2 text-xs animate-page-enter">
-                <span className="ft-secondary truncate">
-                  {pick(locale, {
-                    en: `Shared /${omniboxIntent.tool} link detected — open directly:`,
-                    es: `Enlace /${omniboxIntent.tool} detectado — abrir al instante:`,
-                    zh: `识别到 /${omniboxIntent.tool} 分享链接，可直接打开：`,
-                  })}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenToolDeepLink(omniboxIntent.tool, omniboxIntent.search);
-                    setSearchQuery('');
-                  }}
-                  className="px-3 py-1.5 rounded-full ft-btn-primary text-[11px] font-medium cursor-pointer shrink-0"
-                >
-                  {pick(locale, { en: 'Open Now →', es: 'Abrir →', zh: '立即打开 →' })}
-                </button>
-              </div>
-            )}
-
-            {inlineHeightPassport && omniboxIntent.kind === 'height-calibration' && (
-              <div className="rounded-2xl ft-card p-3.5 border border-[var(--signal-vermilion)]/30 flex flex-wrap items-center justify-between gap-2.5 text-xs animate-page-enter">
-                <div className="space-y-0.5 min-w-0">
-                  <p className="font-semibold">
-                    {pick(locale, {
-                      en: `${omniboxIntent.heightCm}cm (${cmToFeetInches(omniboxIntent.heightCm)}) · Golden Midi Coat: ${inlineHeightPassport.midiSweetCm[0]}–${inlineHeightPassport.midiSweetCm[1]}cm`,
-                      es: `${omniboxIntent.heightCm}cm · Largo Midi Ideal: ${inlineHeightPassport.midiSweetCm[0]}–${inlineHeightPassport.midiSweetCm[1]}cm`,
-                      zh: `${omniboxIntent.heightCm}cm 黄金风衣甜区：${inlineHeightPassport.midiSweetCm[0]}–${inlineHeightPassport.midiSweetCm[1]}cm（不拖地 ≤ ${inlineHeightPassport.maxiSafeCeilingCm}cm）`,
-                    })}
-                  </p>
-                  <p className="text-[11px] ft-muted">
-                    {pick(locale, {
-                      en: 'All gallery Fit % badges below are now previewed on this height.',
-                      es: 'Todos los porcentajes de ajuste abajo reflejan esta estatura.',
-                      zh: '下方所有作品的合身度已实时按该身高预览。',
-                    })}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdateFitProfile(effectiveGalleryFitProfile);
-                    onOpenFitPassport?.();
-                  }}
-                  className="px-3 py-1.5 rounded-full ft-btn-primary text-[11px] font-medium cursor-pointer shrink-0"
-                >
-                  {pick(locale, {
-                    en: 'Save & Open Passport →',
-                    es: 'Guardar y Ver Pasaporte →',
-                    zh: '锁定身高并看护照 →',
-                  })}
-                </button>
-              </div>
-            )}
-
-            {omniboxIntent.kind === 'studio-handle' && (
-              <div className="rounded-2xl ft-card p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs animate-page-enter">
-                <span className="font-mono-tech font-medium">
-                  fashiontalk.app/@{omniboxIntent.handle}
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onOpenDesignerCard(omniboxIntent.handle)}
-                    className="px-3 py-1.5 rounded-full ft-btn-primary text-[11px] font-medium cursor-pointer"
-                  >
-                    {pick(locale, { en: 'Open Studio Card', es: 'Ver Estudio', zh: '打开该名片' })}
-                  </button>
-                  {onOpenPreviewCard && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targetHandle = omniboxIntent.handle;
-                        void import('../engine/cardPreviewCodec').then(
-                          ({ STUDIO_PREVIEW_PRESETS }) => {
-                            onOpenPreviewCard({
-                              ...STUDIO_PREVIEW_PRESETS[0].draft,
-                              handle: targetHandle,
-                              displayName: `@${targetHandle}`,
-                            });
-                          },
-                        );
-                      }}
-                      className="px-3 py-1.5 rounded-full ft-pill text-[11px] font-medium cursor-pointer"
-                    >
-                      {pick(locale, {
-                        en: 'Preview as My New Card (No Login)',
-                        es: 'Previsualizar como Mi Tarjeta',
-                        zh: '免登录预览此专属名片',
-                      })}
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {omniboxIntent.kind === 'share-link' && onImportShareInput && (
-              <div className="rounded-2xl ft-card p-3.5 flex items-center justify-between gap-2 text-xs animate-page-enter">
-                <span className="ft-secondary truncate">
-                  {pick(locale, {
-                    en: 'Shared garment link detected — open directly in Design Studio:',
-                    es: 'Enlace compartido detectado — abrir en el Estudio:',
-                    zh: '识别到作品分享链接，可直接载入改款台：',
-                  })}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onImportShareInput(omniboxIntent.rawInput);
-                    setSearchQuery('');
-                  }}
-                  className="px-3 py-1.5 rounded-full ft-btn-primary text-[11px] font-medium cursor-pointer shrink-0"
-                >
-                  {pick(locale, { en: 'Open Piece →', es: 'Abrir →', zh: '立即打开 →' })}
-                </button>
-              </div>
-            )}
           </div>
 
-          {/* Desktop/Tablet Primary Actions */}
-          <div className="hidden sm:flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onPointerEnter={() => prefetchChunk('new-design')}
-              onClick={() => setNewDesignOpen(true)}
-              disabled={isGenerating}
-              className="px-5 py-2.5 rounded-full ft-btn-primary text-[13px] font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              {isGenerating ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Plus className="w-4 h-4" />
-              )}
-              <span>
-                {pick(locale, {
-                  en: 'New Design',
-                  es: 'Nuevo Diseño',
-                  zh: '新建灵感设计',
-                })}
-              </span>
-            </button>
-
-            {onOpenStoreFitVerdict && (
+          {/* Quiet Secondary Row: Let ChatGPT/Claude Operate This Tool + 24s Film */}
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            {onOpenQuickLaunch && (
               <button
                 type="button"
-                onPointerEnter={() => prefetchChunk('store-fit')}
-                onClick={() => onOpenStoreFitVerdict()}
-                className="px-4 py-2.5 rounded-full ft-card hover:border-[var(--signal-sage)] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                onPointerEnter={() => prefetchChunk('quickstart')}
+                onClick={() => onOpenQuickLaunch('deploy')}
+                className="px-3.5 py-1.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] text-[11.5px] font-medium ft-secondary hover:text-[var(--ink)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <TailorRuleIcon className="w-3.5 h-3.5 text-[var(--signal-sage)]" />
+                <Sparkles className="w-3 h-3 text-[var(--signal-vermilion)]" />
                 <span>
                   {pick(locale, {
-                    en: 'Check Store Size',
-                    es: 'Medir Talla',
-                    zh: '测网店尺码',
+                    en: 'Use With ChatGPT / Claude / Any AI →',
+                    es: 'Usar con ChatGPT / Claude / Tu IA →',
+                    zh: '交给 ChatGPT / Claude / 你的 AI 操作 →',
                   })}
                 </span>
               </button>
@@ -1217,9 +959,9 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                 type="button"
                 onPointerEnter={() => prefetchChunk('demo')}
                 onClick={onOpenDemoModal}
-                className="px-3.5 py-2.5 rounded-full ft-pill-active text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 rounded-full ft-pill text-[11.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Play className="w-3.5 h-3.5 text-[var(--signal-vermilion)] fill-current" />
+                <Play className="w-3 h-3 text-[var(--signal-vermilion)] fill-current" />
                 <span>
                   {pick(locale, {
                     en: '24s Film',
@@ -1262,155 +1004,10 @@ export const LivingStage: React.FC<LivingStageProps> = ({
         </div>
       </section>
 
-      {/* 1.5 EDITORIAL MONOGRAPH INDEX PLATES (Typography-led, zero clunky SaaS icon boxes!) */}
-      {onOpenQuickLaunch && (
-        <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
-          {onOpenFitPassport && (
-            <button
-              type="button"
-              onPointerEnter={() => prefetchChunk('fit-passport')}
-              onClick={onOpenFitPassport}
-              className="px-4 py-3.5 rounded-2xl ft-card hover:ring-1 hover:ring-[var(--ink)]/25 text-left flex flex-col justify-between gap-2 transition-all cursor-pointer group"
-            >
-              <div className="flex items-center justify-between gap-2 w-full">
-                <span className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[var(--signal-vermilion)]">
-                  {pick(locale, {
-                    en: '01 · PROPORTION',
-                    es: '01 · PROPORCIÓN',
-                    zh: '01 · 身高比例护照',
-                  })}
-                </span>
-                <ArrowUpRight className="w-3.5 h-3.5 ft-muted group-hover:text-[var(--ink)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-[14px] font-semibold leading-snug truncate">
-                  {pick(locale, {
-                    en: 'Fit Twin Passport',
-                    es: 'Pasaporte Fit Twin',
-                    zh: '10 秒黄金衣长护照',
-                  })}
-                </h3>
-                <p className="text-[11.5px] ft-muted truncate mt-0.5">
-                  {pick(locale, {
-                    en: 'Exact cm sweet-spots & Friend Duel link',
-                    es: 'Largos ideales en cm y Duelo con Amigas',
-                    zh: '专属黄金衣长 cm 与好友身高差同框',
-                  })}
-                </p>
-              </div>
-            </button>
-          )}
-
-          {onOpenCapsuleBuilder && (
-            <button
-              type="button"
-              onPointerEnter={() => prefetchChunk('capsule')}
-              onClick={onOpenCapsuleBuilder}
-              className="px-4 py-3.5 rounded-2xl ft-card hover:ring-1 hover:ring-[var(--ink)]/25 text-left flex flex-col justify-between gap-2 transition-all cursor-pointer group"
-            >
-              <div className="flex items-center justify-between gap-2 w-full">
-                <span className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[var(--signal-sage)]">
-                  {pick(locale, {
-                    en: '02 · CITY CAPSULE',
-                    es: '02 · CÁPSULA CLIMA',
-                    zh: '02 · 城市气候胶囊',
-                  })}
-                </span>
-                <ArrowUpRight className="w-3.5 h-3.5 ft-muted group-hover:text-[var(--ink)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-[14px] font-semibold leading-snug truncate">
-                  {pick(locale, {
-                    en: 'Height × City Capsule',
-                    es: 'Cápsula Altura × Ciudad',
-                    zh: '身高 × 城市三件套胶囊',
-                  })}
-                </h3>
-                <p className="text-[11.5px] ft-muted truncate mt-0.5">
-                  {pick(locale, {
-                    en: 'Tokyo / Paris / Milan no-drag 3-piece pack',
-                    es: '3 piezas calibradas para tu altura y clima',
-                    zh: '东京/巴黎/米兰不拖地黄金克重穿搭卡',
-                  })}
-                </p>
-              </div>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onPointerEnter={() => prefetchChunk('quickstart')}
-            onClick={() => onOpenQuickLaunch('preview')}
-            className="px-4 py-3.5 rounded-2xl ft-card hover:ring-1 hover:ring-[var(--ink)]/25 text-left flex flex-col justify-between gap-2 transition-all cursor-pointer group"
-          >
-            <div className="flex items-center justify-between gap-2 w-full">
-              <span className="font-mono-tech text-[10px] uppercase tracking-[0.16em] ft-muted">
-                {pick(locale, {
-                  en: '03 · STUDIO CARD',
-                  es: '03 · TARJETA DIGITAL',
-                  zh: '03 · 独立设计师名片',
-                })}
-              </span>
-              <ArrowUpRight className="w-3.5 h-3.5 ft-muted group-hover:text-[var(--ink)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-[14px] font-semibold leading-snug truncate">
-                {pick(locale, {
-                  en: 'Calling Card Preview',
-                  es: 'Vista Previa de Tarjeta',
-                  zh: '免登录数字名片预览',
-                })}
-              </h3>
-              <p className="text-[11.5px] ft-muted truncate mt-0.5">
-                {pick(locale, {
-                  en: 'Instant shareable @handle link, no signup',
-                  es: 'Enlace @handle compartible sin registro',
-                  zh: '5 秒生成可分享名片图与专属链接',
-                })}
-              </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onPointerEnter={() => prefetchChunk('quickstart')}
-            onClick={() => onOpenQuickLaunch('deploy')}
-            className="px-4 py-3.5 rounded-2xl ft-card hover:ring-1 hover:ring-[var(--ink)]/25 text-left flex flex-col justify-between gap-2 transition-all cursor-pointer group"
-          >
-            <div className="flex items-center justify-between gap-2 w-full">
-              <span className="font-mono-tech text-[10px] uppercase tracking-[0.16em] ft-muted">
-                {pick(locale, {
-                  en: '04 · OPEN PROTOCOL',
-                  es: '04 · PROTOCOLO MCP',
-                  zh: '04 · 电商防退货与 MCP',
-                })}
-              </span>
-              <ArrowUpRight className="w-3.5 h-3.5 ft-muted group-hover:text-[var(--ink)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-[14px] font-semibold leading-snug truncate">
-                {pick(locale, {
-                  en: 'Store Widget & 12-Tool MCP',
-                  es: 'Widget Tienda y 12-Tool MCP',
-                  zh: '独立站防退货与 AI 接入',
-                })}
-              </h3>
-              <p className="text-[11.5px] ft-muted truncate mt-0.5">
-                {pick(locale, {
-                  en: '1-line Shopify fit widget, .DXF & Cursor MCP',
-                  es: 'Widget Shopify, patrón .DXF y Cursor MCP',
-                  zh: 'Shopify 测码脚本、1:1 .DXF 纸样与 MCP',
-                })}
-              </p>
-            </div>
-          </button>
-        </section>
-      )}
-
-      {/* 2. Zero-Overlap Two-Tier Editorial Archive Filter Ribbon (Ring-safe, zero mid-word chopping!) */}
-      <section className="pt-5 border-t border-[var(--whisper-line)] space-y-2.5">
-        {/* Tier 1: Garment Silhouette Categories + Active Height Calibration Badge */}
-        <div className="flex items-center justify-between gap-3">
+      {/* 2. Calm Archive Filter & Optional Quick Search / Size-Paste Bar (Zero Duplicated Bento Grid!) */}
+      <section className="pt-5 border-t border-[var(--whisper-line)] space-y-3">
+        {/* Tier 1: Garment Silhouette Categories + Compact Search/Paste Input + Height Pill */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="ft-scroll-strip flex sm:flex-wrap items-center gap-1.5 overflow-x-auto sm:overflow-visible no-scrollbar min-w-0">
             {CATEGORY_FILTERS.map((cat) => {
               const active = categoryFilter === cat.id;
@@ -1429,23 +1026,250 @@ export const LivingStage: React.FC<LivingStageProps> = ({
             })}
           </div>
 
-          {onOpenFitPassport && (
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div
+              onPointerEnter={() => void ensureOmniboxAssistantLoaded()}
+              className="flex-1 sm:w-64 flex items-center gap-2 rounded-full ft-card px-3 py-1.5 focus-within:ring-2 focus-within:ring-[var(--pill-active-ring)] transition-all min-w-0"
+            >
+              <Search className="w-3.5 h-3.5 ft-muted shrink-0" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onFocus={() => void ensureOmniboxAssistantLoaded()}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onPaste={(e) => {
+                  const clip = e.clipboardData?.getData('text/plain');
+                  if (clip && /[\r\n\t]/.test(clip)) {
+                    e.preventDefault();
+                    setSearchQuery(clip);
+                  }
+                }}
+                placeholder={pick(locale, {
+                  en: 'Filter looks, @studio, or paste size…',
+                  es: 'Filtrar looks, @estudio o pegar talla…',
+                  zh: '搜款式、@名片，或直接粘贴尺码…',
+                })}
+                className="flex-1 bg-transparent text-xs placeholder:text-[var(--ink-muted)] focus:outline-none min-w-0"
+                aria-label="Filter looks, lookup studio, or paste store size chart"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="w-5 h-5 rounded-full ft-wash ft-muted flex items-center justify-center cursor-pointer shrink-0"
+                  aria-label="Clear filter"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            {onOpenFitPassport && (
+              <button
+                type="button"
+                onClick={() => setQuickHeightTrayOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] text-[11px] font-mono-tech ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer shrink-0"
+              >
+                <TailorRuleIcon className="w-3.5 h-3.5 text-[var(--signal-sage)] shrink-0" />
+                <span>{effectiveGalleryFitProfile.heightCm} cm</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Inline Smart Response Cards (Appear ONLY when user actively pastes a size chart, duel, or @handle) */}
+        {inlineStoreVerdict && omniboxIntent.kind === 'store-size-chart' && (
+          <div className="rounded-2xl ft-card p-3.5 border border-[var(--signal-sage)]/35 space-y-2 animate-page-enter">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold inline-flex items-center gap-1.5 text-[var(--ink)]">
+                {inlineStoreVerdict.decision === 'buy' ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[var(--signal-sage)] shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-3.5 h-3.5 text-[var(--signal-vermilion)] shrink-0" />
+                )}
+                <span>
+                  {inlineMultiSizeSummary
+                    ? pick(locale, {
+                        en: `★ Pick Size ${inlineMultiSizeSummary.winningSizeLabel} (${inlineMultiSizeSummary.winningRow.garmentLengthCm}cm) · ${inlineStoreVerdict.confidenceScore}% Match`,
+                        es: `★ Mejor Talla: ${inlineMultiSizeSummary.winningSizeLabel} (${inlineMultiSizeSummary.winningRow.garmentLengthCm}cm) · ${inlineStoreVerdict.confidenceScore}%`,
+                        zh: `★ 推荐选 ${inlineMultiSizeSummary.winningSizeLabel} 码（衣长 ${inlineMultiSizeSummary.winningRow.garmentLengthCm}cm）· ${inlineStoreVerdict.confidenceScore}% 契合`,
+                      })
+                    : inlineStoreVerdict.headline}
+                </span>
+              </span>
+              <span className="font-mono-tech text-[10.5px] ft-muted shrink-0">
+                {inlineStoreVerdict.spec.garmentLengthCm}cm · {inlineStoreVerdict.spec.viewerHeightCm}cm
+              </span>
+            </div>
+            {inlineMultiSizeSummary?.sizeDriftNotice && (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--signal-ochre)]/14 text-[var(--signal-ochre)] border border-[var(--signal-ochre)]/30 text-[11px] font-medium">
+                <AlertTriangle className="w-3 h-3 shrink-0" />
+                <span>{inlineMultiSizeSummary.sizeDriftNotice.badge}</span>
+              </div>
+            )}
+            <p className="text-[11.5px] ft-secondary leading-relaxed line-clamp-2">
+              {inlineStoreVerdict.hipNote || inlineStoreVerdict.bustNote || inlineStoreVerdict.summary}
+            </p>
+            {onOpenStoreFitVerdict && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenStoreFitVerdict(
+                    inlineMultiSizeSummary
+                      ? inlineMultiSizeSummary.winningRow.spec
+                      : omniboxIntent.spec,
+                    omniboxIntent.rawChartText,
+                  )
+                }
+                className="text-xs font-medium text-[var(--signal-vermilion)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>
+                  {pick(locale, {
+                    en: 'Open Full Fit Verdict & Save 4:5 Share Card (/fit) →',
+                    es: 'Abrir Veredicto Completo y Tarjeta 4:5 (/fit) →',
+                    zh: '展开完整改衣建议与 4:5 落点对比图 (/fit) →',
+                  })}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {inlineBestieDuel && omniboxIntent.kind === 'bestie-duel' && (
+          <div className="rounded-2xl ft-card p-3.5 border border-[var(--signal-vermilion)]/35 space-y-2 animate-page-enter">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[var(--ink)]">
+                {inlineBestieDuel.compatibilityHeadline}
+              </span>
+              <span className="font-mono-tech text-[10.5px] ft-muted shrink-0">
+                {inlineBestieDuel.spec.heightACm} vs {inlineBestieDuel.spec.heightBCm}cm
+              </span>
+            </div>
+            {onOpenBestieDuel && (
+              <button
+                type="button"
+                onClick={() => onOpenBestieDuel(inlineBestieDuel.spec)}
+                className="text-xs font-medium text-[var(--signal-vermilion)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>
+                  {pick(locale, {
+                    en: 'Open Interactive Bestie Duel (/duel) →',
+                    es: 'Abrir Duelo con Amiga (/duel) →',
+                    zh: '打开闺蜜同款对比器 (/duel) →',
+                  })}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {omniboxIntent.kind === 'studio-handle' && (
+          <div className="rounded-2xl ft-card p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs animate-page-enter">
+            <span className="font-mono-tech font-medium">
+              fashiontalk.app/@{omniboxIntent.handle}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onOpenDesignerCard(omniboxIntent.handle)}
+                className="px-3 py-1.5 rounded-full ft-btn-primary text-[11px] font-medium cursor-pointer"
+              >
+                {pick(locale, { en: 'Open Studio Card →', es: 'Ver Estudio →', zh: '打开该名片 →' })}
+              </button>
+              {onOpenPreviewCard && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetHandle = omniboxIntent.handle;
+                    void import('../engine/cardPreviewCodec').then(
+                      ({ STUDIO_PREVIEW_PRESETS }) => {
+                        onOpenPreviewCard({
+                          ...STUDIO_PREVIEW_PRESETS[0].draft,
+                          handle: targetHandle,
+                          displayName: `@${targetHandle}`,
+                        });
+                      },
+                    );
+                  }}
+                  className="px-3 py-1.5 rounded-full ft-pill text-[11px] font-medium cursor-pointer"
+                >
+                  {pick(locale, {
+                    en: 'Decorate as My New Card',
+                    es: 'Decorar como Mi Tarjeta',
+                    zh: '装扮为我的名片',
+                  })}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {inlineHeightPassport && omniboxIntent.kind === 'height-calibration' && (
+          <div className="rounded-2xl ft-card p-3.5 border border-[var(--signal-vermilion)]/30 flex flex-wrap items-center justify-between gap-2.5 text-xs animate-page-enter">
+            <span className="font-medium">
+              {pick(locale, {
+                en: `${omniboxIntent.heightCm}cm (${cmToFeetInches(omniboxIntent.heightCm)}) · Golden Midi Coat: ${inlineHeightPassport.midiSweetCm[0]}–${inlineHeightPassport.midiSweetCm[1]}cm`,
+                es: `${omniboxIntent.heightCm}cm · Largo Midi Ideal: ${inlineHeightPassport.midiSweetCm[0]}–${inlineHeightPassport.midiSweetCm[1]}cm`,
+                zh: `${omniboxIntent.heightCm}cm 黄金风衣甜区：${inlineHeightPassport.midiSweetCm[0]}–${inlineHeightPassport.midiSweetCm[1]}cm`,
+              })}
+            </span>
             <button
               type="button"
-              onClick={() => setQuickHeightTrayOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] text-[11px] font-mono-tech ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer shrink-0"
+              onClick={() => {
+                onUpdateFitProfile(effectiveGalleryFitProfile);
+                onOpenFitPassport?.();
+              }}
+              className="px-3 py-1 rounded-full ft-btn-primary text-[11px] font-medium cursor-pointer shrink-0"
             >
-              <TailorRuleIcon className="w-3.5 h-3.5 text-[var(--signal-sage)] shrink-0" />
-              <span>
-                {pick(locale, {
-                  en: `${effectiveGalleryFitProfile.heightCm} cm`,
-                  es: `${effectiveGalleryFitProfile.heightCm} cm`,
-                  zh: `${effectiveGalleryFitProfile.heightCm} cm`,
-                })}
-              </span>
+              {pick(locale, { en: 'Open Passport →', es: 'Ver Pasaporte →', zh: '查看衣长护照 →' })}
             </button>
-          )}
-        </div>
+          </div>
+        )}
+
+        {omniboxIntent.kind === 'tool-deep-link' && onOpenToolDeepLink && (
+          <div className="rounded-2xl ft-card p-3.5 flex items-center justify-between gap-2 text-xs animate-page-enter">
+            <span className="ft-secondary truncate">
+              {pick(locale, {
+                en: `Shared /${omniboxIntent.tool} link detected:`,
+                es: `Enlace /${omniboxIntent.tool} detectado:`,
+                zh: `识别到 /${omniboxIntent.tool} 链接：`,
+              })}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenToolDeepLink(omniboxIntent.tool, omniboxIntent.search);
+                setSearchQuery('');
+              }}
+              className="px-3 py-1 rounded-full ft-btn-primary text-[11px] font-medium cursor-pointer shrink-0"
+            >
+              {pick(locale, { en: 'Open →', es: 'Abrir →', zh: '打开 →' })}
+            </button>
+          </div>
+        )}
+
+        {omniboxIntent.kind === 'share-link' && onImportShareInput && (
+          <div className="rounded-2xl ft-card p-3.5 flex items-center justify-between gap-2 text-xs animate-page-enter">
+            <span className="ft-secondary truncate">
+              {pick(locale, {
+                en: 'Shared garment link detected:',
+                es: 'Enlace de diseño detectado:',
+                zh: '识别到作品分享链接：',
+              })}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onImportShareInput(omniboxIntent.rawInput);
+                setSearchQuery('');
+              }}
+              className="px-3 py-1 rounded-full ft-btn-primary text-[11px] font-medium cursor-pointer shrink-0"
+            >
+              {pick(locale, { en: 'Open Piece →', es: 'Abrir →', zh: '载入改款 →' })}
+            </button>
+          </div>
+        )}
 
         {/* 1-Tap Zero-Modal Height Quick-Calibration Tray (Mobile & Desktop) */}
         {quickHeightTrayOpen && (

@@ -4,11 +4,13 @@ import {
   BestieDuelSpec,
   CapsuleSpec,
   FitPassportSpec,
+  hasPlainDesignQueryInSearch,
   parseCapsuleSpecFromSearch,
   parseDuelSpecFromSearch,
   parseFitPassportFromSearch,
   parseStoreFitSpecFromSearch,
   peekCardPreviewHandle,
+  peekPlainCardHandleFromSearch,
   StoreFitSpec,
 } from './urlSpecCodecs';
 
@@ -26,10 +28,12 @@ export type ResolvedAppRoute =
   | { kind: 'capsule'; spec?: CapsuleSpec }
   | { kind: 'duel'; spec?: BestieDuelSpec }
   | { kind: 'quickstart'; tab: QuickstartTab }
+  | { kind: 'ai-design'; search: string }
   | {
       kind: 'designer-card';
       handle: string;
       previewToken?: string;
+      plainCardSearch?: string;
       marketingPreview?: boolean;
     }
   | { kind: 'look'; slug: string }
@@ -67,14 +71,49 @@ export function resolveFaultTolerantRoute(
   const cleanPath = decodedPath.trim().replace(/\/+$/, '') || '/';
   const lower = cleanPath.toLowerCase();
 
-  // Query param fallbacks (?view=designers, ?studio=lin_atelier, ?look=ft-001..., ?c=<previewToken> or ?card=<previewToken>)
+  // Query param fallbacks (?view=designers, ?studio=lin_atelier, ?look=ft-001..., ?c=<previewToken> or plain AI ?card=1&name=...)
   const sp = new URLSearchParams(search || '');
-  const qPreviewToken = (sp.get('c') || sp.get('card'))?.trim() || undefined;
+  const rawCardParam = sp.get('card')?.trim();
+  const isPlainCardFlag =
+    rawCardParam === '1' || rawCardParam === 'new' || rawCardParam === 'true';
+  const qPreviewToken =
+    sp.get('c')?.trim() || (!isPlainCardFlag ? rawCardParam : undefined) || undefined;
   const qMarketingFlag =
     Boolean(qPreviewToken) ||
+    isPlainCardFlag ||
     sp.get('preview') === '1' ||
     sp.get('marketing') === '1' ||
     sp.get('kit') === 'marketing';
+
+  // Universal Plain-URL AI Tool Calling Card Builder (/?card=1&name=... or /card/new?name=...)
+  if (lower === '/card/new' || isPlainCardFlag) {
+    const plainHandle =
+      peekPlainCardHandleFromSearch(
+        lower === '/card/new' && !isPlainCardFlag
+          ? `${search ? `${search}&` : '?'}card=1`
+          : search,
+      ) || 'my_atelier';
+    return {
+      kind: 'designer-card',
+      handle: plainHandle,
+      plainCardSearch:
+        lower === '/card/new' && !isPlainCardFlag
+          ? `${search ? `${search}&` : '?'}card=1`
+          : search,
+      marketingPreview: true,
+    };
+  }
+
+  // Universal Plain-URL AI Tool Garment Design Builder (/?design=1&title=... or /design/new?title=...)
+  if (lower === '/design/new' || hasPlainDesignQueryInSearch(search)) {
+    return {
+      kind: 'ai-design',
+      search:
+        lower === '/design/new' && !hasPlainDesignQueryInSearch(search)
+          ? `${search ? `${search}&` : '?'}design=1`
+          : search,
+    };
+  }
 
   // Shareable Calling Card Preview routes: /preview/@:handle?c=..., /preview/:handle, /card-preview?c=...
   const previewCardMatch = cleanPath.match(/^\/(?:preview|card-preview)\/@?([a-zA-Z0-9_.-]{2,32})$/i);

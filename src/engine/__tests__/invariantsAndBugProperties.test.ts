@@ -27,6 +27,7 @@ import { getLocalizedDesignerBio } from '../../data/lookLocalization';
 import { SEED_GALLERY } from '../../data/seedGallery';
 import {
   BodyBuild,
+  CallingCardMotif,
   CallingCardTheme,
   CollarStyle,
   CraftDetail,
@@ -47,17 +48,30 @@ import {
 } from '../../types/fashion';
 import {
   buildShopifyCustomLiquidSnippet,
+  composeZeroTypingStudioCopy,
   decodeCardPreviewToken,
   derivePreviewHandle,
   encodeCardPreviewToken,
   sanitizePreviewDraft,
+  STUDIO_CRAFT_CHIPS,
   StudioCardPreviewDraft,
 } from '../cardPreviewCodec';
 import {
   buildStudioShopifyScriptTag,
   buildStudioStoreEmbedCode,
   buildStudioVCard,
+  buildWhatsAppDirectChatUrl,
+  buildWhatsAppShareCardUrl,
+  CALLING_CARD_THEME_ORDER,
+  sanitizeWhatsAppDigits,
 } from '../callingCardKit';
+import {
+  buildPlainCardUrl,
+  buildPlainDesignUrl,
+  buildUniversalAiToolBrief,
+  parsePlainCardUrlToDraft,
+  parsePlainDesignUrlToDesign,
+} from '../aiUrlBridge';
 import {
   ClimateCondition,
   computeIdealGsmWindow,
@@ -252,7 +266,19 @@ const arbAesthetic: fc.Arbitrary<PassportAesthetic> = fc.constantFrom(
   'architectural',
   'linen',
 );
-const arbCardTheme: fc.Arbitrary<CallingCardTheme> = fc.constantFrom('ivory', 'linen', 'noir');
+const arbCardTheme: fc.Arbitrary<CallingCardTheme> = fc.constantFrom(
+  'ivory',
+  'linen',
+  'sakura',
+  'noir',
+  'emerald',
+);
+const arbCardMotif: fc.Arbitrary<CallingCardMotif> = fc.constantFrom(
+  'ribbon',
+  'shears',
+  'sparkle',
+  'monogram',
+);
 
 const HEX_CHARS = '0123456789ABCDEF'.split('');
 const arbHexColor: fc.Arbitrary<string> = fc
@@ -2893,14 +2919,25 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
       expect(height).toBe(expectedH);
     }
 
-    // 3. Maskable icon replaced legacy 57,293B mourning-ribbon asset with Stockman dress-form
+    // 3. Anime Couture Muse icon suite replaced legacy 57,293B mourning-ribbon asset + Retina WebP cameo & squircle SVG favicon
     const maskableStat = fs.statSync(path.join(publicDir, 'icons/icon-maskable-512.png'));
-    expect(maskableStat.size).toBeGreaterThan(2000);
-    expect(maskableStat.size).toBeLessThan(40000);
+    expect(maskableStat.size).toBeGreaterThan(10000);
+    expect(maskableStat.size).toBeLessThan(75000);
     expect(maskableStat.size).not.toBe(57293);
     expect(manifest.icons.some((i) => i.src === '/icons/icon-maskable-512.png' && i.purpose === 'maskable')).toBe(true);
     expect(manifest.shortcuts.some((s) => s.url.startsWith('/fit'))).toBe(true);
     expect(manifest.shortcuts.some((s) => s.url.startsWith('/duel'))).toBe(true);
+
+    // 4. Masthead 3x-Retina WebP cameo (`brand-muse-96.webp`) & Squircle `favicon.svg` header integrity
+    const brandWebp = fs.readFileSync(path.join(publicDir, 'icons/brand-muse-96.webp'));
+    expect(brandWebp.subarray(0, 4).toString('ascii')).toBe('RIFF');
+    expect(brandWebp.subarray(8, 12).toString('ascii')).toBe('WEBP');
+    expect(brandWebp.length).toBeLessThanOrEqual(8192);
+
+    const faviconSvg = fs.readFileSync(path.join(publicDir, 'favicon.svg'), 'utf8');
+    expect(faviconSvg.startsWith('<svg ')).toBe(true);
+    expect(faviconSvg.includes('rx="20.5"')).toBe(true);
+    expect(faviconSvg.length).toBeLessThanOrEqual(16384);
   });
 
   it('I-36 & Bug B47 (C35): Global [145, 205]cm Biometric Domain Coherence across Fit Physics & Utterances', () => {
@@ -4263,6 +4300,7 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
     // Heavy studio mutation, BYOK LLM, voice NLU, Canvas PNG & DXF modules MUST remain lazy-loaded off critical boot!
     const forbiddenSyncModules = [
       'src/engine/studioActions.ts',
+      'src/engine/aiUrlBridge.ts',
       'src/engine/byokClient.ts',
       'src/engine/fashionNlu.ts',
       'src/engine/posterRenderer.ts',
@@ -4343,5 +4381,221 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
       ),
       { numRuns: 100 },
     );
+  });
+
+  it('I-54: Calling Card 5-Theme / 4-Motif / WhatsApp E.164 Codec Bijection, Zero-Typing Copy & XSS/vCard Injection Immunity', () => {
+    expect(CALLING_CARD_THEME_ORDER).toEqual(['ivory', 'linen', 'sakura', 'noir', 'emerald']);
+
+    // 1. Zero-typing craft chips compose localized non-empty copy across all 5 styles × 3 locales
+    for (const chip of STUDIO_CRAFT_CHIPS) {
+      for (const loc of ['en', 'es', 'zh'] as const) {
+        const copy = composeZeroTypingStudioCopy(chip.id, 'Atelier Luna', 'Paris', loc);
+        expect(copy.specialty.length).toBeGreaterThan(4);
+        expect(copy.bio).toContain('Atelier Luna');
+        expect(copy.bio).toContain('Paris');
+      }
+    }
+
+    // 2. Generative WhatsApp sanitization, wa.me URL safety, vCard TEL emission & 5-theme/4-motif codec bijection
+    const arbRawWhatsApp = fc.oneof(
+      fc.integer({ min: 1000000, max: 999999999999999 }).map((n) => `+${n}`),
+      fc.constant('+33 (6) 12-34-56-78'),
+      fc.constant('https://wa.me/85291234567?text=hi'),
+      fc.constant('javascript:alert(1)'),
+      fc.constant('12345'), // too short (<7 digits) -> rejected
+      fc.constant('33612345678\r\nTEL:999999999'),
+    );
+
+    fc.assert(
+      fc.property(
+        fc.string({ minLength: 2, maxLength: 32 }),
+        fc.string({ minLength: 2, maxLength: 24 }),
+        arbCardTheme,
+        arbCardMotif,
+        arbRawWhatsApp,
+        arbHexColor,
+        arbLocale,
+        (name, city, cardTheme, cardMotif, rawWa, avatarHex, loc) => {
+          const clean = sanitizePreviewDraft({
+            displayName: name,
+            location: city,
+            cardTheme,
+            cardMotif,
+            whatsapp: rawWa,
+            avatarHex,
+          });
+          const tok = encodeCardPreviewToken(clean);
+          const roundTripped = decodeCardPreviewToken(tok)!;
+          expect(roundTripped).toEqual(clean);
+
+          const waDigits = sanitizeWhatsAppDigits(rawWa);
+          if (waDigits !== undefined) {
+            expect(/^\d{7,15}$/.test(waDigits)).toBe(true);
+          }
+
+          const directUrl = buildWhatsAppDirectChatUrl(
+            rawWa,
+            clean.displayName,
+            'https://fashiontalk.app/@atelier',
+            loc,
+          );
+          if (waDigits) {
+            expect(directUrl).not.toBeNull();
+            expect(directUrl!.startsWith(`https://wa.me/${waDigits}?text=`)).toBe(true);
+          } else {
+            expect(directUrl).toBeNull();
+          }
+
+          const broadcastUrl = buildWhatsAppShareCardUrl(
+            clean,
+            'https://fashiontalk.app/@atelier',
+            loc,
+          );
+          expect(broadcastUrl.startsWith('https://wa.me/?text=')).toBe(true);
+
+          const vcf = buildStudioVCard(
+            {
+              id: 'u1',
+              handle: clean.handle,
+              displayName: clean.displayName,
+              bio: clean.bio,
+              location: clean.location,
+              specialty: clean.specialty,
+              avatarHex: clean.avatarHex,
+              cardTheme: clean.cardTheme,
+              cardMotif: clean.cardMotif,
+              whatsapp: clean.whatsapp,
+              availableForWork: true,
+              mcpConnected: false,
+              plan: 'free',
+            },
+            'https://fashiontalk.app',
+            loc,
+          );
+          if (waDigits) {
+            expect(vcf).toContain(`TEL;TYPE=CELL:+${waDigits}`);
+          } else {
+            expect(vcf).not.toContain('TEL;TYPE=CELL:');
+          }
+        },
+      ),
+      { numRuns: 120 },
+    );
+  });
+
+  it('I-55: Universal Plain-URL AI Tool Protocol (/?card=1 & /?design=1) Round-Trip Totality, Cut-Sheet/.DXF Compatibility & HTML Guide Integrity', () => {
+    // 1. Plain-URL Studio Calling Card (`/?card=1&name=...`) route & draft round-trip
+    fc.assert(
+      fc.property(
+        fc.constantFrom('Atelier Luna', 'Maison Kawa', 'Sora Silk Studio', 'Veloce Bespoke'),
+        fc.constantFrom('Paris', 'Tokyo', 'Shanghai', 'Milan', 'Mexico City'),
+        arbCardTheme,
+        arbCardMotif,
+        fc.constantFrom('33612345678', '85291234567', undefined),
+        fc.constantFrom('atelier.luna', 'maison_kawa', undefined),
+        arbHexColor,
+        (displayName, location, cardTheme, cardMotif, whatsapp, instagram, avatarHex) => {
+          const draft = sanitizePreviewDraft({
+            displayName,
+            location,
+            cardTheme,
+            cardMotif,
+            whatsapp,
+            instagram,
+            avatarHex,
+          });
+          const plainUrl = buildPlainCardUrl(draft, 'https://fashiontalk.app');
+          const parsedUrl = new URL(plainUrl);
+          const route = resolveFaultTolerantRoute(parsedUrl.pathname, parsedUrl.search);
+          expect(route.kind).toBe('designer-card');
+          if (route.kind === 'designer-card') {
+            expect(route.handle).toBe(draft.handle);
+            expect(route.plainCardSearch).toBeTruthy();
+          }
+          const hydrated = parsePlainCardUrlToDraft(parsedUrl.search)!;
+          expect(hydrated).toEqual(draft);
+        },
+      ),
+      { numRuns: 90 },
+    );
+
+    // 2. Plain-URL Garment Design (`/?design=1&title=...`) materializes dense DNA + crash-free Cut-Sheet & 1:1 .DXF
+    fc.assert(
+      fc.property(
+        fc.constantFrom('Kyoto Washed Linen Trench', 'Bias Silk Evening Slip', 'Sculpted Wool Blazer'),
+        arbCategory,
+        arbSilhouette,
+        fc.constantFrom<'cropped' | 'hip' | 'midi' | 'maxi'>('cropped', 'hip', 'midi', 'maxi'),
+        arbCollar,
+        fc.constantFrom<'linen' | 'silk' | 'wool' | 'organza' | 'leather' | 'knit'>(
+          'linen',
+          'silk',
+          'wool',
+          'organza',
+          'leather',
+          'knit',
+        ),
+        fc.integer({ min: 65, max: 460 }),
+        fc.array(arbHexColor, { minLength: 0, maxLength: 3 }),
+        (title, category, silhouette, length, collar, fabric, gsm, hexList) => {
+          const designUrl = buildPlainDesignUrl(
+            {
+              title,
+              category,
+              silhouette,
+              length,
+              collar,
+              fabric,
+              gsm,
+              hexList,
+            },
+            'https://fashiontalk.app',
+          );
+          const u = new URL(designUrl);
+          const route = resolveFaultTolerantRoute(u.pathname, u.search);
+          expect(route.kind).toBe('ai-design');
+
+          const design = parsePlainDesignUrlToDesign(u.search)!;
+          expect(design).not.toBeNull();
+          expect(design.dna.category).toBe(category);
+          expect(design.dna.palette.length).toBeGreaterThanOrEqual(3);
+          expect(design.dna.fabrics[0].percentage).toBe(100);
+          expect(design.dna.fabrics[0].weightGsm).toBe(gsm);
+
+          const cutSheet = buildProductionCutSheet(design, 'en');
+          expect(cutSheet.estimatedShellMeters).toBeGreaterThan(0);
+
+          const dxf = buildGarmentPatternDxf(design, { size: 'M', hemBlock: 'standard_0cm' });
+          expect(dxf.dxfContent.includes('NaN')).toBe(false);
+          expect(dxf.dxfContent.endsWith('EOF\n')).toBe(true);
+        },
+      ),
+      { numRuns: 80 },
+    );
+
+    // 3. Embedded machine-readable `<script id="fashiontalk-ai-tool-guide" type="application/json">` in index.html + brief generator
+    const repoRoot = path.resolve(__dirname, '../../..');
+    const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+    const guideMatch = indexHtml.match(
+      /<script id="fashiontalk-ai-tool-guide" type="application\/json">([\s\S]*?)<\/script>/,
+    );
+    expect(guideMatch).not.toBeNull();
+    const parsedGuide = JSON.parse(guideMatch![1]) as {
+      kind: string;
+      zero_auth_url_actions: Record<string, string>;
+      llms_manual: string;
+    };
+    expect(parsedGuide.kind).toBe('web-ai-tool');
+    expect(parsedGuide.llms_manual).toBe('/llms.txt');
+    expect(parsedGuide.zero_auth_url_actions.create_studio_calling_card).toContain('?card=1');
+    expect(parsedGuide.zero_auth_url_actions.create_garment_design_and_dxf).toContain('?design=1');
+    expect(parsedGuide.zero_auth_url_actions.check_store_size_fit).toContain('/fit?');
+
+    for (const loc of ['en', 'es', 'zh'] as const) {
+      const brief = buildUniversalAiToolBrief('https://fashiontalk.app', loc);
+      expect(brief).toContain('https://fashiontalk.app/llms.txt');
+      expect(brief).toContain('?card=1');
+      expect(brief).toContain('?design=1');
+    }
   });
 });

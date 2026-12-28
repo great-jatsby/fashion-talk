@@ -2,14 +2,25 @@ import { RESERVED_HANDLES, validateHandle } from '../../convex/authCrypto';
 import { ENV_CONFIG } from '../config/creator';
 import { pick } from '../data/i18n';
 import { SEED_GALLERY } from '../data/seedGallery';
-import { CallingCardTheme, DesignerProfile, FashionDesign, Locale } from '../types/fashion';
+import {
+  CallingCardMotif,
+  CallingCardTheme,
+  DesignerProfile,
+  FashionDesign,
+  Locale,
+} from '../types/fashion';
+import {
+  isValidCallingCardMotif,
+  isValidCallingCardTheme,
+  sanitizeWhatsAppDigits,
+} from './callingCardKit';
 
 /**
  * Stateless Shareable Calling Card & Marketing Preview Codec ($0 DB / Storage Cost):
  * Encodes a complete personalized studio calling card preview into a compact URL query param
  * (`/preview/@<handle>?c=<base64url>`), enabling:
  * 1. Zero-signup 5-second Calling Card & 4-channel marketing preview generation
- * 2. Instant shareable preview links to co-founders, buyers, or prospective indie studios
+ * 2. Instant shareable preview links to WhatsApp, Instagram, co-founders, or buyers
  * 3. Cloudflare Worker edge dynamic Open Graph (`og:title`, `og:description`, `og:image`) unfurling
  */
 export interface StudioCardPreviewDraft {
@@ -19,8 +30,10 @@ export interface StudioCardPreviewDraft {
   location: string;
   bio: string;
   cardTheme: CallingCardTheme;
+  cardMotif?: CallingCardMotif;
   avatarHex: string;
   featuredLookSlug: string;
+  whatsapp?: string;
   instagram?: string;
   website?: string;
   availableForWork: boolean;
@@ -34,11 +47,160 @@ interface CompactCardPreviewWire {
   loc: string;
   bio: string;
   th: CallingCardTheme;
+  mt?: CallingCardMotif;
   hex: string;
   lk: string;
+  wa?: string;
   ig?: string;
   web?: string;
   av: 0 | 1;
+}
+
+export interface ZeroTypingCraftChip {
+  id: string;
+  labelEn: string;
+  labelEs: string;
+  labelZh: string;
+  specialtyEn: string;
+  specialtyEs: string;
+  specialtyZh: string;
+  bioSentenceEn: string;
+  bioSentenceEs: string;
+  bioSentenceZh: string;
+  defaultLookSlug: string;
+  defaultTheme: CallingCardTheme;
+  defaultMotif: CallingCardMotif;
+  defaultHex: string;
+}
+
+export const STUDIO_CRAFT_CHIPS: readonly ZeroTypingCraftChip[] = [
+  {
+    id: 'tailoring',
+    labelEn: 'Tailoring & Coats',
+    labelEs: 'Sastrería y Abrigos',
+    labelZh: '高定西装与大衣',
+    specialtyEn: 'Sculpted Wool Tailoring & Outerwear',
+    specialtyEs: 'Sastrería en Lana y Abrigos de Autor',
+    specialtyZh: '双面呢雕塑剪裁与建筑感外套',
+    bioSentenceEn: 'Sharp shoulder tailoring and fluid coats calibrated for 150–190cm frames with custom sleeve & hem alterations.',
+    bioSentenceEs: 'Sastrería precisa y abrigos fluidos calibrados para estaturas de 150–190cm con ajustes a medida.',
+    bioSentenceZh: '专注利落肩线与双面呢大衣剪裁，支持 150–190cm 不同身高衣长与袖长精准微调。',
+    defaultLookSlug: 'ft-002-sculpted-oat-blazer',
+    defaultTheme: 'ivory',
+    defaultMotif: 'shears',
+    defaultHex: '#4B5257',
+  },
+  {
+    id: 'silk-bridal',
+    labelEn: 'Silk & Evening',
+    labelEs: 'Seda y Fiesta',
+    labelZh: '真丝与礼服裙',
+    specialtyEn: 'Mulberry Silk, Bridal & Bias Eveningwear',
+    specialtyEs: 'Seda Natural y Vestidos al Bies',
+    specialtyZh: '桑蚕丝斜裁礼服与新中式裙装',
+    bioSentenceEn: 'Hand-draped mulberry silk and translucent organza dresses made in small batches with bespoke length fitting.',
+    bioSentenceEs: 'Vestidos en seda natural y organza hechos en lotes pequeños con ajuste de largo personalizado.',
+    bioSentenceZh: '手工立体垂坠桑蚕丝与欧根纱礼服，小批量精细出品，提供专属身高裙长定制。',
+    defaultLookSlug: 'ft-004-refracted-crimson-dress',
+    defaultTheme: 'sakura',
+    defaultMotif: 'ribbon',
+    defaultHex: '#B83B5E',
+  },
+  {
+    id: 'linen-slow',
+    labelEn: 'Slow Linen & Natural',
+    labelEs: 'Lino y Fibras Naturales',
+    labelZh: '天然亚麻慢时尚',
+    specialtyEn: 'Washed Belgian Linen & Botanical Dye',
+    specialtyEs: 'Lino Belga Lavado y Tintes Naturales',
+    specialtyZh: '水洗比利时亚麻与植物染日常服',
+    bioSentenceEn: 'Breathable washed linen and natural-fiber essentials crafted in zero-deadstock 15-piece studio drops.',
+    bioSentenceEs: 'Prendas de lino lavado y fibras naturales creadas en ediciones artesanales sin sobreproducción.',
+    bioSentenceZh: '甄选透气水洗亚麻与天然织物，坚持 15 件微批次零库存慢时尚手作。',
+    defaultLookSlug: 'ft-006-moonlight-linen-shirt',
+    defaultTheme: 'linen',
+    defaultMotif: 'sparkle',
+    defaultHex: '#555E4A',
+  },
+  {
+    id: 'eastern-atelier',
+    labelEn: 'Neo-Eastern Couture',
+    labelEs: 'Couture Oriental',
+    labelZh: '新东方立领高定',
+    specialtyEn: 'Song-Collar Outerwear & Artisan Knots',
+    specialtyEs: 'Cuello Mao y Sastrería Oriental Contemporánea',
+    specialtyZh: '宋代立领廓形与手工盘扣时装',
+    bioSentenceEn: 'Contemporary Song-collar trenches and artisanal closures proportion-graded so petite & tall wearers never drag hems.',
+    bioSentenceEs: 'Gabardinas contemporáneas de cuello oriental graduadas para siluetas petite y altas.',
+    bioSentenceZh: '将宋制立领与现代风衣廓形相融，全尺码针对小个子与高挑身形独立校准衣长落点。',
+    defaultLookSlug: 'ft-001-rain-night-trench',
+    defaultTheme: 'emerald',
+    defaultMotif: 'monogram',
+    defaultHex: '#1F3A3D',
+  },
+  {
+    id: 'vintage-curated',
+    labelEn: 'Vintage & Boutique',
+    labelEs: 'Vintage y Boutique',
+    labelZh: '中古买手与改衣',
+    specialtyEn: 'Curated Archive Vintage & Custom Alterations',
+    specialtyEs: 'Archivo Vintage Seleccionado y Ajustes',
+    specialtyZh: '档案级中古买手甄选与合身改衣',
+    bioSentenceEn: 'One-of-one archive pieces measured to the exact centimeter — message us on WhatsApp or IG for instant height-fit checks.',
+    bioSentenceEs: 'Piezas únicas medidas al centímetro — escríbenos por WhatsApp o IG para verificar tu talla.',
+    bioSentenceZh: '每件孤品均实测精确厘米衣长与围度，支持 WhatsApp / 私信一键核对上身落点。',
+    defaultLookSlug: 'ft-007-obsidian-leather-coat',
+    defaultTheme: 'noir',
+    defaultMotif: 'shears',
+    defaultHex: '#141312',
+  },
+] as const;
+
+export const STUDIO_CITY_CHIPS: readonly string[] = [
+  'Paris',
+  'Tokyo',
+  'Shanghai',
+  'Milan',
+  'London',
+  'New York',
+  'Mexico City',
+  'Hong Kong',
+] as const;
+
+export function composeZeroTypingStudioCopy(
+  chipId: string,
+  studioName: string,
+  city: string,
+  locale: Locale,
+): {
+  specialty: string;
+  bio: string;
+  defaultLookSlug: string;
+  defaultTheme: CallingCardTheme;
+  defaultMotif: CallingCardMotif;
+  defaultHex: string;
+} {
+  const chip = STUDIO_CRAFT_CHIPS.find((c) => c.id === chipId) ?? STUDIO_CRAFT_CHIPS[0];
+  const cleanName = studioName.trim() || 'Our Atelier';
+  const cleanCity = city.trim() || 'Global Atelier';
+  const specialty = pick(locale, {
+    en: chip.specialtyEn,
+    es: chip.specialtyEs,
+    zh: chip.specialtyZh,
+  });
+  const bio = pick(locale, {
+    en: `${cleanName} (${cleanCity}) — ${chip.bioSentenceEn}`,
+    es: `${cleanName} (${cleanCity}) — ${chip.bioSentenceEs}`,
+    zh: `${cleanName}（${cleanCity}）——${chip.bioSentenceZh}`,
+  });
+  return {
+    specialty,
+    bio,
+    defaultLookSlug: chip.defaultLookSlug,
+    defaultTheme: chip.defaultTheme,
+    defaultMotif: chip.defaultMotif,
+    defaultHex: chip.defaultHex,
+  };
 }
 
 export interface StudioArchetypePreset {
@@ -186,16 +348,19 @@ export function sanitizePreviewDraft(input: Partial<StudioCardPreviewDraft>): St
     .replace(/\n{3,}/g, '\n\n')
     .trim()
     .slice(0, 600) || preset.bio;
-  const cardTheme: CallingCardTheme =
-    input.cardTheme === 'ivory' || input.cardTheme === 'linen' || input.cardTheme === 'noir'
-      ? input.cardTheme
-      : 'linen';
+  const cardTheme: CallingCardTheme = isValidCallingCardTheme(input.cardTheme)
+    ? input.cardTheme
+    : 'linen';
+  const cardMotif: CallingCardMotif | undefined = isValidCallingCardMotif(input.cardMotif)
+    ? input.cardMotif
+    : undefined;
   const avatarHex =
     input.avatarHex && /^#[0-9A-Fa-f]{6}$/.test(input.avatarHex.trim())
       ? input.avatarHex.trim().toUpperCase()
       : preset.avatarHex;
   const knownLook = SEED_GALLERY.find((l) => l.slug === input.featuredLookSlug);
   const featuredLookSlug = knownLook?.slug || preset.featuredLookSlug;
+  const whatsapp = sanitizeWhatsAppDigits(input.whatsapp);
   const instagram = input.instagram?.trim().replace(/^@+/, '').slice(0, 36) || undefined;
   const website =
     input.website && /^https?:\/\//i.test(input.website.trim())
@@ -209,10 +374,12 @@ export function sanitizePreviewDraft(input: Partial<StudioCardPreviewDraft>): St
     location,
     bio,
     cardTheme,
+    ...(cardMotif ? { cardMotif } : {}),
     avatarHex,
     featuredLookSlug,
-    instagram,
-    website,
+    ...(whatsapp ? { whatsapp } : {}),
+    ...(instagram ? { instagram } : {}),
+    ...(website ? { website } : {}),
     availableForWork: input.availableForWork ?? true,
   };
 }
@@ -231,6 +398,8 @@ export function encodeCardPreviewToken(input: Partial<StudioCardPreviewDraft>): 
     lk: clean.featuredLookSlug,
     av: clean.availableForWork ? 1 : 0,
   };
+  if (clean.cardMotif) wire.mt = clean.cardMotif;
+  if (clean.whatsapp) wire.wa = clean.whatsapp;
   if (clean.instagram) wire.ig = clean.instagram;
   if (clean.website) wire.web = clean.website;
   return utf8ToBase64Url(JSON.stringify(wire));
@@ -251,8 +420,10 @@ export function decodeCardPreviewToken(token?: string | null): StudioCardPreview
       location: parsed.loc,
       bio: parsed.bio,
       cardTheme: parsed.th,
+      cardMotif: parsed.mt,
       avatarHex: parsed.hex,
       featuredLookSlug: parsed.lk,
+      whatsapp: parsed.wa,
       instagram: parsed.ig,
       website: parsed.web,
       availableForWork: parsed.av !== 0,
@@ -289,11 +460,13 @@ export function draftToDesignerProfile(draft: StudioCardPreviewDraft): DesignerP
     bioZh: draft.bio,
     location: draft.location,
     specialty: draft.specialty,
+    whatsapp: draft.whatsapp,
     website: draft.website,
     instagram: draft.instagram,
     avatarHex: draft.avatarHex,
     avatarImageUrl: matchedLook?.customImageUrl,
     cardTheme: draft.cardTheme,
+    cardMotif: draft.cardMotif,
     availableForWork: draft.availableForWork,
     mcpConnected: true,
     plan: 'free',

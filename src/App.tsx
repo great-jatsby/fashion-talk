@@ -618,7 +618,16 @@ export function App() {
         setCardMarketingPreviewIntent(Boolean(route.marketingPreview));
         setSelectedDesignerHandle(route.handle);
         setView('designer-card');
-        if (route.previewToken) {
+        if (route.plainCardSearch) {
+          const rawSearch = route.plainCardSearch;
+          void import('./engine/aiUrlBridge').then(({ parsePlainCardUrlToDraft }) => {
+            const plainDraft = parsePlainCardUrlToDraft(rawSearch, locale);
+            setActiveCardPreviewDraft(plainDraft);
+            if (plainDraft?.handle) {
+              setSelectedDesignerHandle(plainDraft.handle);
+            }
+          });
+        } else if (route.previewToken) {
           const rawTok = route.previewToken;
           void import('./engine/cardPreviewCodec').then(({ decodeCardPreviewToken }) => {
             const decodedPreview = decodeCardPreviewToken(rawTok);
@@ -630,6 +639,27 @@ export function App() {
         } else {
           setActiveCardPreviewDraft(null);
         }
+        return;
+      }
+      if (route.kind === 'ai-design') {
+        const rawSearch = route.search;
+        void import('./engine/aiUrlBridge').then(({ parsePlainDesignUrlToDesign }) => {
+          const built = parsePlainDesignUrlToDesign(rawSearch, locale);
+          if (built) {
+            setActiveDraft(built);
+            setUserDesigns((prev) =>
+              prev.some((d) => d.id === built.id) ? prev : [built, ...prev],
+            );
+            setView('stage');
+            showToast(
+              pick(locale, {
+                en: `Opened “${built.titleEn}” — ready for cut-sheet, .DXF & tweaks!`,
+                es: `Abierto «${built.titleEn}» — listo para tabla XS–XL y patrón .DXF.`,
+                zh: `已生成「${built.title}」——可直接查看尺寸表、导出 1:1 .DXF 纸样或微调`,
+              }),
+            );
+          }
+        });
         return;
       }
       if (route.kind === 'quickstart') {
@@ -685,7 +715,12 @@ export function App() {
       }
     };
 
-    if (initialRoute.kind === 'look') {
+    if (
+      initialRoute.kind === 'look' ||
+      initialRoute.kind === 'ai-design' ||
+      (initialRoute.kind === 'designer-card' &&
+        (initialRoute.previewToken || initialRoute.plainCardSearch))
+    ) {
       applyRoute(initialRoute);
     } else if (window.location.hash.startsWith('#look=')) {
       const rawHash = window.location.hash;
