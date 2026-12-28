@@ -529,9 +529,47 @@ export function App() {
     locale,
   ]);
 
-  // Live Convex subscriptions with instant SWR local cache persistence
+  // Live Convex subscriptions with instant SWR local cache persistence.
+  // Deferred until post-LCP idle (~1.1s) on anonymous Explore/tool first paint so the 73 KB Convex WebSocket
+  // SDK & TLS upgrade NEVER compete with hero images or seedGallery during LCP, while activating immediately
+  // whenever entering Studios, a Calling Card, or an authenticated Studio session.
+  const needsImmediateCloudSync =
+    view === 'designers' || view === 'designer-card' || Boolean(sessionToken);
+  const [cloudSyncActivated, setCloudSyncActivated] = useState<boolean>(needsImmediateCloudSync);
+
   useEffect(() => {
-    if (!isConvexEnabled()) return;
+    if (cloudSyncActivated) return;
+    if (needsImmediateCloudSync) {
+      setCloudSyncActivated(true);
+      return;
+    }
+    if (typeof window === 'undefined') return;
+    let idleId: number | null = null;
+    const ric = (
+      window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      }
+    ).requestIdleCallback;
+    const timer = window.setTimeout(() => {
+      if (typeof ric === 'function') {
+        idleId = ric(() => setCloudSyncActivated(true), { timeout: 900 });
+      } else {
+        setCloudSyncActivated(true);
+      }
+    }, 950);
+    return () => {
+      window.clearTimeout(timer);
+      const cic = (window as Window & { cancelIdleCallback?: (id: number) => void })
+        .cancelIdleCallback;
+      if (idleId !== null && typeof cic === 'function') {
+        cic(idleId);
+      }
+    };
+  }, [cloudSyncActivated, needsImmediateCloudSync]);
+
+  useEffect(() => {
+    if (!cloudSyncActivated || !isConvexEnabled()) return;
     const unsubLooks = subscribePublicShowcase('newest', (rows) => {
       setCloudDesigns(rows);
       writeSwrFeed(rows);
@@ -544,7 +582,7 @@ export function App() {
       unsubLooks();
       unsubDesigners();
     };
-  }, []);
+  }, [cloudSyncActivated]);
 
   // Fault-tolerant initial & browser Back/Forward deep-link handler
   useEffect(() => {

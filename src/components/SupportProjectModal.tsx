@@ -15,7 +15,8 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import { CREATOR_CONFIG, ENV_CONFIG, IS_STAGING, SUPPORT_CONFIG } from '../config/creator';
+import { CREATOR_CONFIG, ENV_CONFIG, IS_STAGING } from '../config/creator';
+import { SUPPORT_CONFIG } from '../config/supportConfig';
 import { pick } from '../data/i18n';
 import {
   createStripeCheckoutBindingInConvex,

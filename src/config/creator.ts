@@ -1,8 +1,7 @@
-import { sanitizeStripePaymentLinkForEnv } from '../../convex/billingRules';
-
 /**
  * Environment & Public-Good Creator Configuration
  * Strictly separates staging (staging.fashiontalk.app) and production (fashiontalk.app).
+ * Zero external module imports so critical first-paint `index.js` stays ultra-lean.
  */
 export type AppEnvironment = 'development' | 'staging' | 'production';
 
@@ -100,25 +99,6 @@ export const CREATOR_CONFIG = {
       url: 'https://github.com/great-jatsby/fashion-talk',
     },
   ] as CreatorLink[],
-};
-
-export const SUPPORT_CONFIG = {
-  // Environment-isolated Stripe Payment Links (`test_...` ONLY on staging; Live ONLY on production; zero cross-fallback)
-  patronDonationUrl: sanitizeStripePaymentLinkForEnv(
-    import.meta.env.VITE_PATRON_DONATION_URL,
-    ENV_CONFIG.appEnv,
-  ),
-  studioProCheckoutUrl: sanitizeStripePaymentLinkForEnv(
-    import.meta.env.VITE_STUDIO_PRO_CHECKOUT_URL,
-    ENV_CONFIG.appEnv,
-  ),
-  sponsorInquiryUrl: sanitizeStripePaymentLinkForEnv(
-    import.meta.env.VITE_ISSUE_SPONSOR_URL,
-    ENV_CONFIG.appEnv,
-  ),
-  // Intentionally disabled when empty: short-lived authenticated Billing Portal sessions are minted by Convex!
-  stripeBillingPortalUrl: '',
-  githubRepoUrl: 'https://github.com/great-jatsby/fashion-talk',
 };
 
 /**

@@ -9,8 +9,9 @@ import {
   DEFAULT_FIT_PROFILE,
   evaluateGarmentFit,
 } from '../engine/fitPhysics';
+import type { StoreFitCategory } from '../engine/urlSpecCodecs';
 import { BodyBuild, FashionDesign, FitPreference, Locale, UserFitProfile } from '../types/fashion';
-import { ProportionVisualizer } from './ProportionVisualizer';
+import { TwinProportionDiagram } from './TwinProportionDiagram';
 
 interface EmbedFitWidgetViewProps {
   slug: string;
@@ -212,8 +213,52 @@ export const EmbedFitWidgetView: React.FC<EmbedFitWidgetViewProps> = ({ slug, lo
         </div>
 
         {showScale ? (
-          <div className="rounded-2xl overflow-hidden bg-white shadow-sm h-[360px]">
-            <ProportionVisualizer design={design} profile={profile} fit={fit} locale={locale} />
+          <div className="space-y-2.5">
+            {(() => {
+              const cat = design.dna.category;
+              const diagramCategory: StoreFitCategory =
+                cat === 'trench'
+                  ? 'trench'
+                  : cat === 'dress'
+                    ? 'dress'
+                    : cat === 'blazer'
+                      ? 'blazer'
+                      : cat === 'shirt' || cat === 'hoodie' || cat === 'vest'
+                        ? 'top'
+                        : 'coat';
+              const estLengthCm = Math.min(
+                155,
+                Math.max(36, Math.round(180 * 0.815 * fit.hemRatioModel)),
+              );
+              return (
+                <TwinProportionDiagram
+                  garmentLengthCm={estLengthCm}
+                  category={diagramCategory}
+                  locale={locale}
+                  badgeText={`${fit.hemDeltaCm > 0 ? `+${fit.hemDeltaCm}` : fit.hemDeltaCm}cm · SIZE ${fit.recommendedSize}`}
+                  left={{
+                    heightCm: 180,
+                    title: pick(locale, {
+                      en: 'MODEL · 180cm (5\'11")',
+                      es: 'MODELO · 180cm',
+                      zh: '画册模特 · 180cm',
+                    }),
+                    sublabel: `${estLengthCm}cm`,
+                    accentHex: '#6E6960',
+                  }}
+                  right={{
+                    heightCm: profile.heightCm,
+                    title: pick(locale, {
+                      en: `YOU · ${profile.heightCm}cm (${cmToFeetInches(profile.heightCm)})`,
+                      es: `TÚ · ${profile.heightCm}cm`,
+                      zh: `你的上身 · ${profile.heightCm}cm`,
+                    }),
+                    sublabel: fit.hemZoneBuyerLabel,
+                    accentHex: fit.returnRisk === 'low' ? '#2D5944' : '#A64636',
+                  }}
+                />
+              );
+            })()}
           </div>
         ) : (
           <div className="space-y-4">

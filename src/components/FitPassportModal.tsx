@@ -29,6 +29,7 @@ import {
   resolveTwinUrlHydration,
 } from '../engine/fitPassportEngine';
 import { formatBuildLabel } from '../engine/fitPhysics';
+import { copyTextSafe, shareOrDownloadViralCardPng } from '../engine/nativeShare';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { BodyBuild, FashionDesign, Locale, UserFitProfile } from '../types/fashion';
 import { GarmentImage } from './GarmentImage';
@@ -144,12 +145,9 @@ export const FitPassportModal: React.FC<FitPassportModalProps> = ({
   if (!open) return null;
 
   const handleCopyTwinLink = async () => {
-    try {
-      await navigator.clipboard.writeText(passport.shareUrl);
+    if (await copyTextSafe(passport.shareUrl)) {
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
-      // ignore
     }
   };
 
@@ -180,12 +178,13 @@ export const FitPassportModal: React.FC<FitPassportModalProps> = ({
       const { renderFitPassportPng } = await import('../engine/viralCardRenderer');
       const dataUrl = await renderFitPassportPng(passport, locale);
       if (!dataUrl) return;
-      const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = `fashion-talk-passport-${passport.heightCm}cm.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      await shareOrDownloadViralCardPng({
+        pngDataUrl: dataUrl,
+        filename: `fashion-talk-passport-${passport.heightCm}cm.png`,
+        title: `${passport.code} · Silhouette Passport`,
+        text: `${passport.heightFormatted} · ${passport.archetypeTitle}`,
+        shareUrl: passport.shareUrl,
+      });
     } finally {
       setExportingPng(false);
     }

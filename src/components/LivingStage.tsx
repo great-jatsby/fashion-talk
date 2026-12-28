@@ -134,6 +134,7 @@ interface GalleryPieceCardProps {
   fitUnit: UserFitProfile['unit'];
   onOpenLook: (look: FashionDesign) => void;
   onToggleLike: (look: FashionDesign) => void;
+  onOpenDesignerCard: (handle: string) => void;
 }
 
 const GalleryPieceCard = React.memo<GalleryPieceCardProps>(
@@ -147,6 +148,7 @@ const GalleryPieceCard = React.memo<GalleryPieceCardProps>(
     fitUnit,
     onOpenLook,
     onToggleLike,
+    onOpenDesignerCard,
   }) => {
     const vis = resolveArtDirectionVisual(item);
     const title = getLocalizedTitle(item, locale);
@@ -224,7 +226,16 @@ const GalleryPieceCard = React.memo<GalleryPieceCardProps>(
         <div className="space-y-1 px-0.5">
           <div className="flex items-center justify-between text-[10.5px] font-mono-tech ft-muted">
             <span>{item.issueCode}</span>
-            <span>{item.authorHandle}</span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenDesignerCard(item.authorHandle);
+              }}
+              className="hover:text-[var(--signal-vermilion)] hover:underline transition-colors cursor-pointer truncate max-w-[130px]"
+            >
+              {item.authorHandle}
+            </button>
           </div>
           <div className="flex items-start justify-between gap-2">
             <h2 className="font-couture text-[18px] sm:text-[20px] font-medium group-hover:text-[var(--signal-vermilion)] transition-colors leading-snug">
@@ -968,13 +979,14 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                             : 'ft-wash ft-muted'
                         }`}
                       >
-                        {r.sizeLabel} {r.garmentLengthCm}cm ({r.verdict.confidenceScore}%)
+                        {r.sizeLabel} {r.garmentLengthCm}cm
+                        {r.garmentHipCm ? ` · H${r.garmentHipCm}` : r.garmentBustCm ? ` · B${r.garmentBustCm}` : ''} ({r.verdict.confidenceScore}%)
                       </span>
                     ))}
                   </div>
                 )}
                 <p className="text-[11.5px] ft-secondary leading-relaxed line-clamp-2">
-                  {inlineStoreVerdict.summary}
+                  {inlineStoreVerdict.hipNote || inlineStoreVerdict.bustNote || inlineStoreVerdict.summary}
                 </p>
                 {onOpenStoreFitVerdict && (
                   <button
@@ -1458,22 +1470,46 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                 );
               })}
             </div>
-            {onOpenFitPassport && (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuickHeightTrayOpen(false);
-                  onOpenFitPassport();
-                }}
-                className="text-[11px] font-medium text-[var(--signal-vermilion)] hover:underline cursor-pointer"
-              >
-                {pick(locale, {
-                  en: 'Full Passport (/twin) →',
-                  es: 'Pasaporte Completo →',
-                  zh: '完整衣长护照 (/twin) →',
-                })}
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-3">
+              {onOpenBestieDuel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickHeightTrayOpen(false);
+                    const hA = effectiveGalleryFitProfile.heightCm;
+                    onOpenBestieDuel({
+                      heightACm: hA,
+                      heightBCm: hA <= 165 ? 174 : 158,
+                      category: 'coat',
+                      garmentLengthCm: 118,
+                    });
+                  }}
+                  className="text-[11px] font-medium ft-secondary hover:text-[var(--ink)] hover:underline cursor-pointer"
+                >
+                  {pick(locale, {
+                    en: 'Friend Height Duel (/duel) →',
+                    es: 'Duelo con Amiga (/duel) →',
+                    zh: '闺蜜身高差 PK (/duel) →',
+                  })}
+                </button>
+              )}
+              {onOpenFitPassport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickHeightTrayOpen(false);
+                    onOpenFitPassport();
+                  }}
+                  className="text-[11px] font-medium text-[var(--signal-vermilion)] hover:underline cursor-pointer"
+                >
+                  {pick(locale, {
+                    en: 'Full Passport (/twin) →',
+                    es: 'Pasaporte Completo →',
+                    zh: '完整衣长护照 (/twin) →',
+                  })}
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -1661,6 +1697,7 @@ export const LivingStage: React.FC<LivingStageProps> = ({
               fitUnit={effectiveGalleryFitProfile.unit}
               onOpenLook={handleOpenLook}
               onToggleLike={onToggleLike}
+              onOpenDesignerCard={onOpenDesignerCard}
             />
           ))}
         </section>

@@ -42,6 +42,7 @@ export interface StoreFitVerdictResult {
   tailorTicket: string | null;
   shoulderNote: string | null;
   bustNote: string | null;
+  hipNote: string | null;
   betterIndieMatches: Array<{
     design: FashionDesign;
     fitScore: number;
@@ -55,6 +56,8 @@ export interface MultiSizeChartRow {
   garmentLengthCm: number;
   shoulderCm?: number;
   garmentBustCm?: number;
+  garmentWaistCm?: number;
+  garmentHipCm?: number;
 }
 
 export interface EvaluatedMultiSizeRow extends MultiSizeChartRow {
@@ -185,7 +188,7 @@ function extractBuyerSelfHeightCm(rawText: string): number | undefined {
 
   // Leading "<145..205>cm | <garment or table>" prefix (strictly >= 145cm so never collides with <= 144cm garment lengths)
   const leadingPrefixSelf = scrubbed.match(
-    /^\s*(14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)(?=\s*(?:[|,;/]|my\b|bust\b|chest\b|胸围|xs\b|s\b|m\b|l\b))/i,
+    /^\s*(14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)(?=\s*(?:[|,;/]|my\b|bust\b|chest\b|waist\b|hips?\b|胸围|腰围|臀围|xs\b|s\b|m\b|l\b))/i,
   );
   if (leadingPrefixSelf) {
     return Number(leadingPrefixSelf[1]);
@@ -215,11 +218,55 @@ function extractBuyerSelfBustCm(rawText: string): number | undefined {
   return undefined;
 }
 
-function convertRawBustCellToFullCm(
+function extractBuyerSelfWaistCm(rawText: string): number | undefined {
+  const norm = normalizeMeasurementTypography(rawText || '');
+  const selfPatterns = [
+    /(?:my\s*waist|buyer\s*waist|wearer\s*waist|mi\s*cintura|我(?:的)?腰围|本人腰围|净腰围)\s*[:：=]?\s*(\d{2,3}(?:\.\d+)?)\s*("|''|in\b|inch(?:es)?\b|cm\b|厘米|公分)?/i,
+    /(?:^|[\s,;])(?:14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)?[\s,/]+(?:(?:waist|cintura|腰围)\s*[:：=]?\s*(\d{2,3}(?:\.\d+)?)\s*("|in\b|cm\b|厘米)?|(\d{2,3}(?:\.\d+)?)\s*("|in\b|cm\b|厘米)?\s*(?:waist|cintura|腰围))/i,
+  ];
+  for (const re of selfPatterns) {
+    const m = norm.match(re);
+    if (!m) continue;
+    const rawVal = Number(m[1] ?? m[3]);
+    const unit = (m[2] ?? m[4] ?? '').toLowerCase();
+    if (!Number.isFinite(rawVal)) continue;
+    const cm =
+      unit === '"' || unit === "''" || unit.startsWith('in')
+        ? Math.round(rawVal * 2.54)
+        : Math.round(rawVal);
+    if (cm >= 50 && cm <= 140) return cm;
+  }
+  return undefined;
+}
+
+function extractBuyerSelfHipCm(rawText: string): number | undefined {
+  const norm = normalizeMeasurementTypography(rawText || '');
+  const selfPatterns = [
+    /(?:my\s*hips?|buyer\s*hips?|wearer\s*hips?|mi\s*cadera|我(?:的)?臀围|本人臀围|净臀围)\s*[:：=]?\s*(\d{2,3}(?:\.\d+)?)\s*("|''|in\b|inch(?:es)?\b|cm\b|厘米|公分)?/i,
+    /(?:^|[\s,;])(?:14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)?[\s,/]+(?:(?:hips?|cadera|臀围)\s*[:：=]?\s*(\d{2,3}(?:\.\d+)?)\s*("|in\b|cm\b|厘米)?|(\d{2,3}(?:\.\d+)?)\s*("|in\b|cm\b|厘米)?\s*(?:hips?|cadera|臀围))/i,
+  ];
+  for (const re of selfPatterns) {
+    const m = norm.match(re);
+    if (!m) continue;
+    const rawVal = Number(m[1] ?? m[3]);
+    const unit = (m[2] ?? m[4] ?? '').toLowerCase();
+    if (!Number.isFinite(rawVal)) continue;
+    const cm =
+      unit === '"' || unit === "''" || unit.startsWith('in')
+        ? Math.round(rawVal * 2.54)
+        : Math.round(rawVal);
+    if (cm >= 70 && cm <= 160) return cm;
+  }
+  return undefined;
+}
+
+function convertRawContourCellToFullCm(
   val: number,
   unitRaw: string | undefined,
   defaultUnit: 'cm' | 'in' | 'mm',
   isExplicitHalf: boolean,
+  flatLayHalfRange: [number, number],
+  fullDomainRange: [number, number],
 ): number | undefined {
   if (!Number.isFinite(val) || val <= 0) return undefined;
   const u = (unitRaw || '').toLowerCase();
@@ -237,8 +284,37 @@ function convertRawBustCellToFullCm(
   } else {
     cm = val;
   }
-  const fullCm = Math.round(isExplicitHalf || (cm >= 38 && cm <= 67) ? cm * 2 : cm);
-  return fullCm >= 70 && fullCm <= 160 ? fullCm : undefined;
+  const fullCm = Math.round(
+    isExplicitHalf || (cm >= flatLayHalfRange[0] && cm <= flatLayHalfRange[1]) ? cm * 2 : cm,
+  );
+  return fullCm >= fullDomainRange[0] && fullCm <= fullDomainRange[1] ? fullCm : undefined;
+}
+
+function convertRawBustCellToFullCm(
+  val: number,
+  unitRaw: string | undefined,
+  defaultUnit: 'cm' | 'in' | 'mm',
+  isExplicitHalf: boolean,
+): number | undefined {
+  return convertRawContourCellToFullCm(val, unitRaw, defaultUnit, isExplicitHalf, [38, 67], [70, 160]);
+}
+
+function convertRawWaistCellToFullCm(
+  val: number,
+  unitRaw: string | undefined,
+  defaultUnit: 'cm' | 'in' | 'mm',
+  isExplicitHalf: boolean,
+): number | undefined {
+  return convertRawContourCellToFullCm(val, unitRaw, defaultUnit, isExplicitHalf, [27, 51], [52, 150]);
+}
+
+function convertRawHipCellToFullCm(
+  val: number,
+  unitRaw: string | undefined,
+  defaultUnit: 'cm' | 'in' | 'mm',
+  isExplicitHalf: boolean,
+): number | undefined {
+  return convertRawContourCellToFullCm(val, unitRaw, defaultUnit, isExplicitHalf, [39, 69], [72, 170]);
 }
 
 /**
@@ -303,7 +379,7 @@ export function parseStoreSizeChartText(
       ' ',
     )
     .replace(
-      /(?:sleeve\s*length|inseam|half\s*(?:bust|chest)|1\/2\s*(?:bust|chest)|pit[\s-]*to[\s-]*pit|bust|chest|pecho|waist|hips?|cuff|袖长|裤长|内长|半胸围|1\/2胸围|胸围|腰围|臀围|袖口)\s*[:：=]?\s*\d{1,4}(?:\.\d+)?\s*(?:"|''|in\b|inch|inches|pulgadas|mm|毫米|cm|厘米|公分)?/gi,
+      /(?:sleeve\s*length|inseam|half\s*(?:bust|chest|waist|hips?)|1\/2\s*(?:bust|chest|waist|hips?)|pit[\s-]*to[\s-]*pit|bust|chest|pecho|waist|cintura|hips?|cadera|cuff|袖长|裤长|内长|半胸围|1\/2胸围|胸围|半腰围|1\/2腰围|腰围|半臀围|1\/2臀围|臀围|袖口)\s*[:：=]?\s*\d{1,4}(?:\.\d+)?\s*(?:"|''|in\b|inch|inches|pulgadas|mm|毫米|cm|厘米|公分)?/gi,
       ' ',
     );
 
@@ -386,16 +462,30 @@ export function parseStoreSizeChartText(
     if (cm >= 30 && cm <= 68) out.shoulderCm = cm;
   }
 
-  // 4.5. Buyer self-bust & single-item garment bust/chest extraction (`in`, `mm`, `cm`, full or pit-to-pit half-chest)
+  // 4.5. Buyer self-contours (bust / waist / hip) & single-item garment contour extraction (`in`, `mm`, `cm`, full or flat-lay half `×2`)
   const selfBust = extractBuyerSelfBustCm(text);
   if (selfBust !== undefined) {
     out.viewerBustCm = selfBust;
   }
-  const scrubbedForGarmentBust = lower.replace(
-    /(?:my\s*(?:bust|chest)|buyer\s*(?:bust|chest)|wearer\s*(?:bust|chest)|mi\s*(?:pecho|busto)|我(?:的)?胸围|本人胸围|净胸围)\s*[:：=]?\s*\d{2,3}(?:\.\d+)?\s*(?:"|''|in\b|inch(?:es)?\b|cm\b|厘米|公分)?/gi,
-    ' ',
-  );
-  const bustMatch = scrubbedForGarmentBust.match(
+  const selfWaist = extractBuyerSelfWaistCm(text);
+  if (selfWaist !== undefined) {
+    out.viewerWaistCm = selfWaist;
+  }
+  const selfHip = extractBuyerSelfHipCm(text);
+  if (selfHip !== undefined) {
+    out.viewerHipCm = selfHip;
+  }
+  const scrubbedForGarmentContours = lower
+    .replace(
+      /(?:my\s*(?:bust|chest|waist|hips?)|buyer\s*(?:bust|chest|waist|hips?)|wearer\s*(?:bust|chest|waist|hips?)|mi\s*(?:pecho|busto|cintura|cadera)|我(?:的)?(?:胸围|腰围|臀围)|本人(?:胸围|腰围|臀围)|净(?:胸围|腰围|臀围))\s*[:：=]?\s*\d{2,3}(?:\.\d+)?\s*(?:"|''|in\b|inch(?:es)?\b|cm\b|厘米|公分)?/gi,
+      ' ',
+    )
+    .replace(
+      /(?:^|[\s,;])(?:14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)?[\s,/]+(?:(?:bust|chest|pecho|waist|cintura|hips?|cadera|胸围|腰围|臀围)\s*[:：=]?\s*\d{2,3}(?:\.\d+)?\s*(?:"|in\b|cm\b|厘米)?|\d{2,3}(?:\.\d+)?\s*(?:"|in\b|cm\b|厘米)?\s*(?:bust|chest|waist|cintura|hips?|cadera|胸围|腰围|臀围))/gi,
+      ' ',
+    );
+
+  const bustMatch = scrubbedForGarmentContours.match(
     /(half\s*(?:bust|chest)|1\/2\s*(?:bust|chest)|pit[\s-]*to[\s-]*pit|(?:bust|chest)\s*width|flat\s*(?:bust|chest)|半胸围|1\/2胸围|bust|chest|pecho|胸围)\s*[:：=]\s*(\d{2,4}(?:\.\d+)?)\s*("|''|in\b|inch(?:es)?\b|pulgadas\b|mm\b|毫米|cm\b|厘米|公分)?/i,
   );
   if (bustMatch) {
@@ -407,6 +497,34 @@ export function parseStoreSizeChartText(
       isHalf,
     );
     if (fullBust !== undefined) out.garmentBustCm = fullBust;
+  }
+
+  const waistMatch = scrubbedForGarmentContours.match(
+    /(half\s*waist|1\/2\s*waist|waist\s*width|flat\s*waist|半腰围|1\/2腰围|waist|cintura|腰围)\s*[:：=]\s*(\d{2,4}(?:\.\d+)?)\s*("|''|in\b|inch(?:es)?\b|pulgadas\b|mm\b|毫米|cm\b|厘米|公分)?/i,
+  );
+  if (waistMatch) {
+    const isHalf = /half|1\/2|width|flat|半/.test(waistMatch[1].toLowerCase());
+    const fullWaist = convertRawWaistCellToFullCm(
+      Number(waistMatch[2]),
+      waistMatch[3],
+      'cm',
+      isHalf,
+    );
+    if (fullWaist !== undefined) out.garmentWaistCm = fullWaist;
+  }
+
+  const hipMatch = scrubbedForGarmentContours.match(
+    /(half\s*hips?|1\/2\s*hips?|hips?\s*width|flat\s*hips?|半臀围|1\/2臀围|hips?|cadera|臀围)\s*[:：=]\s*(\d{2,4}(?:\.\d+)?)\s*("|''|in\b|inch(?:es)?\b|pulgadas\b|mm\b|毫米|cm\b|厘米|公分)?/i,
+  );
+  if (hipMatch) {
+    const isHalf = /half|1\/2|width|flat|半/.test(hipMatch[1].toLowerCase());
+    const fullHip = convertRawHipCellToFullCm(
+      Number(hipMatch[2]),
+      hipMatch[3],
+      'cm',
+      isHalf,
+    );
+    if (fullHip !== undefined) out.garmentHipCm = fullHip;
   }
 
   // 5. Store model height extraction ("Model is 178cm", "Model is 5'10", "Model 5’10”", "模特身高 176")
@@ -541,6 +659,10 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
         let shoulderCells: Array<{ value: number; unit?: string }> | null = null;
         let bustCells: Array<{ value: number; unit?: string }> | null = null;
         let bustIsHalf = false;
+        let waistCells: Array<{ value: number; unit?: string }> | null = null;
+        let waistIsHalf = false;
+        let hipCells: Array<{ value: number; unit?: string }> | null = null;
+        let hipIsHalf = false;
 
         for (let rIdx = hIdx + 1; rIdx < lines.length; rIdx++) {
           const rowLine = lines[rIdx];
@@ -588,6 +710,36 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
                 unit: c.unit || (rowUnit !== 'cm' ? rowUnit : undefined),
               }));
             }
+            continue;
+          }
+          const waistRowMatch = rowLine.match(
+            /^(half\s*waist|1\/2\s*waist|waist\s*width|flat\s*waist|半腰围|1\/2腰围|waist|cintura|腰围)\b(.*)$/i,
+          );
+          if (waistRowMatch && !waistCells) {
+            const rowUnit = detectTableDefaultUnit(rowLine) !== 'cm' ? detectTableDefaultUnit(rowLine) : defaultUnit;
+            const rawCells = extractNumericCellsFromLine(waistRowMatch[2]);
+            if (rawCells.length >= 2) {
+              waistIsHalf = /half|1\/2|width|flat|半/.test(waistRowMatch[1].toLowerCase());
+              waistCells = rawCells.map((c) => ({
+                value: c.value,
+                unit: c.unit || (rowUnit !== 'cm' ? rowUnit : undefined),
+              }));
+            }
+            continue;
+          }
+          const hipRowMatch = rowLine.match(
+            /^(half\s*hips?|1\/2\s*hips?|hips?\s*width|flat\s*hips?|半臀围|1\/2臀围|hips?|cadera|臀围)\b(.*)$/i,
+          );
+          if (hipRowMatch && !hipCells) {
+            const rowUnit = detectTableDefaultUnit(rowLine) !== 'cm' ? detectTableDefaultUnit(rowLine) : defaultUnit;
+            const rawCells = extractNumericCellsFromLine(hipRowMatch[2]);
+            if (rawCells.length >= 2) {
+              hipIsHalf = /half|1\/2|width|flat|半/.test(hipRowMatch[1].toLowerCase());
+              hipCells = rawCells.map((c) => ({
+                value: c.value,
+                unit: c.unit || (rowUnit !== 'cm' ? rowUnit : undefined),
+              }));
+            }
           }
         }
 
@@ -611,11 +763,21 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
             const garmentBustCm = bCell
               ? convertRawBustCellToFullCm(bCell.value, bCell.unit, defaultUnit, bustIsHalf)
               : undefined;
+            const wCell = waistCells?.[j];
+            const garmentWaistCm = wCell
+              ? convertRawWaistCellToFullCm(wCell.value, wCell.unit, defaultUnit, waistIsHalf)
+              : undefined;
+            const hCell = hipCells?.[j];
+            const garmentHipCm = hCell
+              ? convertRawHipCellToFullCm(hCell.value, hCell.unit, defaultUnit, hipIsHalf)
+              : undefined;
             matrixRows.push({
               sizeLabel: colSizes[j],
               garmentLengthCm: lenCm,
               shoulderCm,
               ...(garmentBustCm !== undefined ? { garmentBustCm } : {}),
+              ...(garmentWaistCm !== undefined ? { garmentWaistCm } : {}),
+              ...(garmentHipCm !== undefined ? { garmentHipCm } : {}),
             });
           }
           if (matrixRows.length >= 2) return matrixRows;
@@ -631,7 +793,7 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
   // isolate the header prefix before the first `<SizeToken> <Number>` row start and segment logical rows by `<SizeToken> <Number>`!
   {
     const semanticColRe =
-      /(sleeve(?:\s*length)?|inseam|manga|袖长|裤长)|((?:across\s*)?shoulders?(?:\s*width)?|hombros?|肩宽)|((?:back|center\s*back|garment|total|body)\s*length|length|largo(?:\s*total)?|衣长|裙长|后中长|全长)|(half\s*(?:bust|chest)|1\/2\s*(?:bust|chest)|pit[\s-]*to[\s-]*pit|(?:bust|chest)\s*width|flat\s*(?:bust|chest)|半胸围|1\/2胸围)|(bust|chest|pecho|胸围)|(waist|cintura|腰围|hips?|cadera|臀围|hem|下摆|cuff|袖口|weight|体重)|(size|talla|尺码|号型)/gi;
+      /(sleeve(?:\s*length)?|inseam|manga|袖长|裤长)|((?:across\s*)?shoulders?(?:\s*width)?|hombros?|肩宽)|((?:back|center\s*back|garment|total|body)\s*length|length|largo(?:\s*total)?|衣长|裙长|后中长|全长)|(half\s*(?:bust|chest)|1\/2\s*(?:bust|chest)|pit[\s-]*to[\s-]*pit|(?:bust|chest)\s*width|flat\s*(?:bust|chest)|半胸围|1\/2胸围)|(bust|chest|pecho|胸围)|(half\s*waist|1\/2\s*waist|waist\s*width|flat\s*waist|半腰围|1\/2腰围)|(waist|cintura|腰围)|(half\s*hips?|1\/2\s*hips?|hips?\s*width|flat\s*hips?|半臀围|1\/2臀围)|(hips?|cadera|臀围)|(hem|下摆|cuff|袖口|weight|体重)|(size|talla|尺码|号型)/gi;
 
     const rowBoundaryRe = new RegExp(
       `(?:^|[\\s|/,;·•\\n\\r])(?:(?:size|talla|尺码|码)\\s*)?(${SIZE_TOKEN_BODY})(?=[\\s|/,;:：=\\-]+\\d)`,
@@ -648,8 +810,32 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
     }
 
     if (rowStarts.length >= 2 && rowStarts[0].matchIndex > 0) {
-      const hdrPrefix = normalized.slice(0, rowStarts[0].matchIndex).replace(/\b1\/2\b/g, 'half');
-      const metricCols: Array<'sleeve' | 'shoulder' | 'length' | 'half_bust' | 'bust' | 'other'> = [];
+      // Scrub buyer self-measurement preamble (e.g. "162cm | my hip 99cm | Size | Bust | Hip | Back Length")
+      // before scanning column headers so preamble keywords NEVER shift column indices!
+      const hdrPrefix = normalized
+        .slice(0, rowStarts[0].matchIndex)
+        .replace(
+          /(?:my\s*(?:bust|chest|waist|hips?)|buyer\s*(?:bust|chest|waist|hips?)|wearer\s*(?:bust|chest|waist|hips?)|mi\s*(?:pecho|busto|cintura|cadera)|我(?:的)?(?:胸围|腰围|臀围)|本人(?:胸围|腰围|臀围)|净(?:胸围|腰围|臀围))\s*[:：=]?\s*\d{2,3}(?:\.\d+)?\s*(?:"|''|in\b|inch(?:es)?\b|cm\b|厘米|公分)?/gi,
+          ' ',
+        )
+        .replace(
+          /(?:^|[\s,;])(?:14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)?[\s,/]+(?:(?:bust|chest|pecho|waist|cintura|hips?|cadera|胸围|腰围|臀围)\s*[:：=]?\s*\d{2,3}(?:\.\d+)?\s*(?:"|in\b|cm\b|厘米)?|\d{2,3}(?:\.\d+)?\s*(?:"|in\b|cm\b|厘米)?\s*(?:bust|chest|waist|cintura|hips?|cadera|胸围|腰围|臀围))/gi,
+          ' ',
+        )
+        .replace(/\b1\/2\b/g, 'half');
+
+      const metricCols: Array<
+        | 'sleeve'
+        | 'shoulder'
+        | 'length'
+        | 'half_bust'
+        | 'bust'
+        | 'half_waist'
+        | 'waist'
+        | 'half_hip'
+        | 'hip'
+        | 'other'
+      > = [];
       let sawHeaderKeyword = false;
       let cmMatch: RegExpExecArray | null;
       semanticColRe.lastIndex = 0;
@@ -670,9 +856,21 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
           metricCols.push('bust');
           sawHeaderKeyword = true;
         } else if (cmMatch[6]) {
-          metricCols.push('other');
+          metricCols.push('half_waist');
           sawHeaderKeyword = true;
         } else if (cmMatch[7]) {
+          metricCols.push('waist');
+          sawHeaderKeyword = true;
+        } else if (cmMatch[8]) {
+          metricCols.push('half_hip');
+          sawHeaderKeyword = true;
+        } else if (cmMatch[9]) {
+          metricCols.push('hip');
+          sawHeaderKeyword = true;
+        } else if (cmMatch[10]) {
+          metricCols.push('other');
+          sawHeaderKeyword = true;
+        } else if (cmMatch[11]) {
           sawHeaderKeyword = true;
         }
       }
@@ -681,6 +879,10 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
       const shoulderColIdx = metricCols.indexOf('shoulder');
       const bustColIdx = metricCols.findIndex((c) => c === 'bust' || c === 'half_bust');
       const bustColIsHalf = bustColIdx >= 0 && metricCols[bustColIdx] === 'half_bust';
+      const waistColIdx = metricCols.findIndex((c) => c === 'waist' || c === 'half_waist');
+      const waistColIsHalf = waistColIdx >= 0 && metricCols[waistColIdx] === 'half_waist';
+      const hipColIdx = metricCols.findIndex((c) => c === 'hip' || c === 'half_hip');
+      const hipColIsHalf = hipColIdx >= 0 && metricCols[hipColIdx] === 'half_hip';
       if (sawHeaderKeyword && lengthColIdx >= 0 && metricCols.length >= 2) {
         const tableRows: MultiSizeChartRow[] = [];
         const seenSizes = new Set<string>();
@@ -707,12 +909,24 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
           const garmentBustCm = bCell
             ? convertRawBustCellToFullCm(bCell.value, bCell.unit, defaultUnit, bustColIsHalf)
             : undefined;
+          const wCell =
+            waistColIdx >= 0 && waistColIdx < cells.length ? cells[waistColIdx] : undefined;
+          const garmentWaistCm = wCell
+            ? convertRawWaistCellToFullCm(wCell.value, wCell.unit, defaultUnit, waistColIsHalf)
+            : undefined;
+          const hCell =
+            hipColIdx >= 0 && hipColIdx < cells.length ? cells[hipColIdx] : undefined;
+          const garmentHipCm = hCell
+            ? convertRawHipCellToFullCm(hCell.value, hCell.unit, defaultUnit, hipColIsHalf)
+            : undefined;
           seenSizes.add(cur.sizeLabel);
           tableRows.push({
             sizeLabel: cur.sizeLabel,
             garmentLengthCm: lenCm,
             shoulderCm,
             ...(garmentBustCm !== undefined ? { garmentBustCm } : {}),
+            ...(garmentWaistCm !== undefined ? { garmentWaistCm } : {}),
+            ...(garmentHipCm !== undefined ? { garmentHipCm } : {}),
           });
           if (tableRows.length >= 7) break;
         }
@@ -783,10 +997,38 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
       );
     }
 
+    let garmentWaistCm: number | undefined;
+    const waistSegMatch = rawSegment.match(
+      /(half\s*waist|1\/2\s*waist|waist\s*width|flat\s*waist|半腰围|1\/2腰围|waist|cintura|腰围)[\s:：=-]*(\d{2,4}(?:\.\d+)?)\s*("|''|in(?:ch(?:es)?)?\b|pulgadas\b|mm\b|毫米|cm\b|厘米|公分)?/i,
+    );
+    if (waistSegMatch) {
+      const isHalf = /half|1\/2|width|flat|半/.test(waistSegMatch[1].toLowerCase());
+      garmentWaistCm = convertRawWaistCellToFullCm(
+        Number(waistSegMatch[2]),
+        waistSegMatch[3],
+        defaultUnit,
+        isHalf,
+      );
+    }
+
+    let garmentHipCm: number | undefined;
+    const hipSegMatch = rawSegment.match(
+      /(half\s*hips?|1\/2\s*hips?|hips?\s*width|flat\s*hips?|半臀围|1\/2臀围|hips?|cadera|臀围)[\s:：=-]*(\d{2,4}(?:\.\d+)?)\s*("|''|in(?:ch(?:es)?)?\b|pulgadas\b|mm\b|毫米|cm\b|厘米|公分)?/i,
+    );
+    if (hipSegMatch) {
+      const isHalf = /half|1\/2|width|flat|半/.test(hipSegMatch[1].toLowerCase());
+      garmentHipCm = convertRawHipCellToFullCm(
+        Number(hipSegMatch[2]),
+        hipSegMatch[3],
+        defaultUnit,
+        isHalf,
+      );
+    }
+
     // Strip non-length labeled measurements (Bust/Chest/Waist/Hip/Sleeve/Shoulder) so bare fallback
     // NEVER grabs Bust 96cm or Shoulder 42cm instead of Length 112cm!
     const segment = rawSegment.replace(
-      /(?:half\s*(?:bust|chest)|1\/2\s*(?:bust|chest)|pit[\s-]*to[\s-]*pit|(?:bust|chest)\s*width|flat\s*(?:bust|chest)|半胸围|1\/2胸围|bust|chest|pecho|胸围|waist|cintura|腰围|hips?|cadera|臀围|sleeve(?:\s*length)?|manga|袖长|inseam|裤长|shoulders?|hombros?|肩宽|cuff|袖口)\s*[:：=-]?\s*\d{1,4}(?:\.\d+)?\s*(?:"|in(?:ch(?:es)?)?\b|mm\b|毫米|cm\b|厘米|公分)?/gi,
+      /(?:half\s*(?:bust|chest|waist|hips?)|1\/2\s*(?:bust|chest|waist|hips?)|pit[\s-]*to[\s-]*pit|(?:bust|chest|waist|hips?)\s*width|flat\s*(?:bust|chest|waist|hips?)|半胸围|1\/2胸围|bust|chest|pecho|胸围|半腰围|1\/2腰围|waist|cintura|腰围|半臀围|1\/2臀围|hips?|cadera|臀围|sleeve(?:\s*length)?|manga|袖长|inseam|裤长|shoulders?|hombros?|肩宽|cuff|袖口)\s*[:：=-]?\s*\d{1,4}(?:\.\d+)?\s*(?:"|in(?:ch(?:es)?)?\b|mm\b|毫米|cm\b|厘米|公分)?/gi,
       ' ',
     );
 
@@ -822,6 +1064,8 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
       garmentLengthCm: lenCm,
       shoulderCm,
       ...(garmentBustCm !== undefined ? { garmentBustCm } : {}),
+      ...(garmentWaistCm !== undefined ? { garmentWaistCm } : {}),
+      ...(garmentHipCm !== undefined ? { garmentHipCm } : {}),
     });
     if (rows.length >= 7) break;
   }
@@ -830,12 +1074,19 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
 }
 
 /**
- * Evaluates every row in a pasted multi-size chart against the buyer's exact height, frame & optional bust
- * and selects the #1 Winning Size (`argmax(optimalityScore)`, Invariants I-28 & I-38).
+ * Evaluates every row in a pasted multi-size chart against the buyer's exact height, frame & optional contours
+ * (bust / waist / hip) and selects the #1 Winning Size (`argmax(optimalityScore)`, Invariants I-28, I-38 & I-43).
  */
 export function evaluateMultiSizeStoreTable(
   rawText: string,
-  viewer: { heightCm: number; build: BodyBuild; unit?: HeightUnit; bustCm?: number },
+  viewer: {
+    heightCm: number;
+    build: BodyBuild;
+    unit?: HeightUnit;
+    bustCm?: number;
+    waistCm?: number;
+    hipCm?: number;
+  },
   catalogLooks: FashionDesign[] = [],
   locale: Locale = 'en',
   origin = 'https://fashiontalk.app',
@@ -856,6 +1107,8 @@ export function evaluateMultiSizeStoreTable(
       ? (baseMeta.viewerBuild ?? viewer.build)
       : viewer.build;
   const effectiveViewerBustCm = viewer.bustCm ?? baseMeta.viewerBustCm;
+  const effectiveViewerWaistCm = viewer.waistCm ?? baseMeta.viewerWaistCm;
+  const effectiveViewerHipCm = viewer.hipCm ?? baseMeta.viewerHipCm;
 
   const evaluated: EvaluatedMultiSizeRow[] = rows.map((row) => {
     const spec = sanitizeStoreFitSpec({
@@ -868,6 +1121,10 @@ export function evaluateMultiSizeStoreTable(
       shoulderCm: row.shoulderCm,
       garmentBustCm: row.garmentBustCm,
       viewerBustCm: effectiveViewerBustCm,
+      garmentWaistCm: row.garmentWaistCm,
+      viewerWaistCm: effectiveViewerWaistCm,
+      garmentHipCm: row.garmentHipCm,
+      viewerHipCm: effectiveViewerHipCm,
       label: `Size ${row.sizeLabel}`,
     });
     const verdict = evaluateStoreGarmentVerdict(
@@ -884,7 +1141,18 @@ export function evaluateMultiSizeStoreTable(
       effectiveViewerBustCm !== undefined && row.garmentBustCm !== undefined
         ? Math.abs(row.garmentBustCm - effectiveViewerBustCm - idealBustEase) * 0.25
         : 0;
-    const optimalityScore = verdict.confidenceScore * 1000 - distFromGolden - bustTieBreak;
+    const idealHipEase =
+      spec.category === 'coat' || spec.category === 'trench' ? 8 : 5;
+    const hipTieBreak =
+      effectiveViewerHipCm !== undefined && row.garmentHipCm !== undefined
+        ? Math.abs(row.garmentHipCm - effectiveViewerHipCm - idealHipEase) * 0.25
+        : 0;
+    const waistTieBreak =
+      effectiveViewerWaistCm !== undefined && row.garmentWaistCm !== undefined
+        ? Math.abs(row.garmentWaistCm - effectiveViewerWaistCm - 4) * 0.2
+        : 0;
+    const optimalityScore =
+      verdict.confidenceScore * 1000 - distFromGolden - bustTieBreak - hipTieBreak - waistTieBreak;
     return {
       ...row,
       spec,
@@ -1053,8 +1321,55 @@ export function evaluateStoreGarmentVerdict(
     });
   }
 
+  // 3D Waist & Hip Contour Biomechanical Ease Verification (Invariant I-43: zero penalty when viewerHipCm/viewerWaistCm omitted)
+  let hipNote: string | null = null;
+  let cannotCloseHipOrWaist = false;
+  if (spec.garmentHipCm !== undefined && spec.viewerHipCm !== undefined) {
+    const hipEase = spec.garmentHipCm - spec.viewerHipCm;
+    const hipBindFloor = spec.hasStretch ? -4 : 2;
+    const minHipComfort = spec.hasStretch ? 0 : 4;
+    if (hipEase < hipBindFloor && spec.category !== 'top') {
+      cannotCloseHipOrWaist = true;
+      score -= hipEase < 0 && !spec.hasStretch ? 36 : 26;
+      hipNote = pick(locale, {
+        en: `Hip alert: garment hip (${spec.garmentHipCm}cm) leaves ${hipEase >= 0 ? `+${hipEase}` : hipEase}cm ease on your ${spec.viewerHipCm}cm hip — will pull/bind; size up.`,
+        es: `Alerta de cadera: ${spec.garmentHipCm}cm deja ${hipEase >= 0 ? `+${hipEase}` : hipEase}cm sobre tu cadera (${spec.viewerHipCm}cm) — sube de talla.`,
+        zh: `臀围预警：成衣臀围 ${spec.garmentHipCm}cm 相对你（${spec.viewerHipCm}cm）余量仅 ${hipEase >= 0 ? `+${hipEase}` : hipEase}cm，下摆卡胯，请选大码。`,
+      });
+    } else if (hipEase < minHipComfort && spec.category !== 'top') {
+      score -= 10;
+      hipNote = pick(locale, {
+        en: `Close hip fit: ${spec.garmentHipCm}cm (+${hipEase}cm ease over ${spec.viewerHipCm}cm).`,
+        es: `Cadera entallada: ${spec.garmentHipCm}cm (+${hipEase}cm sobre ${spec.viewerHipCm}cm).`,
+        zh: `臀围偏贴身：成衣 ${spec.garmentHipCm}cm（余量 +${hipEase}cm），坐姿偏修身。`,
+      });
+    } else {
+      hipNote = pick(locale, {
+        en: `Comfortable hip drape: ${spec.garmentHipCm}cm (+${hipEase}cm ease over ${spec.viewerHipCm}cm).`,
+        es: `Holgura cómoda en cadera: ${spec.garmentHipCm}cm (+${hipEase}cm sobre ${spec.viewerHipCm}cm).`,
+        zh: `臀围余量顺畅：成衣 ${spec.garmentHipCm}cm（比净臀围 ${spec.viewerHipCm}cm 多 +${hipEase}cm 走动垂坠余量）。`,
+      });
+    }
+  }
+  if (spec.garmentWaistCm !== undefined && spec.viewerWaistCm !== undefined) {
+    const waistEase = spec.garmentWaistCm - spec.viewerWaistCm;
+    const waistBindFloor = spec.hasStretch ? -4 : 1;
+    if (waistEase < waistBindFloor) {
+      cannotCloseHipOrWaist = true;
+      score -= waistEase < 0 && !spec.hasStretch ? 34 : 24;
+      hipNote = pick(locale, {
+        en: `Waist alert: garment waist (${spec.garmentWaistCm}cm) binds on your ${spec.viewerWaistCm}cm waist (${waistEase >= 0 ? `+${waistEase}` : waistEase}cm) — size up.`,
+        es: `Alerta de cintura: ${spec.garmentWaistCm}cm oprime tu cintura (${spec.viewerWaistCm}cm) — sube de talla.`,
+        zh: `腰围预警：成衣腰围 ${spec.garmentWaistCm}cm 相对你（${spec.viewerWaistCm}cm）余量不足（${waistEase >= 0 ? `+${waistEase}` : waistEase}cm），请选大码。`,
+      });
+    } else if (waistEase < (spec.hasStretch ? 0 : 3)) {
+      score -= 8;
+    }
+  }
+
+  const cannotCloseContour = cannotCloseBust || cannotCloseHipOrWaist;
   const confidenceScore = Math.min(98, Math.max(42, Math.round(score)));
-  const decision: StoreVerdictDecision = cannotCloseBust
+  const decision: StoreVerdictDecision = cannotCloseContour
     ? 'skip'
     : confidenceScore >= 82
       ? 'buy'
@@ -1063,7 +1378,7 @@ export function evaluateStoreGarmentVerdict(
         : 'skip';
 
   const alterationDeltaCm =
-    decision === 'buy' || cannotCloseBust
+    decision === 'buy' || cannotCloseContour
       ? 0
       : buyerHemRatio >= 0.84
         ? -Math.max(4, spec.garmentLengthCm - goldenTargetCm)
@@ -1081,7 +1396,19 @@ export function evaluateStoreGarmentVerdict(
         es: `Sube de Talla · Pecho Estrecho (${spec.garmentBustCm}cm)`,
         zh: `建议换大码 · 胸围余量不足（成衣 ${spec.garmentBustCm}cm）`,
       })
-    : decision === 'buy'
+    : cannotCloseHipOrWaist
+      ? pick(locale, {
+          en:
+            spec.garmentHipCm !== undefined && spec.viewerHipCm !== undefined
+              ? `Size Up · Hip Too Tight (${spec.garmentHipCm}cm on ${spec.viewerHipCm}cm)`
+              : `Size Up · Waist Too Tight (${spec.garmentWaistCm}cm on ${spec.viewerWaistCm}cm)`,
+          es: `Sube de Talla · Contorno Estrecho`,
+          zh:
+            spec.garmentHipCm !== undefined && spec.viewerHipCm !== undefined
+              ? `建议换大码 · 臀围卡码（成衣 ${spec.garmentHipCm}cm）`
+              : `建议换大码 · 腰围余量不足（成衣 ${spec.garmentWaistCm}cm）`,
+        })
+      : decision === 'buy'
       ? pick(locale, {
           en: `Buy Confidently · ${confidenceScore}% Proportion Match`,
           es: `Compra Segura · ${confidenceScore}% Ajuste`,
@@ -1174,6 +1501,7 @@ export function evaluateStoreGarmentVerdict(
     tailorTicket,
     shoulderNote,
     bustNote,
+    hipNote,
     betterIndieMatches,
     shareUrl: buildStoreFitShareUrl(spec, origin),
   };

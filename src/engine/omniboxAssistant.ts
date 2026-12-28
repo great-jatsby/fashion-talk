@@ -39,6 +39,8 @@ export function evaluateOmniboxLiveState(
             build: intent.spec.viewerBuild,
             unit: fitProfile.unit,
             bustCm: intent.spec.viewerBustCm,
+            waistCm: intent.spec.viewerWaistCm,
+            hipCm: intent.spec.viewerHipCm,
           },
           feedLooks,
           locale,

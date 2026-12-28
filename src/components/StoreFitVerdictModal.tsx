@@ -16,6 +16,7 @@ import { ENV_CONFIG } from '../config/creator';
 import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import { cmToFeetInches, formatBuildLabel } from '../engine/fitPhysics';
+import { copyTextSafe, shareOrDownloadViralCardPng } from '../engine/nativeShare';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import {
   evaluateMultiSizeStoreTable,
@@ -115,6 +116,14 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
     initialSpec?.garmentBustCm,
   );
   const [viewerBustCm, setViewerBustCm] = useState<number | undefined>(initialSpec?.viewerBustCm);
+  const [garmentWaistCm, setGarmentWaistCm] = useState<number | undefined>(
+    initialSpec?.garmentWaistCm,
+  );
+  const [viewerWaistCm, setViewerWaistCm] = useState<number | undefined>(
+    initialSpec?.viewerWaistCm,
+  );
+  const [garmentHipCm, setGarmentHipCm] = useState<number | undefined>(initialSpec?.garmentHipCm);
+  const [viewerHipCm, setViewerHipCm] = useState<number | undefined>(initialSpec?.viewerHipCm);
   const [hasStretch, setHasStretch] = useState<boolean>(initialSpec?.hasStretch ?? false);
   const [pasteText, setPasteText] = useState(initialRawChartText ?? '');
   const [manualPinnedSizeLabel, setManualPinnedSizeLabel] = useState<string | null>(null);
@@ -135,6 +144,10 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       setShoulderCm(initialSpec.shoulderCm);
       setGarmentBustCm(initialSpec.garmentBustCm);
       setViewerBustCm(initialSpec.viewerBustCm);
+      setGarmentWaistCm(initialSpec.garmentWaistCm);
+      setViewerWaistCm(initialSpec.viewerWaistCm);
+      setGarmentHipCm(initialSpec.garmentHipCm);
+      setViewerHipCm(initialSpec.viewerHipCm);
       setHasStretch(initialSpec.hasStretch);
       const resolved = resolveStoreFitInitialViewer(initialSpec, fitProfile, hasSavedFitProfile);
       setViewerHeightCm(resolved.activeHeightCm);
@@ -172,6 +185,10 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
           shoulderCm,
           garmentBustCm,
           viewerBustCm,
+          garmentWaistCm,
+          viewerWaistCm,
+          garmentHipCm,
+          viewerHipCm,
           hasStretch,
           label: initialSpec?.label,
         },
@@ -190,6 +207,10 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       shoulderCm,
       garmentBustCm,
       viewerBustCm,
+      garmentWaistCm,
+      viewerWaistCm,
+      garmentHipCm,
+      viewerHipCm,
       hasStretch,
       initialSpec?.label,
       catalogLooks,
@@ -208,6 +229,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
               build: viewerBuild,
               unit: fitProfile.unit,
               bustCm: viewerBustCm,
+              waistCm: viewerWaistCm,
+              hipCm: viewerHipCm,
             },
             catalogLooks,
             locale,
@@ -219,6 +242,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       viewerHeightCm,
       viewerBuild,
       viewerBustCm,
+      viewerWaistCm,
+      viewerHipCm,
       fitProfile.unit,
       catalogLooks,
       locale,
@@ -234,13 +259,15 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
     [multiSizeSummary, manualPinnedSizeLabel, locale],
   );
 
-  // Invariant I-29b: Keep active garmentLengthCm, shoulderCm & garmentBustCm synchronized with winningRow
-  // whenever the user slides height, bust, or frame in auto-winner mode!
+  // Invariant I-29b: Keep active garment metrics synchronized with winningRow
+  // whenever the user slides height, bust, hip, or frame in auto-winner mode!
   useEffect(() => {
     if (!activeMultiSelection || !activeMultiSelection.isAutoWinner) return;
     setGarmentLengthCm(activeMultiSelection.activeRow.garmentLengthCm);
     setShoulderCm(activeMultiSelection.activeRow.shoulderCm);
     setGarmentBustCm(activeMultiSelection.activeRow.garmentBustCm);
+    setGarmentWaistCm(activeMultiSelection.activeRow.garmentWaistCm);
+    setGarmentHipCm(activeMultiSelection.activeRow.garmentHipCm);
   }, [activeMultiSelection]);
 
   if (!open) return null;
@@ -256,6 +283,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
     if (parsed.modelHeightCm !== undefined) setModelHeightCm(parsed.modelHeightCm);
     if (parsed.hasStretch !== undefined) setHasStretch(parsed.hasStretch);
     if (parsed.viewerBustCm !== undefined) setViewerBustCm(parsed.viewerBustCm);
+    if (parsed.viewerWaistCm !== undefined) setViewerWaistCm(parsed.viewerWaistCm);
+    if (parsed.viewerHipCm !== undefined) setViewerHipCm(parsed.viewerHipCm);
 
     const multi = parseMultiSizeStoreTable(raw);
     if (multi.length >= 2) {
@@ -266,6 +295,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
           build: viewerBuild,
           unit: fitProfile.unit,
           bustCm: parsed.viewerBustCm ?? viewerBustCm,
+          waistCm: parsed.viewerWaistCm ?? viewerWaistCm,
+          hipCm: parsed.viewerHipCm ?? viewerHipCm,
         },
         catalogLooks,
         locale,
@@ -275,6 +306,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
         setGarmentLengthCm(summary.winningRow.garmentLengthCm);
         setShoulderCm(summary.winningRow.shoulderCm);
         setGarmentBustCm(summary.winningRow.garmentBustCm);
+        setGarmentWaistCm(summary.winningRow.garmentWaistCm);
+        setGarmentHipCm(summary.winningRow.garmentHipCm);
         return;
       }
     }
@@ -282,6 +315,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
     if (parsed.garmentLengthCm !== undefined) setGarmentLengthCm(parsed.garmentLengthCm);
     if (parsed.shoulderCm !== undefined) setShoulderCm(parsed.shoulderCm);
     if (parsed.garmentBustCm !== undefined) setGarmentBustCm(parsed.garmentBustCm);
+    if (parsed.garmentWaistCm !== undefined) setGarmentWaistCm(parsed.garmentWaistCm);
+    if (parsed.garmentHipCm !== undefined) setGarmentHipCm(parsed.garmentHipCm);
   };
 
   const handleDownloadVerdictPng = async () => {
@@ -295,30 +330,29 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
           : null;
       const png = await renderStoreFitVerdictPng(verdict, locale, winBadge);
       if (!png) return;
-      const a = document.createElement('a');
-      a.href = png;
-      a.download = `fashion-talk-fit-verdict-${viewerHeightCm}cm-${garmentLengthCm}cm.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      onNotify(
-        pick(locale, {
-          en: '4:5 Visual Proportion Verdict PNG saved — ready for Stories, iMessage, or Xiaohongshu!',
-          es: 'Tarjeta visual 4:5 PNG guardada para compartir.',
-          zh: '4:5 模特 vs 我落点对比图已保存，可直接发小红书 / 闺蜜群 / IG Story！',
-        }),
-      );
+      const outcome = await shareOrDownloadViralCardPng({
+        pngDataUrl: png,
+        filename: `fashion-talk-fit-verdict-${viewerHeightCm}cm-${garmentLengthCm}cm.png`,
+        title: verdict.headline,
+        text: verdict.summary,
+        shareUrl: verdict.shareUrl,
+      });
+      if (outcome === 'downloaded') {
+        onNotify(
+          pick(locale, {
+            en: '4:5 Proportion Verdict PNG saved & /fit link copied to clipboard!',
+            es: 'Tarjeta visual 4:5 PNG guardada y enlace copiado.',
+            zh: '4:5 落点对比图已保存，实测链接已同步复制！',
+          }),
+        );
+      }
     } finally {
       setExportingPng(false);
     }
   };
 
   const handleCopyShareLink = async () => {
-    try {
-      await navigator.clipboard.writeText(verdict.shareUrl);
-    } catch {
-      // fallback ignored
-    }
+    await copyTextSafe(verdict.shareUrl);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
     onNotify(
@@ -332,11 +366,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
 
   const handleCopyTailorTicket = async () => {
     if (!verdict.tailorTicket) return;
-    try {
-      await navigator.clipboard.writeText(verdict.tailorTicket);
-    } catch {
-      // ignore
-    }
+    await copyTextSafe(verdict.tailorTicket);
     setCopiedTicket(true);
     setTimeout(() => setCopiedTicket(false), 2000);
     onNotify(
@@ -466,6 +496,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                         setGarmentLengthCm(row.garmentLengthCm);
                         setShoulderCm(row.shoulderCm);
                         setGarmentBustCm(row.garmentBustCm);
+                        setGarmentWaistCm(row.garmentWaistCm);
+                        setGarmentHipCm(row.garmentHipCm);
                       }}
                       className={`px-2.5 py-1 rounded-full text-[11px] font-mono-tech cursor-pointer inline-flex items-center gap-1 ${
                         isSelected ? 'ft-btn-primary' : 'ft-pill'
@@ -475,7 +507,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                       {isWinner && <span className="text-[#E0A458]">★</span>}
                       <span className="opacity-75">
                         {row.garmentLengthCm}cm
-                        {row.garmentBustCm ? ` · B${row.garmentBustCm}` : ''} · {row.verdict.confidenceScore}%
+                        {row.garmentBustCm ? ` · B${row.garmentBustCm}` : ''}
+                        {row.garmentHipCm ? ` · H${row.garmentHipCm}` : ''} · {row.verdict.confidenceScore}%
                       </span>
                     </button>
                   );
@@ -602,9 +635,28 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                       zh: `净胸围 ${viewerBustCm}cm ×`,
                     })
                   : pick(locale, {
-                      en: '+ Check Bust Ease',
-                      es: '+ Medir Pecho',
-                      zh: '+ 测胸围余量（可选）',
+                      en: '+ Bust Ease',
+                      es: '+ Pecho',
+                      zh: '+ 测胸围',
+                    })}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewerHipCm((cur) => (cur === undefined ? 96 : undefined))}
+                className={`px-3 py-1 rounded-full text-[11px] cursor-pointer ${
+                  viewerHipCm !== undefined ? 'ft-pill-active font-medium' : 'ft-pill'
+                }`}
+              >
+                {viewerHipCm !== undefined
+                  ? pick(locale, {
+                      en: `My Hip: ${viewerHipCm}cm ×`,
+                      es: `Cadera: ${viewerHipCm}cm ×`,
+                      zh: `净臀围 ${viewerHipCm}cm ×`,
+                    })
+                  : pick(locale, {
+                      en: '+ Hip Ease',
+                      es: '+ Cadera',
+                      zh: '+ 测臀围',
                     })}
               </button>
               <button
@@ -626,9 +678,9 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
               <div className="flex items-center justify-between text-xs">
                 <span className="ft-secondary">
                   {pick(locale, {
-                    en: 'Your Full Bust / Chest Circumference (Optional 2D Grading)',
+                    en: 'Your Full Bust / Chest Circumference (Optional)',
                     es: 'Tu Contorno de Busto / Pecho (Opcional)',
-                    zh: '你的净胸围（开启胸围 × 衣长二维防紧绷选码）',
+                    zh: '你的净胸围（开启胸围 × 衣长防紧绷选码）',
                   })}
                 </span>
                 <span className="font-mono-tech font-semibold">
@@ -643,6 +695,32 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                 onChange={(e) => setViewerBustCm(Number(e.target.value))}
                 className="atelier-slider"
                 aria-label="Your bust circumference in cm"
+              />
+            </div>
+          )}
+
+          {viewerHipCm !== undefined && (
+            <div className="p-3.5 rounded-2xl ft-card space-y-2 animate-page-enter">
+              <div className="flex items-center justify-between text-xs">
+                <span className="ft-secondary">
+                  {pick(locale, {
+                    en: 'Your Full Hip Circumference (Optional Dress / Coat Contour)',
+                    es: 'Tu Contorno de Cadera (Opcional para Vestidos / Abrigos)',
+                    zh: '你的净臀围（开启连衣裙 / 大衣梨形防卡胯选码）',
+                  })}
+                </span>
+                <span className="font-mono-tech font-semibold">
+                  {viewerHipCm} cm ({(viewerHipCm / 2.54).toFixed(1)}&quot;)
+                </span>
+              </div>
+              <input
+                type="range"
+                min={74}
+                max={145}
+                value={viewerHipCm}
+                onChange={(e) => setViewerHipCm(Number(e.target.value))}
+                className="atelier-slider"
+                aria-label="Your hip circumference in cm"
               />
             </div>
           )}
@@ -715,6 +793,10 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
 
           {verdict.bustNote && (
             <p className="text-xs ft-secondary leading-relaxed">{verdict.bustNote}</p>
+          )}
+
+          {verdict.hipNote && (
+            <p className="text-xs ft-secondary leading-relaxed">{verdict.hipNote}</p>
           )}
 
           {verdict.shoulderNote && (

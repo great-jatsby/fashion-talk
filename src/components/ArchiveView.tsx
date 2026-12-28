@@ -27,7 +27,6 @@ import {
   recommendClimateCapsule,
 } from '../engine/climateStylist';
 import { analyzeCapsuleCohesion } from '../engine/outfitComposer';
-import { renderCapsulePoster } from '../engine/posterRenderer';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { FashionDesign, Locale } from '../types/fashion';
 import { GarmentImage } from './GarmentImage';
@@ -148,6 +147,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
     if (capsuleLooks.length === 0 || exportingCapsule) return;
     setExportingCapsule(true);
     try {
+      const { renderCapsulePoster } = await import('../engine/posterRenderer');
       const dataUrl = await renderCapsulePoster(
         capsuleTitle.trim() || 'FASHION TALK CAPSULE',
         capsuleLooks,

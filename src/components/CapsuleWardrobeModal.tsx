@@ -25,6 +25,7 @@ import {
 } from '../engine/capsuleEngine';
 import { PassportAesthetic } from '../engine/fitPassportEngine';
 import { cmToFeetInches, formatBuildLabel } from '../engine/fitPhysics';
+import { copyTextSafe, shareOrDownloadViralCardPng } from '../engine/nativeShare';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { BodyBuild, FashionDesign, Locale, UserFitProfile } from '../types/fashion';
 import { GarmentImage } from './GarmentImage';
@@ -169,11 +170,7 @@ export const CapsuleWardrobeModal: React.FC<CapsuleWardrobeModalProps> = ({
   };
 
   const handleCopyShareLink = async () => {
-    try {
-      await navigator.clipboard.writeText(capsule.shareUrl);
-    } catch {
-      // ignore
-    }
+    await copyTextSafe(capsule.shareUrl);
     setCopiedKey('link');
     window.setTimeout(() => setCopiedKey(null), 2000);
     onNotify(
@@ -186,11 +183,7 @@ export const CapsuleWardrobeModal: React.FC<CapsuleWardrobeModalProps> = ({
   };
 
   const handleCopyAiPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(capsule.aiStylistPrompt);
-    } catch {
-      // ignore
-    }
+    await copyTextSafe(capsule.aiStylistPrompt);
     setCopiedKey('ai');
     window.setTimeout(() => setCopiedKey(null), 2000);
     onNotify(
@@ -209,19 +202,22 @@ export const CapsuleWardrobeModal: React.FC<CapsuleWardrobeModalProps> = ({
       const { renderCapsuleMoodboardPng } = await import('../engine/viralCardRenderer');
       const png = await renderCapsuleMoodboardPng(capsule, locale);
       if (!png) return;
-      const a = document.createElement('a');
-      a.href = png;
-      a.download = `fashion-talk-capsule-${viewerHeightCm}cm-${cityId}.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      onNotify(
-        pick(locale, {
-          en: '4:5 Capsule Moodboard PNG saved — ready for Stories, Pinterest, or Xiaohongshu!',
-          es: 'Moodboard 4:5 PNG guardado para Stories o Pinterest.',
-          zh: '4:5 竖版胶囊画报已保存，可直接发小红书 / IG Story / 朋友圈！',
-        }),
-      );
+      const outcome = await shareOrDownloadViralCardPng({
+        pngDataUrl: png,
+        filename: `fashion-talk-capsule-${viewerHeightCm}cm-${cityId}.png`,
+        title: capsule.headline,
+        text: capsule.subline,
+        shareUrl: capsule.shareUrl,
+      });
+      if (outcome === 'downloaded') {
+        onNotify(
+          pick(locale, {
+            en: '4:5 Capsule Moodboard PNG saved & /capsule link copied to clipboard!',
+            es: 'Moodboard 4:5 PNG guardado y enlace copiado.',
+            zh: '4:5 竖版胶囊画报已保存，胶囊链接已同步复制！',
+          }),
+        );
+      }
     } finally {
       setExportingPng(false);
     }

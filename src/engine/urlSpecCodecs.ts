@@ -29,6 +29,10 @@ export interface StoreFitSpec {
   shoulderCm?: number;
   garmentBustCm?: number;
   viewerBustCm?: number;
+  garmentWaistCm?: number;
+  viewerWaistCm?: number;
+  garmentHipCm?: number;
+  viewerHipCm?: number;
   hasStretch: boolean;
   label?: string;
 }
@@ -187,6 +191,42 @@ export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
       ? Math.round(rawViewerBust)
       : undefined;
 
+  const rawGarmentWaist = Number(raw.garmentWaistCm);
+  const garmentWaistCm =
+    raw.garmentWaistCm !== undefined &&
+    Number.isFinite(rawGarmentWaist) &&
+    rawGarmentWaist >= 52 &&
+    rawGarmentWaist <= 150
+      ? Math.round(rawGarmentWaist)
+      : undefined;
+
+  const rawViewerWaist = Number(raw.viewerWaistCm);
+  const viewerWaistCm =
+    raw.viewerWaistCm !== undefined &&
+    Number.isFinite(rawViewerWaist) &&
+    rawViewerWaist >= 50 &&
+    rawViewerWaist <= 140
+      ? Math.round(rawViewerWaist)
+      : undefined;
+
+  const rawGarmentHip = Number(raw.garmentHipCm);
+  const garmentHipCm =
+    raw.garmentHipCm !== undefined &&
+    Number.isFinite(rawGarmentHip) &&
+    rawGarmentHip >= 72 &&
+    rawGarmentHip <= 170
+      ? Math.round(rawGarmentHip)
+      : undefined;
+
+  const rawViewerHip = Number(raw.viewerHipCm);
+  const viewerHipCm =
+    raw.viewerHipCm !== undefined &&
+    Number.isFinite(rawViewerHip) &&
+    rawViewerHip >= 70 &&
+    rawViewerHip <= 160
+      ? Math.round(rawViewerHip)
+      : undefined;
+
   const cleanLabel = (raw.label || '')
     .replace(/[\r\n<>]+/g, '')
     .trim()
@@ -202,6 +242,10 @@ export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
     shoulderCm,
     ...(garmentBustCm !== undefined ? { garmentBustCm } : {}),
     ...(viewerBustCm !== undefined ? { viewerBustCm } : {}),
+    ...(garmentWaistCm !== undefined ? { garmentWaistCm } : {}),
+    ...(viewerWaistCm !== undefined ? { viewerWaistCm } : {}),
+    ...(garmentHipCm !== undefined ? { garmentHipCm } : {}),
+    ...(viewerHipCm !== undefined ? { viewerHipCm } : {}),
     hasStretch: Boolean(raw.hasStretch),
     label: cleanLabel || undefined,
   };
@@ -223,6 +267,10 @@ export function buildStoreFitShareUrl(
   if (s.shoulderCm !== undefined) sp.set('sh', String(s.shoulderCm));
   if (s.garmentBustCm !== undefined) sp.set('gb', String(s.garmentBustCm));
   if (s.viewerBustCm !== undefined) sp.set('vb', String(s.viewerBustCm));
+  if (s.garmentWaistCm !== undefined) sp.set('gw', String(s.garmentWaistCm));
+  if (s.viewerWaistCm !== undefined) sp.set('vw', String(s.viewerWaistCm));
+  if (s.garmentHipCm !== undefined) sp.set('gh', String(s.garmentHipCm));
+  if (s.viewerHipCm !== undefined) sp.set('vh', String(s.viewerHipCm));
   if (s.label) sp.set('n', s.label);
   return `${base}/fit?${sp.toString()}`;
 }
@@ -242,6 +290,10 @@ export function parseStoreFitSpecFromSearch(search: string): StoreFitSpec | null
     shoulderCm: sp.get('sh') ? Number(sp.get('sh')) : undefined,
     garmentBustCm: sp.get('gb') ? Number(sp.get('gb')) : undefined,
     viewerBustCm: sp.get('vb') ? Number(sp.get('vb')) : undefined,
+    garmentWaistCm: sp.get('gw') ? Number(sp.get('gw')) : undefined,
+    viewerWaistCm: sp.get('vw') ? Number(sp.get('vw')) : undefined,
+    garmentHipCm: sp.get('gh') ? Number(sp.get('gh')) : undefined,
+    viewerHipCm: sp.get('vh') ? Number(sp.get('vh')) : undefined,
     hasStretch: sp.get('st') === '1',
     label: sp.get('n') ?? undefined,
   });

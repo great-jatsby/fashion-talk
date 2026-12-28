@@ -16,6 +16,7 @@ import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import { BestieDuelSpec, evaluateBestieDuel } from '../engine/duelEngine';
 import { cmToFeetInches } from '../engine/fitPhysics';
+import { copyTextSafe, shareOrDownloadViralCardPng } from '../engine/nativeShare';
 import { STORE_CATEGORY_DEFAULT_LENGTH, StoreFitCategory } from '../engine/urlSpecCodecs';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { FashionDesign, Locale, UserFitProfile } from '../types/fashion';
@@ -135,11 +136,7 @@ export const BestieDuelModal: React.FC<BestieDuelModalProps> = ({
   if (!open) return null;
 
   const handleCopyShareLink = async () => {
-    try {
-      await navigator.clipboard.writeText(duel.shareUrl);
-    } catch {
-      // ignore
-    }
+    await copyTextSafe(duel.shareUrl);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
     onNotify(
@@ -158,19 +155,22 @@ export const BestieDuelModal: React.FC<BestieDuelModalProps> = ({
       const { renderBestieDuelPng } = await import('../engine/viralCardRenderer');
       const png = await renderBestieDuelPng(duel, locale);
       if (!png) return;
-      const a = document.createElement('a');
-      a.href = png;
-      a.download = `fashion-talk-duel-${heightACm}vs${heightBCm}-${garmentLengthCm}cm.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      onNotify(
-        pick(locale, {
-          en: '4:5 Bestie Height Duel PNG saved — ready for Stories, iMessage, or Xiaohongshu!',
-          es: 'Tarjeta 4:5 de Duelo de Estatura guardada.',
-          zh: '4:5 闺蜜身高差同款落点图已保存，可直接发小红书 / 闺蜜群 / IG Story！',
-        }),
-      );
+      const outcome = await shareOrDownloadViralCardPng({
+        pngDataUrl: png,
+        filename: `fashion-talk-duel-${heightACm}vs${heightBCm}-${garmentLengthCm}cm.png`,
+        title: duel.compatibilityHeadline,
+        text: duel.compatibilitySummary,
+        shareUrl: duel.shareUrl,
+      });
+      if (outcome === 'downloaded') {
+        onNotify(
+          pick(locale, {
+            en: '4:5 Bestie Height Duel PNG saved & /duel link copied to clipboard!',
+            es: 'Tarjeta 4:5 de Duelo guardada y enlace copiado.',
+            zh: '4:5 闺蜜身高差同款落点图已保存，PK 链接已同步复制！',
+          }),
+        );
+      }
     } finally {
       setExportingPng(false);
     }

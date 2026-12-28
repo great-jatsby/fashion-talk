@@ -2488,20 +2488,21 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
             ),
           ].join('\n');
 
-          // 2) Transposed Size-Column Matrix (Sizes across top; Chest, Sleeve, Shoulder, Back Length down rows)
+          // 2) Transposed Size-Column Matrix (Sizes across top; Chest, Waist, Sleeve, Shoulder, Back Length down rows)
           const transposedMatrix = [
             `Measurement\t${rows.map((r) => r.sz).join('\t')}`,
             `Chest\t${rows.map((r) => r.bust).join('\t')}`,
+            `Waist\t${rows.map((r) => r.waist).join('\t')}`,
             `Sleeve Length\t${rows.map((r) => r.sleeve).join('\t')}`,
             `Shoulder\t${rows.map((r) => r.shoulder).join('\t')}`,
             `Back Length\t${rows.map((r) => r.length).join('\t')}`,
           ].join('\n');
 
-          // 3) Inline Tagged Multi-Size Paste (Bust & Sleeve included before Length)
+          // 3) Inline Tagged Multi-Size Paste (Bust, Waist & Sleeve included before Length)
           const inlineTagged = rows
             .map(
               (r) =>
-                `${r.sz}: 胸围 ${r.bust}cm 袖长 ${r.sleeve}cm 肩宽 ${r.shoulder}cm 衣长 ${r.length}cm`,
+                `${r.sz}: 胸围 ${r.bust}cm 腰围 ${r.waist}cm 袖长 ${r.sleeve}cm 肩宽 ${r.shoulder}cm 衣长 ${r.length}cm`,
             )
             .join(' / ');
 
@@ -2510,6 +2511,7 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
             garmentLengthCm: r.length,
             shoulderCm: r.shoulder,
             garmentBustCm: r.bust,
+            garmentWaistCm: r.waist,
           }));
 
           expect(parseMultiSizeStoreTable(rowHeaderTable)).toEqual(expected);
@@ -3264,5 +3266,375 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
     expect(summary.winningSizeLabel).toBe('M');
     expect(summary.winningRow.spec.viewerHeightCm).toBe(160);
     expect(summary.winningRow.spec.viewerBustCm).toBe(93);
+  });
+
+  it('I-41 & Bug B54 (C40): Production Cut-Sheet Trilingual Construction Localization & Empty-Fabrics BOM Totality', () => {
+    fc.assert(
+      fc.property(
+        arbGarmentDna,
+        arbLocale,
+        fc.constantFrom<'empty-notes' | 'english-notes' | 'chinese-notes'>(
+          'empty-notes',
+          'english-notes',
+          'chinese-notes',
+        ),
+        fc.boolean(),
+        (baseDna, locale, noteKind, emptyFabrics) => {
+          const constructionNotes =
+            noteKind === 'empty-notes'
+              ? []
+              : noteKind === 'english-notes'
+                ? ['Clean architectural seam construction']
+                : ['立领硬挺衬双层定型，内衬包边法式来去缝'];
+          const design: FashionDesign = {
+            ...SEED_GALLERY[0],
+            id: `cut-${noteKind}-${emptyFabrics ? '0' : '1'}`,
+            dna: {
+              ...baseDna,
+              fabrics: emptyFabrics ? [] : baseDna.fabrics,
+              constructionNotes,
+            },
+          };
+
+          const cached = buildProductionCutSheet(design, locale);
+          const uncached = buildProductionCutSheetUncached(design, locale);
+          expect(cached).toEqual(uncached);
+
+          // 1. BOM always starts with FAB-01 primary shell fabric even when dna.fabrics is []
+          expect(cached.bom.length).toBeGreaterThanOrEqual(1);
+          expect(cached.bom[0].code).toBe('FAB-01');
+          expect(cached.estimatedShellMeters).toBeGreaterThan(0);
+
+          // 2. Every locale gets >= 3 complete construction steps (never 0 base steps on empty notes)
+          expect(cached.constructionSteps.length).toBeGreaterThanOrEqual(3);
+
+          // 3. Chinese cut-sheet NEVER leaks pure English constructionNotes, while preserving genuine Chinese notes
+          if (locale === 'zh') {
+            for (const step of cached.constructionSteps) {
+              expect(/[\u4e00-\u9fff]/.test(step)).toBe(true);
+            }
+            if (noteKind === 'chinese-notes') {
+              expect(cached.constructionSteps[0]).toBe(constructionNotes[0]);
+            }
+          }
+        },
+      ),
+      { numRuns: 150 },
+    );
+  });
+
+  it('I-42 & Bug B55 (C41): Arbitrary-Cardinality & Duplicate-ID Catalog Totality Across Capsule, Passport, Fit & Duel', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 145, max: 205 }),
+        arbBuild,
+        fc.constantFrom<CapsuleCityId>('tokyo', 'paris', 'milan', 'nyc', 'kyoto'),
+        fc.integer({ min: -5, max: 36 }),
+        arbAesthetic,
+        arbLocale,
+        fc.array(fc.integer({ min: 0, max: SEED_GALLERY.length - 1 }), {
+          minLength: 0,
+          maxLength: 8,
+        }),
+        (heightCm, build, cityId, tempC, vibe, locale, indices) => {
+          // Includes empty catalog `[]`, 1-2 item catalogs, and duplicate-ID multisets!
+          const catalogSlice = indices.map((idx) => SEED_GALLERY[idx]);
+          const uniqueInputIds = new Set(catalogSlice.map((d) => d.id));
+
+          const capsule = buildHeightCityCapsule(
+            { heightCm, build, cityId, tempC, vibe },
+            catalogSlice,
+            locale,
+          );
+          expect(capsule.pieces.length).toBe(Math.min(3, uniqueInputIds.size));
+          const pieceIds = capsule.pieces.map((p) => p.design.id);
+          expect(new Set(pieceIds).size).toBe(pieceIds.length);
+          expect(capsule.avgFitScore).toBeGreaterThanOrEqual(40);
+          expect(capsule.avgFitScore).toBeLessThanOrEqual(99);
+          expect(capsule.avgThermalScore).toBeGreaterThanOrEqual(40);
+          expect(capsule.avgThermalScore).toBeLessThanOrEqual(99);
+          expect(capsule.shareUrl.includes('NaN')).toBe(false);
+          expect(capsule.aiStylistPrompt.includes('NaN')).toBe(false);
+
+          const passport = computeSilhouettePassport(
+            { heightCm, build, aesthetic: vibe },
+            catalogSlice,
+            locale,
+          );
+          expect(passport.topMatches.length).toBeLessThanOrEqual(catalogSlice.length);
+          expect(passport.shareUrl.includes('NaN')).toBe(false);
+
+          const verdict = evaluateStoreGarmentVerdict(
+            { category: 'coat', garmentLengthCm: 118, viewerHeightCm: heightCm, viewerBuild: build },
+            catalogSlice,
+            locale,
+          );
+          expect(verdict.betterIndieMatches.length).toBeLessThanOrEqual(
+            Math.min(2, catalogSlice.length),
+          );
+
+          const duel = evaluateBestieDuel(
+            { heightACm: heightCm, heightBCm: 172, category: 'coat', garmentLengthCm: 118 },
+            catalogSlice,
+            locale,
+          );
+          expect(duel.verdictA.betterIndieMatches.length).toBeLessThanOrEqual(
+            Math.min(2, catalogSlice.length),
+          );
+          expect(duel.shareUrl.includes('NaN')).toBe(false);
+        },
+      ),
+      { numRuns: 140 },
+    );
+  });
+
+  it('I-43 & Bug B56 (C42): 3D Full-Contour Waist & Hip Multi-Size Grading, Flat-Lay Half-Measure (x2), 3-Format Equivalence & Backward Reduction', () => {
+    // 1. Generative 3-Format × Full/Half-Waist & Half-Hip Equivalence
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 40, max: 52 }), // XS half-bust -> 80..104cm
+        fc.integer({ min: 31, max: 42 }), // XS half-waist -> 62..84cm
+        fc.integer({ min: 43, max: 54 }), // XS half-hip -> 86..108cm
+        fc.integer({ min: 96, max: 116 }), // XS back length
+        (xsHalfBust, xsHalfWaist, xsHalfHip, xsLen) => {
+          const sizes = ['XS', 'S', 'M', 'L'] as const;
+          const fullB = sizes.map((_, i) => (xsHalfBust + i * 2) * 2);
+          const halfW = sizes.map((_, i) => xsHalfWaist + i * 2);
+          const fullW = halfW.map((w) => w * 2);
+          const halfH = sizes.map((_, i) => xsHalfHip + i * 2);
+          const fullH = halfH.map((h) => h * 2);
+          const lens = sizes.map((_, i) => xsLen + i * 3);
+
+          const fmt1MatrixHalf = [
+            `Size\tXS\tS\tM\tL`,
+            `Bust\t${fullB[0]}\t${fullB[1]}\t${fullB[2]}\t${fullB[3]}`,
+            `1/2 Waist\t${halfW[0]}\t${halfW[1]}\t${halfW[2]}\t${halfW[3]}`,
+            `Half Hip\t${halfH[0]}\t${halfH[1]}\t${halfH[2]}\t${halfH[3]}`,
+            `Back Length\t${lens[0]}\t${lens[1]}\t${lens[2]}\t${lens[3]}`,
+          ].join('\n');
+
+          const fmt2RowFull = [
+            `Size | Bust | Waist | Hip | Back Length`,
+            ...sizes.map(
+              (sz, i) => `${sz} | ${fullB[i]} | ${fullW[i]} | ${fullH[i]} | ${lens[i]}`,
+            ),
+          ].join('\n');
+
+          const fmt2FlattenedSingleLine = fmt2RowFull.replace(/\n/g, ' ');
+
+          const fmt3InlineHalf = sizes
+            .map(
+              (sz, i) =>
+                `${sz}: Bust ${fullB[i]}cm Half Waist ${halfW[i]}cm Half Hip ${halfH[i]}cm Back length ${lens[i]}cm`,
+            )
+            .join(' / ');
+
+          const r1 = parseMultiSizeStoreTable(fmt1MatrixHalf);
+          const r2 = parseMultiSizeStoreTable(fmt2RowFull);
+          const r2Flat = parseMultiSizeStoreTable(fmt2FlattenedSingleLine);
+          const r3 = parseMultiSizeStoreTable(fmt3InlineHalf);
+
+          expect(r1).toHaveLength(4);
+          expect(r2).toEqual(r1);
+          expect(r2Flat).toEqual(r1);
+          expect(r3).toEqual(r1);
+          for (let i = 0; i < 4; i++) {
+            expect(r1[i].garmentBustCm).toBe(fullB[i]);
+            expect(r1[i].garmentWaistCm).toBe(fullW[i]);
+            expect(r1[i].garmentHipCm).toBe(fullH[i]);
+            expect(r1[i].garmentLengthCm).toBe(lens[i]);
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
+
+    // 2. Generative Backward Reduction, Hip-Bind Rejection & URL Bijection (gw, vw, gh, vh)
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 145, max: 205 }),
+        fc.integer({ min: 80, max: 132 }),
+        fc.integer({ min: 56, max: 120 }),
+        fc.integer({ min: 54, max: 118 }),
+        fc.integer({ min: 76, max: 150 }),
+        fc.integer({ min: 74, max: 146 }),
+        fc.boolean(),
+        (viewerHeightCm, garmentLengthCm, garmentWaistCm, viewerWaistCm, garmentHipCm, viewerHipCm, hasStretch) => {
+          // Omitting viewerHipCm & viewerWaistCm gives identical confidenceScore & decision
+          const base1d = evaluateStoreGarmentVerdict(
+            { category: 'dress', garmentLengthCm, viewerHeightCm, hasStretch },
+            [],
+            'en',
+          );
+          const garmentContoursOnly = evaluateStoreGarmentVerdict(
+            {
+              category: 'dress',
+              garmentLengthCm,
+              garmentWaistCm,
+              garmentHipCm,
+              viewerHeightCm,
+              hasStretch,
+            },
+            [],
+            'en',
+          );
+          expect(garmentContoursOnly.confidenceScore).toBe(base1d.confidenceScore);
+          expect(garmentContoursOnly.decision).toBe(base1d.decision);
+
+          // Full 3D evaluation: binding hip or waist NEVER yields 'buy'
+          const v3d = evaluateStoreGarmentVerdict(
+            {
+              category: 'dress',
+              garmentLengthCm,
+              garmentWaistCm,
+              viewerWaistCm,
+              garmentHipCm,
+              viewerHipCm,
+              viewerHeightCm,
+              hasStretch,
+            },
+            [],
+            'en',
+          );
+          const hipBind = garmentHipCm - viewerHipCm < (hasStretch ? -4 : 2);
+          const waistBind = garmentWaistCm - viewerWaistCm < (hasStretch ? -4 : 1);
+          if (hipBind || waistBind) {
+            expect(v3d.decision).toBe('skip');
+          }
+
+          // URL codec round-trip preserves gw, vw, gh, vh 1:1
+          const parsedUrl = parseStoreFitSpecFromSearch(new URL(v3d.shareUrl).search)!;
+          expect(parsedUrl.garmentWaistCm).toBe(garmentWaistCm);
+          expect(parsedUrl.viewerWaistCm).toBe(viewerWaistCm);
+          expect(parsedUrl.garmentHipCm).toBe(garmentHipCm);
+          expect(parsedUrl.viewerHipCm).toBe(viewerHipCm);
+        },
+      ),
+      { numRuns: 140 },
+    );
+
+    // 3. Concrete Pear/Curvy Counterexample C42: Size S fits Bust 88 & Length 101 on 162cm buyer,
+    //    but binds on Hip 93cm (buyer my hip 99cm) -> must reject S and pick Size M (Hip 104cm)!
+    const slipDressChart =
+      '162cm | my bust 88cm | my hip 99cm | Silk Slip Dress — XS: Bust 84cm Hip 88cm Back length 98cm / S: Bust 92cm Hip 93cm Back length 100cm / M: Bust 96cm Hip 104cm Back length 102cm / L: Bust 102cm Hip 110cm Back length 106cm';
+    const graded = evaluateMultiSizeStoreTable(slipDressChart, {
+      heightCm: 162,
+      build: 'curvy',
+      unit: 'cm',
+    })!;
+    const sRow = graded.rows.find((r) => r.sizeLabel === 'S')!;
+    expect(sRow.verdict.decision).toBe('skip');
+    expect(graded.winningSizeLabel).toBe('M');
+    expect(graded.winningRow.verdict.decision).toBe('buy');
+  });
+
+  it('I-44 & Bug B57 (C43): Critical First-Paint Closure Isolation (Zero Server-Billing or Heavy-Renderer Leak in creator.ts & routeResolver.ts)', () => {
+    const repoRoot = path.resolve(__dirname, '../../..');
+
+    const collectRelativeClosure = (entryRel: string): string[] => {
+      const visited = new Set<string>();
+      const walk = (absFile: string) => {
+        if (visited.has(absFile) || !fs.existsSync(absFile)) return;
+        visited.add(absFile);
+        const src = fs.readFileSync(absFile, 'utf8');
+        const re = /(?:import|export)\s+(?!type\b)[\s\S]*?from\s+['"](\.[^'"]+)['"]/g;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(src)) !== null) {
+          const base = path.resolve(path.dirname(absFile), m[1]);
+          for (const cand of [base, `${base}.ts`, `${base}.tsx`]) {
+            if (fs.existsSync(cand) && fs.statSync(cand).isFile()) {
+              walk(cand);
+              break;
+            }
+          }
+        }
+      };
+      walk(path.join(repoRoot, entryRel));
+      return Array.from(visited).map((f) => path.relative(repoRoot, f).replace(/\\/g, '/'));
+    };
+
+    const creatorClosure = collectRelativeClosure('src/config/creator.ts');
+    const routerClosure = collectRelativeClosure('src/engine/routeResolver.ts');
+
+    const forbiddenInCriticalConfigAndRouter = [
+      'convex/billingRules.ts',
+      'src/data/seedGallery.ts',
+      'src/engine/posterRenderer.ts',
+      'src/engine/viralCardRenderer.ts',
+      'src/engine/dxfPatternExporter.ts',
+    ];
+
+    for (const forbidden of forbiddenInCriticalConfigAndRouter) {
+      expect(creatorClosure).not.toContain(forbidden);
+      expect(routerClosure).not.toContain(forbidden);
+    }
+    expect(creatorClosure).toEqual(['src/config/creator.ts']);
+    expect(fs.existsSync(path.join(repoRoot, 'src/components/ProportionVisualizer.tsx'))).toBe(
+      false,
+    );
+  });
+
+  it('I-45: Progressive MozJPEG Binary Integrity (SOI / SOF2 / EOI), Exact Dimension Conservation & Strict Byte Budgets', () => {
+    const repoRoot = path.resolve(__dirname, '../../..');
+
+    const inspectJpegBinary = (absPath: string) => {
+      const buf = fs.readFileSync(absPath);
+      // SOI = FF D8, EOI = FF D9
+      expect(buf[0]).toBe(0xff);
+      expect(buf[1]).toBe(0xd8);
+      expect(buf[buf.length - 2]).toBe(0xff);
+      expect(buf[buf.length - 1]).toBe(0xd9);
+
+      let offset = 2;
+      let sofMarker = 0;
+      let width = 0;
+      let height = 0;
+      while (offset < buf.length - 1) {
+        if (buf[offset] !== 0xff) {
+          offset++;
+          continue;
+        }
+        while (offset < buf.length && buf[offset] === 0xff) offset++;
+        if (offset >= buf.length) break;
+        const marker = buf[offset++];
+        if (marker === 0xd9 || marker === 0xda) break; // EOI or SOS scan payload
+        if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+        const segLen = buf.readUInt16BE(offset);
+        if (marker === 0xc0 || marker === 0xc2) {
+          sofMarker = marker;
+          height = buf.readUInt16BE(offset + 3);
+          width = buf.readUInt16BE(offset + 5);
+          break;
+        }
+        offset += segLen;
+      }
+      return { bytes: buf.length, sofMarker, width, height };
+    };
+
+    const fullDir = path.join(repoRoot, 'public/looks');
+    const thumbDir = path.join(repoRoot, 'public/looks/thumbs');
+    const fullFiles = fs.readdirSync(fullDir).filter((f) => f.endsWith('.jpg')).sort();
+    const thumbFiles = fs.readdirSync(thumbDir).filter((f) => f.endsWith('.jpg')).sort();
+
+    expect(fullFiles).toHaveLength(10);
+    expect(thumbFiles).toHaveLength(10);
+
+    for (const f of fullFiles) {
+      const info = inspectJpegBinary(path.join(fullDir, f));
+      // SOF2 (0xC2) = Progressive DCT JPEG; conserved 955x1280; <= 160 KB
+      expect(info.sofMarker).toBe(0xc2);
+      expect(info.width).toBe(955);
+      expect(info.height).toBe(1280);
+      expect(info.bytes).toBeLessThanOrEqual(160 * 1024);
+    }
+
+    for (const f of thumbFiles) {
+      const info = inspectJpegBinary(path.join(thumbDir, f));
+      // SOF2 (0xC2) = Progressive DCT JPEG; conserved 477x640; <= 50 KB
+      expect(info.sofMarker).toBe(0xc2);
+      expect(info.width).toBe(477);
+      expect(info.height).toBe(640);
+      expect(info.bytes).toBeLessThanOrEqual(50 * 1024);
+    }
   });
 });
