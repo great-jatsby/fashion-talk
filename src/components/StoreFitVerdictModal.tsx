@@ -21,6 +21,7 @@ import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import {
   evaluateMultiSizeStoreTable,
   evaluateStoreGarmentVerdict,
+  extractBuyerSelfHeightCm,
   parseMultiSizeStoreTable,
   parseStoreSizeChartText,
   resolveActiveMultiSizeSelection,
@@ -100,9 +101,15 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
   onNotify,
 }) => {
   const initialViewer = useMemo(
-    () => resolveStoreFitInitialViewer(initialSpec, fitProfile, hasSavedFitProfile),
+    () =>
+      resolveStoreFitInitialViewer(
+        initialSpec,
+        fitProfile,
+        hasSavedFitProfile,
+        initialRawChartText,
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [initialSpec],
+    [initialSpec, initialRawChartText],
   );
   const [category, setCategory] = useState<StoreFitCategory>(initialSpec?.category ?? 'coat');
   const [garmentLengthCm, setGarmentLengthCm] = useState<number>(
@@ -149,7 +156,12 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       setGarmentHipCm(initialSpec.garmentHipCm);
       setViewerHipCm(initialSpec.viewerHipCm);
       setHasStretch(initialSpec.hasStretch);
-      const resolved = resolveStoreFitInitialViewer(initialSpec, fitProfile, hasSavedFitProfile);
+      const resolved = resolveStoreFitInitialViewer(
+        initialSpec,
+        fitProfile,
+        hasSavedFitProfile,
+        initialRawChartText,
+      );
       setViewerHeightCm(resolved.activeHeightCm);
       setViewerBuild(resolved.activeBuild);
     } else {
@@ -231,6 +243,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
               bustCm: viewerBustCm,
               waistCm: viewerWaistCm,
               hipCm: viewerHipCm,
+              heightOverridesText: true,
             },
             catalogLooks,
             locale,
@@ -279,6 +292,19 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       heightCm: viewerHeightCm,
       build: viewerBuild,
     });
+    const explicitSelfH = extractBuyerSelfHeightCm(raw);
+    const nextHeightCm =
+      explicitSelfH !== undefined && parsed.viewerHeightCm !== undefined
+        ? parsed.viewerHeightCm
+        : viewerHeightCm;
+    const nextBuild =
+      explicitSelfH !== undefined && parsed.viewerBuild !== undefined
+        ? parsed.viewerBuild
+        : viewerBuild;
+    if (explicitSelfH !== undefined) {
+      setViewerHeightCm(nextHeightCm);
+      setViewerBuild(nextBuild);
+    }
     if (parsed.category) setCategory(parsed.category);
     if (parsed.modelHeightCm !== undefined) setModelHeightCm(parsed.modelHeightCm);
     if (parsed.hasStretch !== undefined) setHasStretch(parsed.hasStretch);
@@ -291,12 +317,13 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       const summary = evaluateMultiSizeStoreTable(
         raw,
         {
-          heightCm: viewerHeightCm,
-          build: viewerBuild,
+          heightCm: nextHeightCm,
+          build: nextBuild,
           unit: fitProfile.unit,
           bustCm: parsed.viewerBustCm ?? viewerBustCm,
           waistCm: parsed.viewerWaistCm ?? viewerWaistCm,
           hipCm: parsed.viewerHipCm ?? viewerHipCm,
+          heightOverridesText: true,
         },
         catalogLooks,
         locale,

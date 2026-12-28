@@ -126,11 +126,26 @@ export function resolveStoreFitInitialViewer(
   initialSpec: StoreFitSpec | null | undefined,
   savedProfile: UserFitProfile,
   hasSavedFitProfile: boolean,
+  initialRawChartText?: string | null,
 ): {
   activeHeightCm: number;
   activeBuild: BodyBuild;
   sharedHeightCm: number | null;
 } {
+  const explicitSelfH = initialRawChartText
+    ? extractBuyerSelfHeightCm(initialRawChartText)
+    : undefined;
+  if (explicitSelfH !== undefined) {
+    const adoptedH = initialSpec?.viewerHeightCm ?? explicitSelfH;
+    const adoptedBuild: BodyBuild =
+      initialSpec?.viewerBuild ??
+      (adoptedH <= 160 ? 'petite' : adoptedH >= 178 ? 'tall' : savedProfile.build);
+    return {
+      activeHeightCm: adoptedH,
+      activeBuild: adoptedBuild,
+      sharedHeightCm: null,
+    };
+  }
   if (!initialSpec) {
     return {
       activeHeightCm: savedProfile.heightCm,
@@ -153,7 +168,7 @@ export function resolveStoreFitInitialViewer(
   };
 }
 
-function extractBuyerSelfHeightCm(rawText: string): number | undefined {
+export function extractBuyerSelfHeightCm(rawText: string): number | undefined {
   const norm = normalizeMeasurementTypography(rawText || '');
   // Scrub store-model clauses, currency prices, and GSM weights first so "Model is 178cm" or "$158" NEVER leaks into viewerHeightCm!
   const scrubbed = norm
@@ -1086,6 +1101,7 @@ export function evaluateMultiSizeStoreTable(
     bustCm?: number;
     waistCm?: number;
     hipCm?: number;
+    heightOverridesText?: boolean;
   },
   catalogLooks: FashionDesign[] = [],
   locale: Locale = 'en',
@@ -1098,14 +1114,14 @@ export function evaluateMultiSizeStoreTable(
     heightCm: viewer.heightCm,
     build: viewer.build,
   });
-  const effectiveViewerHeightCm =
-    extractBuyerSelfHeightCm(rawText) !== undefined
-      ? (baseMeta.viewerHeightCm ?? viewer.heightCm)
-      : viewer.heightCm;
-  const effectiveViewerBuild =
-    extractBuyerSelfHeightCm(rawText) !== undefined
-      ? (baseMeta.viewerBuild ?? viewer.build)
-      : viewer.build;
+  const useExplicitTextHeight =
+    !viewer.heightOverridesText && extractBuyerSelfHeightCm(rawText) !== undefined;
+  const effectiveViewerHeightCm = useExplicitTextHeight
+    ? (baseMeta.viewerHeightCm ?? viewer.heightCm)
+    : viewer.heightCm;
+  const effectiveViewerBuild = useExplicitTextHeight
+    ? (baseMeta.viewerBuild ?? viewer.build)
+    : viewer.build;
   const effectiveViewerBustCm = viewer.bustCm ?? baseMeta.viewerBustCm;
   const effectiveViewerWaistCm = viewer.waistCm ?? baseMeta.viewerWaistCm;
   const effectiveViewerHipCm = viewer.hipCm ?? baseMeta.viewerHipCm;

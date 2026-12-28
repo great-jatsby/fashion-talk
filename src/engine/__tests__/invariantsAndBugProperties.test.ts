@@ -3637,4 +3637,56 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
       expect(info.bytes).toBeLessThanOrEqual(50 * 1024);
     }
   });
+
+  it('I-46 & Bug B58 (C44): Omnibox -> /fit Explicit Self-Height Handoff & Post-Paste Slider Lockstep Coherence', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 145, max: 205 }), // saved localStorage height (e.g. 184cm)
+        fc.integer({ min: 145, max: 205 }), // explicit inline Omnibox self-height (e.g. 162cm)
+        fc.integer({ min: 145, max: 205 }), // subsequent slider drag height (e.g. 176cm)
+        (savedH, inlineSelfH, sliderDragH) => {
+          const savedProfile: UserFitProfile = {
+            heightCm: savedH,
+            build: savedH <= 160 ? 'petite' : savedH >= 178 ? 'tall' : 'balanced',
+            fitPref: 'relaxed',
+            unit: 'cm',
+          };
+          const rawQuery = `${inlineSelfH}cm | XS: Bust 84cm Back length 100cm / S: Bust 90cm Back length 106cm / M: Bust 96cm Back length 112cm / L: Bust 102cm Back length 118cm`;
+          const omni = classifyOmniboxInput(rawQuery, savedProfile);
+          expect(omni.kind).toBe('store-size-chart');
+          if (omni.kind !== 'store-size-chart') return;
+
+          // 1. Handoff from Omnibox WITH explicit inline self-height MUST adopt `inlineSelfH` even when hasSavedFitProfile === true!
+          const handoffViewer = resolveStoreFitInitialViewer(
+            omni.spec,
+            savedProfile,
+            true,
+            omni.rawChartText,
+          );
+          expect(handoffViewer.activeHeightCm).toBe(inlineSelfH);
+          expect(handoffViewer.sharedHeightCm).toBeNull();
+
+          // 2. Conversely, external shared `/fit?...` link WITHOUT rawChartText still preserves savedH when hasSavedFitProfile === true (Bug B21)!
+          const externalUrlViewer = resolveStoreFitInitialViewer(
+            omni.spec,
+            savedProfile,
+            true,
+            null,
+          );
+          expect(externalUrlViewer.activeHeightCm).toBe(savedH);
+
+          // 3. When user drags the /fit height slider to `sliderDragH` (`heightOverridesText: true`),
+          //    `multiSizeSummary.winningRow.spec.viewerHeightCm` MUST track `sliderDragH` in 100% lockstep!
+          const afterDrag = evaluateMultiSizeStoreTable(rawQuery, {
+            heightCm: sliderDragH,
+            build: sliderDragH <= 160 ? 'petite' : sliderDragH >= 178 ? 'tall' : 'balanced',
+            unit: 'cm',
+            heightOverridesText: true,
+          })!;
+          expect(afterDrag.winningRow.spec.viewerHeightCm).toBe(sliderDragH);
+        },
+      ),
+      { numRuns: 140 },
+    );
+  });
 });
