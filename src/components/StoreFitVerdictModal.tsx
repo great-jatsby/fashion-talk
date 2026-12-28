@@ -554,14 +554,32 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
           </div>
 
           {multiSizeSummary && (
-            <div className="p-3 rounded-xl ft-card border border-[var(--signal-sage)]/35 space-y-2 animate-page-enter">
+            <div
+              className={`p-3 rounded-xl ft-card border space-y-2 animate-page-enter ${
+                multiSizeSummary.winningRow.totalBindDeficitCm > 0
+                  ? 'border-[var(--signal-vermilion)]/35'
+                  : 'border-[var(--signal-sage)]/35'
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[var(--signal-sage)]">
-                  {pick(locale, {
-                    en: `★ Best Size for ${viewerHeightCm}cm: Size ${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}cm · ${multiSizeSummary.winningRow.verdict.confidenceScore}% Match)`,
-                    es: `★ Mejor Talla para ${viewerHeightCm}cm: ${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}cm · ${multiSizeSummary.winningRow.verdict.confidenceScore}%)`,
-                    zh: `★ ${viewerHeightCm}cm 最佳尺码：${multiSizeSummary.winningSizeLabel} 码（衣长 ${multiSizeSummary.winningRow.garmentLengthCm}cm · ${multiSizeSummary.winningRow.verdict.confidenceScore}% 契合）`,
-                  })}
+                <span
+                  className={`font-semibold ${
+                    multiSizeSummary.winningRow.totalBindDeficitCm > 0
+                      ? 'text-[var(--signal-vermilion)]'
+                      : 'text-[var(--signal-sage)]'
+                  }`}
+                >
+                  {multiSizeSummary.winningRow.totalBindDeficitCm > 0
+                    ? pick(locale, {
+                        en: `Closest Listed Size: Size ${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}cm · Still Tight — Skip / Size Up)`,
+                        es: `Talla Más Cercana: ${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}cm · Sigue Estrecha)`,
+                        zh: `表中最接近尺码：${multiSizeSummary.winningSizeLabel} 码（衣长 ${multiSizeSummary.winningRow.garmentLengthCm}cm · 围度仍偏紧，建议放弃或选更大码）`,
+                      })
+                    : pick(locale, {
+                        en: `★ Best Size for ${viewerHeightCm}cm: Size ${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}cm · ${multiSizeSummary.winningRow.verdict.confidenceScore}% Match)`,
+                        es: `★ Mejor Talla para ${viewerHeightCm}cm: ${multiSizeSummary.winningSizeLabel} (${multiSizeSummary.winningRow.garmentLengthCm}cm · ${multiSizeSummary.winningRow.verdict.confidenceScore}%)`,
+                        zh: `★ ${viewerHeightCm}cm 最佳尺码：${multiSizeSummary.winningSizeLabel} 码（衣长 ${multiSizeSummary.winningRow.garmentLengthCm}cm · ${multiSizeSummary.winningRow.verdict.confidenceScore}% 契合）`,
+                      })}
                 </span>
                 <span className="font-mono-tech text-[10.5px] ft-muted">
                   {multiSizeSummary.rows.length}{' '}

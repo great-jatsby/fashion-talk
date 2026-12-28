@@ -4289,4 +4289,59 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
     );
     expect((storeFitModalSrc.match(/USUAL_SIZE_TIERS\.map/g) ?? []).length).toBe(1);
   });
+
+  it('I-53 & Bug B61 (C47): Least-Binding Contour Deficit Dominance & Table-Exhausted Size-Drift Sign Sanity', () => {
+    // Counterexample C47 discovered in live Staging QA:
+    // On a runs-small XS..L table where EVEN Size L binds on a Usual L or XL buyer (so all 4 rows clamp confidenceScore to 42%),
+    // length tie-breaking MUST NEVER allow a tighter smaller size (M) to outrank a larger size (L) or emit "Runs Generous"!
+    const runsSmallTable =
+      'Silk Slip Dress — XS: Bust 78cm Hip 84cm Back length 98cm / S: Bust 82cm Hip 88cm Back length 100cm / M: Bust 90cm Hip 97cm Back length 102cm / L: Bust 96cm Hip 103cm Back length 105cm';
+
+    for (const bigTier of ['L', 'XL'] as const) {
+      const summary = evaluateMultiSizeStoreTable(runsSmallTable, {
+        heightCm: 162,
+        build: 'petite',
+        unit: 'cm',
+        usualSize: bigTier,
+        usualSizeOverridesText: true,
+        heightOverridesText: true,
+      })!;
+      expect(summary.winningSizeLabel).toBe('L');
+      expect(summary.winningRow.totalBindDeficitCm).toBeGreaterThan(0);
+      expect(summary.sizeDriftNotice).not.toBeNull();
+      expect(summary.sizeDriftNotice?.tableMaxedOut).toBe(true);
+      expect(summary.sizeDriftNotice?.tierDelta).toBeGreaterThan(0);
+      expect(summary.sizeDriftNotice?.badge).not.toContain('Generous');
+      expect(summary.sizeDriftNotice?.badge).toContain('Run Small');
+    }
+
+    // Generative proof over arbitrary graded tables & arbitrary large viewer bust/hip contours:
+    // Whenever all rows bind, argmax(optimalityScore) ALWAYS picks the largest/least-binding row, never a tighter smaller row!
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 148, max: 190 }),
+        fc.integer({ min: 76, max: 84 }), // XS bust
+        fc.integer({ min: 92, max: 108 }), // XS length (close to petite golden midi!)
+        fc.integer({ min: 102, max: 128 }), // buyer bust larger than even Size L!
+        fc.constantFrom<UsualSizeTier>('L', 'XL'),
+        (h, baseBust, baseLen, bigViewerBust, usualTier) => {
+          const table = ['XS', 'S', 'M', 'L']
+            .map((sz, i) => `${sz}: Bust ${baseBust + i * 5}cm Back length ${baseLen + i * 5}cm`)
+            .join(' / ');
+          const summary = evaluateMultiSizeStoreTable(table, {
+            heightCm: h,
+            build: 'balanced',
+            unit: 'cm',
+            bustCm: bigViewerBust,
+            usualSize: usualTier,
+          })!;
+          // Largest size L has strictly smallest binding deficit and MUST win over XS/S/M
+          expect(summary.winningSizeLabel).toBe('L');
+          expect(summary.sizeDriftNotice?.tableMaxedOut).toBe(true);
+          expect(summary.sizeDriftNotice?.tierDelta).toBeGreaterThan(0);
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
 });

@@ -182,6 +182,7 @@ export interface SizeDriftNotice {
   winningSizeLabel: string;
   winningTier: UsualSizeTier;
   tierDelta: number; // >0 means store runs small (size up); <0 means store runs large/oversized (size down)
+  tableMaxedOut?: boolean;
   badge: string;
 }
 
@@ -189,10 +190,30 @@ export function computeSizeDriftNotice(
   usualSize: UsualSizeTier | undefined,
   winningSizeLabel: string,
   locale: Locale = 'en',
+  winningStillBinds = false,
 ): SizeDriftNotice | null {
   if (!usualSize) return null;
   const winningTier = normalizeAnySizeTokenToTier(winningSizeLabel);
   if (!winningTier) return null;
+
+  // Counterexample C47 / Invariant I-53: If even the least-tight size in the pasted table STILL binds
+  // on the buyer's contours, NEVER claim the table "Runs Generous" (even if winningTier <= usualSize
+  // because larger sizes aren't stocked in the table) — warn that the entire listed range runs too small!
+  if (winningStillBinds) {
+    return {
+      usualSize,
+      winningSizeLabel,
+      winningTier,
+      tierDelta: Math.max(1, TIER_INDEX[usualSize] - TIER_INDEX[winningTier] + 1),
+      tableMaxedOut: true,
+      badge: pick(locale, {
+        en: `All Listed Sizes Run Small for Usual ${usualSize} · Even ${winningSizeLabel} Binds`,
+        es: `Toda la Tabla Talla Pequeña para ${usualSize} · Incluso ${winningSizeLabel} Oprime`,
+        zh: `整张尺码表偏小预警 · 平时穿 ${usualSize} 连 ${winningSizeLabel} 码仍偏紧`,
+      }),
+    };
+  }
+
   const tierDelta = TIER_INDEX[winningTier] - TIER_INDEX[usualSize];
   if (tierDelta === 0) return null;
 

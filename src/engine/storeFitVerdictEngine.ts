@@ -76,6 +76,7 @@ export interface MultiSizeChartRow {
 export interface EvaluatedMultiSizeRow extends MultiSizeChartRow {
   spec: StoreFitSpec;
   verdict: StoreFitVerdictResult;
+  totalBindDeficitCm: number;
   optimalityScore: number;
 }
 
@@ -1230,6 +1231,22 @@ export function evaluateMultiSizeStoreTable(
       origin,
     );
     const distFromGolden = Math.abs(spec.garmentLengthCm - verdict.goldenTargetCm);
+    const bindFloor = spec.hasStretch ? -4 : 2;
+    const waistBindFloor = spec.hasStretch ? -4 : 1;
+    const bustDeficit =
+      effectiveViewerBustCm !== undefined && row.garmentBustCm !== undefined
+        ? Math.max(0, bindFloor - (row.garmentBustCm - effectiveViewerBustCm))
+        : 0;
+    const hipDeficit =
+      spec.category !== 'top' && effectiveViewerHipCm !== undefined && row.garmentHipCm !== undefined
+        ? Math.max(0, bindFloor - (row.garmentHipCm - effectiveViewerHipCm))
+        : 0;
+    const waistDeficit =
+      effectiveViewerWaistCm !== undefined && row.garmentWaistCm !== undefined
+        ? Math.max(0, waistBindFloor - (row.garmentWaistCm - effectiveViewerWaistCm))
+        : 0;
+    const totalBindDeficitCm = bustDeficit + hipDeficit + waistDeficit;
+
     const idealBustEase =
       spec.category === 'coat' || spec.category === 'trench' || spec.category === 'blazer' ? 8 : 5;
     const bustTieBreak =
@@ -1246,12 +1263,23 @@ export function evaluateMultiSizeStoreTable(
       effectiveViewerWaistCm !== undefined && row.garmentWaistCm !== undefined
         ? Math.abs(row.garmentWaistCm - effectiveViewerWaistCm - 4) * 0.2
         : 0;
+    // Invariant I-53 (Tailor's First Law / Counterexample C47 / Bug B61):
+    // You can shorten a hem, you cannot invent missing chest/hip circumference!
+    // Weighting totalBindDeficitCm by 100,000 (> max possible confidenceScore*1000 spread of 56,000)
+    // enforces strict lexicographical non-binding dominance: D(r2) <= D(r1) - 1 ==> score(r2) > score(r1) ALWAYS,
+    // while evaluating to 0 on all non-binding rows (preserving exact proportion ranking among wearable sizes).
     const optimalityScore =
-      verdict.confidenceScore * 1000 - distFromGolden - bustTieBreak - hipTieBreak - waistTieBreak;
+      verdict.confidenceScore * 1000 -
+      totalBindDeficitCm * 100_000 -
+      distFromGolden -
+      bustTieBreak -
+      hipTieBreak -
+      waistTieBreak;
     return {
       ...row,
       spec,
       verdict,
+      totalBindDeficitCm,
       optimalityScore,
     };
   });
@@ -1267,7 +1295,12 @@ export function evaluateMultiSizeStoreTable(
     rows: evaluated,
     winningRow,
     winningSizeLabel: winningRow.sizeLabel,
-    sizeDriftNotice: computeSizeDriftNotice(effectiveUsualSize, winningRow.sizeLabel, locale),
+    sizeDriftNotice: computeSizeDriftNotice(
+      effectiveUsualSize,
+      winningRow.sizeLabel,
+      locale,
+      winningRow.totalBindDeficitCm > 0,
+    ),
   };
 }
 
