@@ -12,6 +12,7 @@ import type { ClimateCondition } from './climateStylist';
 export type PassportAesthetic = 'eastern' | 'tailoring' | 'architectural' | 'linen';
 export type StoreFitCategory = 'coat' | 'trench' | 'dress' | 'blazer' | 'top';
 export type CapsuleCityId = 'tokyo' | 'paris' | 'milan' | 'nyc' | 'kyoto';
+export type UsualSizeCode = 'XS' | 'S' | 'M' | 'L' | 'XL';
 
 export interface FitPassportSpec {
   heightCm: number;
@@ -33,6 +34,7 @@ export interface StoreFitSpec {
   viewerWaistCm?: number;
   garmentHipCm?: number;
   viewerHipCm?: number;
+  usualSize?: UsualSizeCode;
   hasStretch: boolean;
   label?: string;
 }
@@ -227,6 +229,15 @@ export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
       ? Math.round(rawViewerHip)
       : undefined;
 
+  const usualSize: UsualSizeCode | undefined =
+    raw.usualSize === 'XS' ||
+    raw.usualSize === 'S' ||
+    raw.usualSize === 'M' ||
+    raw.usualSize === 'L' ||
+    raw.usualSize === 'XL'
+      ? raw.usualSize
+      : undefined;
+
   const cleanLabel = (raw.label || '')
     .replace(/[\r\n<>]+/g, '')
     .trim()
@@ -246,6 +257,7 @@ export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
     ...(viewerWaistCm !== undefined ? { viewerWaistCm } : {}),
     ...(garmentHipCm !== undefined ? { garmentHipCm } : {}),
     ...(viewerHipCm !== undefined ? { viewerHipCm } : {}),
+    ...(usualSize !== undefined ? { usualSize } : {}),
     hasStretch: Boolean(raw.hasStretch),
     label: cleanLabel || undefined,
   };
@@ -271,6 +283,7 @@ export function buildStoreFitShareUrl(
   if (s.viewerWaistCm !== undefined) sp.set('vw', String(s.viewerWaistCm));
   if (s.garmentHipCm !== undefined) sp.set('gh', String(s.garmentHipCm));
   if (s.viewerHipCm !== undefined) sp.set('vh', String(s.viewerHipCm));
+  if (s.usualSize !== undefined) sp.set('us', s.usualSize);
   if (s.label) sp.set('n', s.label);
   return `${base}/fit?${sp.toString()}`;
 }
@@ -294,6 +307,7 @@ export function parseStoreFitSpecFromSearch(search: string): StoreFitSpec | null
     viewerWaistCm: sp.get('vw') ? Number(sp.get('vw')) : undefined,
     garmentHipCm: sp.get('gh') ? Number(sp.get('gh')) : undefined,
     viewerHipCm: sp.get('vh') ? Number(sp.get('vh')) : undefined,
+    usualSize: (sp.get('us') as UsualSizeCode | null) ?? undefined,
     hasStretch: sp.get('st') === '1',
     label: sp.get('n') ?? undefined,
   });

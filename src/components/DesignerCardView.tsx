@@ -6,11 +6,9 @@ import {
   Camera,
   Check,
   CheckCircle2,
-  Code2,
   Copy,
   Download,
   Edit3,
-  ExternalLink,
   GitFork,
   Globe,
   Heart,
@@ -23,7 +21,6 @@ import {
   Sparkles,
   Store,
   UserPlus,
-  Wand2,
 } from 'lucide-react';
 import { ENV_CONFIG } from '../config/creator';
 import { pick } from '../data/i18n';
@@ -34,9 +31,6 @@ import {
   getLocalizedVoiceQuote,
 } from '../data/lookLocalization';
 import {
-  buildStudioBioCopy,
-  buildStudioShopifyScriptTag,
-  buildStudioStoreEmbedCode,
   buildStudioVCard,
   CALLING_CARD_THEMES,
   extractStudioSignaturePalette,
@@ -154,7 +148,10 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     initialPreviewDraft,
   );
   const [marketingPreviewOpen, setMarketingPreviewOpen] = useState<boolean>(
-    Boolean(initialPreviewDraft) || initialMarketingPreviewOpen,
+    Boolean(initialPreviewDraft) || initialMarketingPreviewOpen || initialStoreKitOpen,
+  );
+  const [marketingInitialChannel, setMarketingInitialChannel] = useState<'social' | 'deploy'>(
+    initialStoreKitOpen ? 'deploy' : 'social',
   );
   const [looks, setLooks] = useState<FashionDesign[]>([]);
   const [aliases, setAliases] = useState<HandleAliasSummary[]>([]);
@@ -165,8 +162,6 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   // Calling card UX controls
   const [activeTheme, setActiveTheme] = useState<CallingCardTheme>('ivory');
   const [cardFormat, setCardFormat] = useState<CallingCardFormat>('business');
-  const [storeKitOpen, setStoreKitOpen] = useState(initialStoreKitOpen);
-  const [embedTab, setEmbedTab] = useState<'script' | 'iframe'>('script');
   const [roiSummary, setRoiSummary] = useState<StudioFitRoiSummary | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [downloadingCard, setDownloadingCard] = useState(false);
@@ -221,10 +216,13 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
 
   useEffect(() => {
     setLivePreviewDraft(initialPreviewDraft);
-    if (initialPreviewDraft || initialMarketingPreviewOpen) {
+    if (initialStoreKitOpen) {
+      setMarketingInitialChannel('deploy');
+      setMarketingPreviewOpen(true);
+    } else if (initialPreviewDraft || initialMarketingPreviewOpen) {
       setMarketingPreviewOpen(true);
     }
-  }, [initialPreviewDraft, initialMarketingPreviewOpen, cleanHandle]);
+  }, [initialPreviewDraft, initialMarketingPreviewOpen, initialStoreKitOpen, cleanHandle]);
 
   useEffect(() => {
     let active = true;
@@ -381,12 +379,6 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
       setRoiSummary(summary);
     });
   }, [activeHandle]);
-
-  useEffect(() => {
-    if (initialStoreKitOpen) {
-      setStoreKitOpen(true);
-    }
-  }, [initialStoreKitOpen, cleanHandle]);
 
   useEffect(() => {
     if (initialEdit && isOwner && profile && !loading && !initialEditAppliedRef.current) {
@@ -660,11 +652,6 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   const portraitUrl =
     (editing ? formAvatarUrl : profile.avatarImageUrl) ||
     (looks[0] ? resolveArtDirectionVisual(looks[0]).imageUrl : undefined);
-  const bioCopyText = buildStudioBioCopy(profile, origin, locale);
-  const storeIframeCode = buildStudioStoreEmbedCode(profile, looks[0], origin);
-  const storeScriptCode = buildStudioShopifyScriptTag(profile, looks[0], origin);
-  const storeEmbedCode = embedTab === 'script' ? storeScriptCode : storeIframeCode;
-  const featuredSlug = looks[0]?.slug || looks[0]?.id || 'ft-001-rain-night-trench';
   const effectiveRoi =
     roiSummary ??
     computeFallbackStudioRoiSummary(
@@ -1372,31 +1359,12 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                   color: marketingPreviewOpen ? '#FFFFFF' : theme.ink,
                 }}
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>
-                  {pick(locale, {
-                    en: marketingPreviewOpen ? 'Marketing Preview ✓' : 'Marketing & 1-Click Deploy',
-                    es: marketingPreviewOpen ? 'Vista Marketing ✓' : 'Vista Marketing y 1-Clic',
-                    zh: marketingPreviewOpen ? '营销与一键部署预览 ✓' : '看名片营销效果 & 一键部署',
-                  })}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setStoreKitOpen((v) => !v)}
-                className="px-4 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: storeKitOpen ? theme.accent : theme.surface,
-                  color: storeKitOpen ? '#FFFFFF' : theme.ink,
-                }}
-              >
                 <Store className="w-3.5 h-3.5" />
                 <span>
                   {pick(locale, {
-                    en: 'Store & Bio Kit',
-                    es: 'Kit Tienda y Bio',
-                    zh: '网店防退货与 Bio 工具',
+                    en: marketingPreviewOpen ? 'Store & Growth Kit ✓' : 'Store Widget & Bio Growth Kit',
+                    es: marketingPreviewOpen ? 'Kit Tienda y Bio ✓' : 'Widget Tienda y Kit Bio',
+                    zh: marketingPreviewOpen ? '网店防退货与营销台 ✓' : '网店防退货 & 营销工具包',
                   })}
                 </span>
               </button>
@@ -1475,298 +1443,6 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
             </div>
           </div>
         </div>
-
-        {/* =============================================================== */}
-        {/* EXPANDABLE BIO & STORE RETURN-RATE KILLER KIT                   */}
-        {/* =============================================================== */}
-        {storeKitOpen && (
-          <div
-            className="px-6 sm:px-10 lg:px-12 py-7 grid grid-cols-1 lg:grid-cols-2 gap-6 animate-page-enter"
-            style={{
-              backgroundColor: theme.surface,
-              borderTop: `1px solid ${theme.border}`,
-            }}
-          >
-            {/* Left: Instagram / TikTok / X Bio Ready-to-Paste Copy */}
-            <div
-              className="p-5 rounded-2xl space-y-3"
-              style={{ backgroundColor: theme.bg, border: `1px solid ${theme.border}` }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold">
-                  {pick(locale, {
-                    en: '1 · Ready-to-Paste Bio (IG / TikTok / X)',
-                    es: '1 · Bio Lista para IG / TikTok / X',
-                    zh: '1 · 社媒简介一键复制（TikTok / IG / X）',
-                  })}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void copyWithFeedback('bio', bioCopyText)}
-                  className="px-3 py-1 rounded-full bg-[#111111] hover:bg-[#B54332] text-white text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {copiedId === 'bio' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                  <span>
-                    {copiedId === 'bio'
-                      ? pick(locale, { en: 'Copied', es: 'Copiado', zh: '已复制' })
-                      : pick(locale, { en: 'Copy Bio', es: 'Copiar', zh: '复制简介' })}
-                  </span>
-                </button>
-              </div>
-              <pre
-                className="text-xs leading-relaxed whitespace-pre-wrap font-sans p-3.5 rounded-xl"
-                style={{ backgroundColor: theme.surface, color: theme.ink }}
-              >
-                {bioCopyText}
-              </pre>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => void handleDownloadCallingCard('portrait')}
-                  className="text-[11.5px] font-medium hover:underline inline-flex items-center gap-1 cursor-pointer"
-                  style={{ color: theme.accent }}
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>
-                    {pick(locale, {
-                      en: 'Download 4:5 Story Card',
-                      es: 'Descargar Story 4:5',
-                      zh: '下载 4:5 竖版名片图',
-                    })}
-                  </span>
-                </button>
-                <span style={{ color: theme.muted }}>·</span>
-                <button
-                  type="button"
-                  onClick={() => void handleDownloadCallingCard('business')}
-                  className="text-[11.5px] font-medium hover:underline inline-flex items-center gap-1 cursor-pointer"
-                  style={{ color: theme.accent }}
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>
-                    {pick(locale, {
-                      en: 'Download 16:9 Business Card',
-                      es: 'Descargar Tarjeta 16:9',
-                      zh: '下载 16:9 商务名片',
-                    })}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* Right: Free Shopify / Online Store Fit-Checker Embed (Return-Rate Killer) */}
-            <div
-              className="p-5 rounded-2xl space-y-3"
-              style={{ backgroundColor: theme.bg, border: `1px solid ${theme.border}` }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold inline-flex items-center gap-1.5">
-                  <Code2 className="w-3.5 h-3.5" style={{ color: theme.accent }} />
-                  <span>
-                    {pick(locale, {
-                      en: '2 · Zero-Code Shopify SDK & Return-Saved ROI',
-                      es: '2 · SDK Shopify y ROI Anti-Devoluciones',
-                      zh: '2 · 一行代码 Shopify 防退货脚本与实时拦截看板',
-                    })}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void copyWithFeedback('embed', storeEmbedCode)}
-                  className="px-3 py-1 rounded-full bg-[#111111] hover:bg-[#B54332] text-white text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {copiedId === 'embed' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                  <span>
-                    {copiedId === 'embed'
-                      ? pick(locale, { en: 'Copied', es: 'Copiado', zh: '已复制' })
-                      : pick(locale, { en: 'Copy Code', es: 'Copiar', zh: '复制代码' })}
-                  </span>
-                </button>
-              </div>
-
-              {/* Live Return-Rate Saved & Fit ROI Telemetry Strip */}
-              <div
-                className="grid grid-cols-3 gap-2 p-2.5 rounded-xl text-center"
-                style={{ backgroundColor: theme.surface }}
-              >
-                <div>
-                  <p className="font-mono-tech text-sm font-semibold" style={{ color: theme.ink }}>
-                    {effectiveRoi.fitChecks}
-                  </p>
-                  <p className="text-[10px]" style={{ color: theme.muted }}>
-                    {pick(locale, { en: 'Fit Checks', es: 'Pruebas Talla', zh: '身形实测次数' })}
-                  </p>
-                </div>
-                <div>
-                  <p className="font-mono-tech text-sm font-semibold" style={{ color: theme.accent }}>
-                    {effectiveRoi.highRiskIntercepted}
-                  </p>
-                  <p className="text-[10px]" style={{ color: theme.muted }}>
-                    {pick(locale, { en: 'Mismatches Caught', es: 'Riesgos Evitados', zh: '高危尺码拦截' })}
-                  </p>
-                </div>
-                <div>
-                  <p className="font-mono-tech text-sm font-semibold text-[#2E6A4F]">
-                    ${effectiveRoi.estimatedSavingsUsd}
-                  </p>
-                  <p className="text-[10px]" style={{ color: theme.muted }}>
-                    {pick(locale, {
-                      en: `~${effectiveRoi.estimatedReturnsPrevented} Returns Saved`,
-                      es: `~${effectiveRoi.estimatedReturnsPrevented} Devol. Evitadas`,
-                      zh: `预估省 ${effectiveRoi.estimatedReturnsPrevented} 单退货`,
-                    })}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <div
-                  className="inline-flex p-0.5 rounded-full text-[10.5px]"
-                  style={{ backgroundColor: theme.surface }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setEmbedTab('script')}
-                    className="px-2.5 py-1 rounded-full font-medium cursor-pointer"
-                    style={{
-                      backgroundColor: embedTab === 'script' ? theme.ink : 'transparent',
-                      color: embedTab === 'script' ? theme.bg : theme.muted,
-                    }}
-                  >
-                    {pick(locale, {
-                      en: '1-Line <script> (Shopify)',
-                      es: '1-Línea <script>',
-                      zh: 'Shopify 悬浮按钮 <script>',
-                    })}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEmbedTab('iframe')}
-                    className="px-2.5 py-1 rounded-full font-medium cursor-pointer"
-                    style={{
-                      backgroundColor: embedTab === 'iframe' ? theme.ink : 'transparent',
-                      color: embedTab === 'iframe' ? theme.bg : theme.muted,
-                    }}
-                  >
-                    {pick(locale, {
-                      en: 'Inline <iframe>',
-                      es: '<iframe> Integrado',
-                      zh: '内嵌卡片 <iframe>',
-                    })}
-                  </button>
-                </div>
-
-                {profile.plan === 'pro' && (
-                  <span className="text-[10px] font-mono-tech text-[#2E6A4F]">
-                    WHITE-LABEL ACTIVE
-                  </span>
-                )}
-              </div>
-
-              <pre
-                className="text-[10.5px] leading-relaxed overflow-x-auto p-3 rounded-xl font-mono"
-                style={{ backgroundColor: theme.surface, color: theme.ink }}
-              >
-                {storeEmbedCode}
-              </pre>
-
-              {profile.plan === 'free' && onOpenSupportModal && (
-                <div
-                  className="px-3 py-2 rounded-xl text-[11px] flex flex-wrap items-center justify-between gap-2"
-                  style={{ backgroundColor: theme.surface, color: theme.muted }}
-                >
-                  <span>
-                    {pick(locale, {
-                      en: 'Free SDK shows subtle attribution. Unlock white-label (?wl=1) & AI Agent MCP boost:',
-                      es: 'Desbloquea widget marca blanca (?wl=1) y prioridad en agentes IA MCP:',
-                      zh: '免费版含轻量来源标注；去水印白标版 (?wl=1) 与 AI 优先推荐权重：',
-                    })}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onOpenSupportModal('studio_pro')}
-                    className="font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
-                    style={{ color: theme.accent }}
-                  >
-                    <span>Studio Pro ($5/mo) →</span>
-                  </button>
-                </div>
-              )}
-              <div className="flex items-center justify-between gap-2">
-                <a
-                  href={`/embed/look/${encodeURIComponent(featuredSlug)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-[11.5px] font-medium hover:underline inline-flex items-center gap-1"
-                  style={{ color: theme.accent }}
-                >
-                  <span>
-                    {pick(locale, {
-                      en: 'Preview Live Store Widget',
-                      es: 'Previsualizar Widget',
-                      zh: '新窗口预览组件效果',
-                    })}
-                  </span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-                {profile.availableForWork && !isOwner && looks[0] && onRequestCustomOrder && (
-                <button
-                  type="button"
-                  onClick={() => onRequestCustomOrder(looks[0])}
-                  className="px-4 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-opacity hover:opacity-90 cursor-pointer"
-                  style={{ backgroundColor: theme.accent, color: '#FFFFFF' }}
-                >
-                  <Scissors className="w-3.5 h-3.5" />
-                  <span>
-                    {pick(locale, {
-                      en: 'Request Custom Order',
-                      es: 'Pedir a Medida',
-                      zh: '预约定制 / 联系工作室',
-                    })}
-                  </span>
-                </button>
-              )}
-
-              {isOwner && (
-                  <div className="inline-flex items-center gap-3">
-                    {onOpenSupportModal && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenSupportModal('studio_pro')}
-                        className="text-[11.5px] font-medium hover:underline inline-flex items-center gap-1 cursor-pointer"
-                        style={{ color: theme.accent }}
-                      >
-                        <Store className="w-3 h-3" />
-                        <span>
-                          {profile.plan === 'pro'
-                            ? pick(locale, {
-                                en: 'Manage Studio Pro',
-                                es: 'Gestionar Pro',
-                                zh: '管理 Studio Pro',
-                              })
-                            : pick(locale, {
-                                en: 'Studio Pro ($5/mo)',
-                                es: 'Studio Pro ($5/mes)',
-                                zh: '开通 Studio Pro',
-                              })}
-                        </span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={onOpenMcpHub}
-                      className="text-[11.5px] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                      style={{ color: theme.muted }}
-                    >
-                      <Wand2 className="w-3 h-3" />
-                      <span>{pick(locale, { en: 'Connect My AI', es: 'Conectar IA', zh: '连接个人 AI' })}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* =============================================================== */}
         {/* OWNER INLINE CALLING CARD & CUSTOM LINK EDITOR                  */}
@@ -2167,6 +1843,8 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
             sessionToken={sessionToken}
             isPreviewDraft={isPreviewMode}
             previewDraft={livePreviewDraft}
+            initialChannel={marketingInitialChannel}
+            roiSummary={effectiveRoi}
             onUpdatePreviewDraft={
               isPreviewMode
                 ? handleUpdateLivePreviewDraft

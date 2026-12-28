@@ -90,43 +90,73 @@ export function applyPerimeterBackgroundMatte(
   const bgB = samples > 0 ? sumB / samples : 235;
   const estimatedBgHex = rgbToHex(bgR, bgG, bgB);
 
-  const colorDist = (pIdx: number): number => {
-    const dr = sourceRgba[pIdx] - bgR;
-    const dg = sourceRgba[pIdx + 1] - bgG;
-    const db = sourceRgba[pIdx + 2] - bgB;
-    return Math.sqrt(dr * dr + dg * dg + db * db);
-  };
-
-  // 2. 4-connected BFS flood fill inward from perimeter seeds within outer threshold
+  // 2. Register-inlined 4-connected BFS flood fill (zero inner closures so V8 keeps head/tail/bgRGB in CPU registers!)
   const outerThreshold = tolerance + featherBand;
+  const outerThresholdSq = outerThreshold * outerThreshold;
+  const coreMax = tolerance * 0.58;
+  const coreMaxSq = coreMax * coreMax;
+  const stepMaxSq = 28 * 28; // 784 exact integer threshold
+
   const visited = new Uint8Array(totalPixels);
   const bgMask = new Uint8Array(totalPixels); // 1 = connected background region
   const queue = new Int32Array(totalPixels);
   let head = 0;
   let tail = 0;
 
-  const tryEnqueueSeed = (x: number, y: number) => {
-    const pos = y * width + x;
-    if (visited[pos]) return;
-    visited[pos] = 1;
-    const dist = colorDist(pos * 4);
-    if (dist <= outerThreshold) {
-      bgMask[pos] = 1;
-      queue[tail++] = pos;
-    }
-  };
-
   for (let x = 0; x < width; x++) {
-    tryEnqueueSeed(x, 0);
-    tryEnqueueSeed(x, height - 1);
+    const topPos = x;
+    if (!visited[topPos]) {
+      visited[topPos] = 1;
+      const b0 = topPos << 2;
+      const dr0 = sourceRgba[b0] - bgR;
+      const dg0 = sourceRgba[b0 + 1] - bgG;
+      const db0 = sourceRgba[b0 + 2] - bgB;
+      if (dr0 * dr0 + dg0 * dg0 + db0 * db0 <= outerThresholdSq) {
+        bgMask[topPos] = 1;
+        queue[tail++] = topPos;
+      }
+    }
+    const botPos = (height - 1) * width + x;
+    if (!visited[botPos]) {
+      visited[botPos] = 1;
+      const b1 = botPos << 2;
+      const dr1 = sourceRgba[b1] - bgR;
+      const dg1 = sourceRgba[b1 + 1] - bgG;
+      const db1 = sourceRgba[b1 + 2] - bgB;
+      if (dr1 * dr1 + dg1 * dg1 + db1 * db1 <= outerThresholdSq) {
+        bgMask[botPos] = 1;
+        queue[tail++] = botPos;
+      }
+    }
   }
   for (let y = 1; y < height - 1; y++) {
-    tryEnqueueSeed(0, y);
-    tryEnqueueSeed(width - 1, y);
+    const leftPos = y * width;
+    if (!visited[leftPos]) {
+      visited[leftPos] = 1;
+      const b0 = leftPos << 2;
+      const dr0 = sourceRgba[b0] - bgR;
+      const dg0 = sourceRgba[b0 + 1] - bgG;
+      const db0 = sourceRgba[b0 + 2] - bgB;
+      if (dr0 * dr0 + dg0 * dg0 + db0 * db0 <= outerThresholdSq) {
+        bgMask[leftPos] = 1;
+        queue[tail++] = leftPos;
+      }
+    }
+    const rightPos = y * width + (width - 1);
+    if (!visited[rightPos]) {
+      visited[rightPos] = 1;
+      const b1 = rightPos << 2;
+      const dr1 = sourceRgba[b1] - bgR;
+      const dg1 = sourceRgba[b1 + 1] - bgG;
+      const db1 = sourceRgba[b1 + 2] - bgB;
+      if (dr1 * dr1 + dg1 * dg1 + db1 * db1 <= outerThresholdSq) {
+        bgMask[rightPos] = 1;
+        queue[tail++] = rightPos;
+      }
+    }
   }
 
   // Keep center silhouette safe core (inner 26% x 36% torso anchor) from accidental eat-through
-  // when garment happens to match an off-white wall
   const safeMinX = Math.floor(width * 0.37);
   const safeMaxX = Math.ceil(width * 0.63);
   const safeMinY = Math.floor(height * 0.24);
@@ -136,64 +166,123 @@ export function applyPerimeterBackgroundMatte(
     const pos = queue[head++];
     const x = pos % width;
     const y = (pos - x) / width;
+    const pBase = pos << 2;
+    const pr = sourceRgba[pBase];
+    const pg = sourceRgba[pBase + 1];
+    const pb = sourceRgba[pBase + 2];
 
-    const neighbors = [
-      x > 0 ? pos - 1 : -1,
-      x + 1 < width ? pos + 1 : -1,
-      y > 0 ? pos - width : -1,
-      y + 1 < height ? pos + width : -1,
-    ];
-
-    for (let i = 0; i < 4; i++) {
-      const nPos = neighbors[i];
-      if (nPos < 0 || visited[nPos]) continue;
-      visited[nPos] = 1;
-      const nx = nPos % width;
-      const ny = (nPos - nx) / width;
-      const inCore = nx >= safeMinX && nx <= safeMaxX && ny >= safeMinY && ny <= safeMaxY;
-      const localMax = inCore ? tolerance * 0.58 : outerThreshold;
-
-      // Also check neighbor-to-neighbor continuity so lighting gradients on walls still clear cleanly
-      const stepDr = sourceRgba[nPos * 4] - sourceRgba[pos * 4];
-      const stepDg = sourceRgba[nPos * 4 + 1] - sourceRgba[pos * 4 + 1];
-      const stepDb = sourceRgba[nPos * 4 + 2] - sourceRgba[pos * 4 + 2];
-      const stepDist = Math.sqrt(stepDr * stepDr + stepDg * stepDg + stepDb * stepDb);
-
-      if (colorDist(nPos * 4) <= localMax && stepDist <= 28) {
-        bgMask[nPos] = 1;
-        queue[tail++] = nPos;
+    if (x > 0) {
+      const nPos = pos - 1;
+      if (!visited[nPos]) {
+        visited[nPos] = 1;
+        const nb = nPos << 2;
+        const nr = sourceRgba[nb], ng = sourceRgba[nb + 1], nbl = sourceRgba[nb + 2];
+        const sdr = nr - pr, sdg = ng - pg, sdb = nbl - pb;
+        if (sdr * sdr + sdg * sdg + sdb * sdb <= stepMaxSq) {
+          const nx = x - 1;
+          const inCore = nx >= safeMinX && nx <= safeMaxX && y >= safeMinY && y <= safeMaxY;
+          const dr = nr - bgR, dg = ng - bgG, db = nbl - bgB;
+          if (dr * dr + dg * dg + db * db <= (inCore ? coreMaxSq : outerThresholdSq)) {
+            bgMask[nPos] = 1;
+            queue[tail++] = nPos;
+          }
+        }
+      }
+    }
+    if (x + 1 < width) {
+      const nPos = pos + 1;
+      if (!visited[nPos]) {
+        visited[nPos] = 1;
+        const nb = nPos << 2;
+        const nr = sourceRgba[nb], ng = sourceRgba[nb + 1], nbl = sourceRgba[nb + 2];
+        const sdr = nr - pr, sdg = ng - pg, sdb = nbl - pb;
+        if (sdr * sdr + sdg * sdg + sdb * sdb <= stepMaxSq) {
+          const nx = x + 1;
+          const inCore = nx >= safeMinX && nx <= safeMaxX && y >= safeMinY && y <= safeMaxY;
+          const dr = nr - bgR, dg = ng - bgG, db = nbl - bgB;
+          if (dr * dr + dg * dg + db * db <= (inCore ? coreMaxSq : outerThresholdSq)) {
+            bgMask[nPos] = 1;
+            queue[tail++] = nPos;
+          }
+        }
+      }
+    }
+    if (y > 0) {
+      const nPos = pos - width;
+      if (!visited[nPos]) {
+        visited[nPos] = 1;
+        const nb = nPos << 2;
+        const nr = sourceRgba[nb], ng = sourceRgba[nb + 1], nbl = sourceRgba[nb + 2];
+        const sdr = nr - pr, sdg = ng - pg, sdb = nbl - pb;
+        if (sdr * sdr + sdg * sdg + sdb * sdb <= stepMaxSq) {
+          const ny = y - 1;
+          const inCore = x >= safeMinX && x <= safeMaxX && ny >= safeMinY && ny <= safeMaxY;
+          const dr = nr - bgR, dg = ng - bgG, db = nbl - bgB;
+          if (dr * dr + dg * dg + db * db <= (inCore ? coreMaxSq : outerThresholdSq)) {
+            bgMask[nPos] = 1;
+            queue[tail++] = nPos;
+          }
+        }
+      }
+    }
+    if (y + 1 < height) {
+      const nPos = pos + width;
+      if (!visited[nPos]) {
+        visited[nPos] = 1;
+        const nb = nPos << 2;
+        const nr = sourceRgba[nb], ng = sourceRgba[nb + 1], nbl = sourceRgba[nb + 2];
+        const sdr = nr - pr, sdg = ng - pg, sdb = nbl - pb;
+        if (sdr * sdr + sdg * sdg + sdb * sdb <= stepMaxSq) {
+          const ny = y + 1;
+          const inCore = x >= safeMinX && x <= safeMaxX && ny >= safeMinY && ny <= safeMaxY;
+          const dr = nr - bgR, dg = ng - bgG, db = nbl - bgB;
+          if (dr * dr + dg * dg + db * db <= (inCore ? coreMaxSq : outerThresholdSq)) {
+            bgMask[nPos] = 1;
+            queue[tail++] = nPos;
+          }
+        }
       }
     }
   }
 
   // 3. Composite background pixels to transparent or neutral Museum Stone / Darkroom plate with soft edge feathering
-  const plateRgb: [number, number, number] | null =
-    plate === 'stone'
-      ? [242, 241, 237] // #F2F1ED Neutral Museum Stone
-      : plate === 'darkroom'
-        ? [26, 26, 30] // #1A1A1E Curator Darkroom
-        : null;
+  const isTransparent = plate !== 'stone' && plate !== 'darkroom';
+  const plateR = plate === 'stone' ? 242 : 26;
+  const plateG = plate === 'stone' ? 241 : 26;
+  const plateB = plate === 'stone' ? 237 : 30;
 
+  const toleranceSq = tolerance * tolerance;
+  const featherDenom = Math.max(1, featherBand);
   let removedCount = 0;
   for (let pos = 0; pos < totalPixels; pos++) {
     if (!bgMask[pos]) continue;
-    const idx = pos * 4;
-    const dist = colorDist(idx);
-    // fgWeight = 0 inside pure background, smoothly ramps 0..1 across featherBand near garment boundary
-    const fgWeight =
-      dist <= tolerance
-        ? 0
-        : Math.min(1, Math.max(0, (dist - tolerance) / Math.max(1, featherBand)));
-
-    if (fgWeight < 0.5) removedCount += 1;
-
-    if (!plateRgb) {
-      out[idx + 3] = Math.round(sourceRgba[idx + 3] * fgWeight);
+    const idx = pos << 2;
+    const dr = sourceRgba[idx] - bgR;
+    const dg = sourceRgba[idx + 1] - bgG;
+    const db = sourceRgba[idx + 2] - bgB;
+    const distSq = dr * dr + dg * dg + db * db;
+    if (distSq <= toleranceSq) {
+      removedCount += 1;
+      if (isTransparent) {
+        out[idx + 3] = 0;
+      } else {
+        out[idx] = plateR;
+        out[idx + 1] = plateG;
+        out[idx + 2] = plateB;
+        out[idx + 3] = 255;
+      }
     } else {
-      out[idx] = Math.round(sourceRgba[idx] * fgWeight + plateRgb[0] * (1 - fgWeight));
-      out[idx + 1] = Math.round(sourceRgba[idx + 1] * fgWeight + plateRgb[1] * (1 - fgWeight));
-      out[idx + 2] = Math.round(sourceRgba[idx + 2] * fgWeight + plateRgb[2] * (1 - fgWeight));
-      out[idx + 3] = 255;
+      const fgWeight = Math.min(1, Math.max(0, (Math.sqrt(distSq) - tolerance) / featherDenom));
+      if (fgWeight < 0.5) removedCount += 1;
+      if (isTransparent) {
+        out[idx + 3] = Math.round(sourceRgba[idx + 3] * fgWeight);
+      } else {
+        const bgWeight = 1 - fgWeight;
+        out[idx] = Math.round(sourceRgba[idx] * fgWeight + plateR * bgWeight);
+        out[idx + 1] = Math.round(sourceRgba[idx + 1] * fgWeight + plateG * bgWeight);
+        out[idx + 2] = Math.round(sourceRgba[idx + 2] * fgWeight + plateB * bgWeight);
+        out[idx + 3] = 255;
+      }
     }
   }
 

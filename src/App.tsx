@@ -176,18 +176,6 @@ function loadStoredJson<T>(key: string, fallback: T): T {
   }
 }
 
-function getNextIssueCode(designs: FashionDesign[]): string {
-  let maxNum = 100;
-  for (const d of designs) {
-    const match = /^FT-(\d+)$/i.exec(d.issueCode || '');
-    if (match) {
-      const n = Number(match[1]);
-      if (Number.isFinite(n) && n > maxNum) maxNum = n;
-    }
-  }
-  return `FT-${String(maxNum + 1).padStart(3, '0')}`;
-}
-
 function readSubdomainMeta(): string | null {
   if (typeof document === 'undefined') return null;
   return (
@@ -270,7 +258,6 @@ export function App() {
   const [cardMarketingPreviewIntent, setCardMarketingPreviewIntent] = useState<boolean>(
     initialRoute.kind === 'designer-card' ? Boolean(initialRoute.marketingPreview) : false,
   );
-  const [cardStoreKitIntent, setCardStoreKitIntent] = useState(false);
   const [studioHookNonce, setStudioHookNonce] = useState<{
     nonce: number;
     mode: 'inspect' | 'compare' | 'fit' | 'dxf' | 'drag-card';
@@ -818,7 +805,6 @@ export function App() {
       setActiveCardPreviewDraft(null);
       setCardMarketingPreviewIntent(openStoreKit);
       setSelectedDesignerHandle(clean);
-      setCardStoreKitIntent(openStoreKit);
       setView('designer-card');
     }, 'drill-in');
     try {
@@ -834,7 +820,6 @@ export function App() {
         setActiveCardPreviewDraft(draft);
         setCardMarketingPreviewIntent(true);
         setCardEditIntent(false);
-        setCardStoreKitIntent(false);
         setSelectedDesignerHandle(draft.handle);
         setView('designer-card');
       }, 'drill-in');
@@ -924,136 +909,44 @@ export function App() {
   };
 
   // Core Magic Loop: Talk directly to ANY outfit on the Living Stage!
+  // Heavy draft/photo/publish pipelines live in lazy `./engine/studioActions` off the critical index.js bundle.
   const handleSpeakEdit = useCallback(
     async (utterance: string, baseLook: FashionDesign, isFreshBlank = false) => {
       const nowDate = new Date().toISOString().slice(0, 10);
       const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-      let working: FashionDesign;
-      const nextCode = getNextIssueCode(userDesigns);
-      if (isFreshBlank) {
-        setSourceBeforeRemix(null);
-        const { createBlankDNA } = await import('./engine/fashionNlu');
-        working = {
-          id: `voice-${Date.now()}`,
-          issueCode: nextCode,
-          title: '正在编织灵感…',
-          titleEn: 'Weaving Vision…',
-          voiceQuote: utterance,
-          authorHandle: activeHandle,
-          backdropMood: 'paper',
-          dna: createBlankDNA(),
-          turns: [],
-          versions: [],
-          likes: 1,
-          remixes: 0,
-          createdAt: nowDate,
-          published: false,
-        };
-      } else if (!activeDraft) {
-        setSourceBeforeRemix(structuredClone(baseLook));
-        working = {
-          ...structuredClone(baseLook),
-          id: `remix-${Date.now()}`,
-          slug: undefined,
-          isCloudSynced: false,
-          issueCode: nextCode,
-          authorHandle: activeHandle,
-          remixedFrom: {
-            id: baseLook.id,
-            slug: baseLook.slug,
-            title: baseLook.title,
-            authorHandle: baseLook.authorHandle,
-          },
-          versions: [
-            {
-              version: 1,
-              label: 'Original',
-              title: baseLook.title,
-              titleEn: baseLook.titleEn,
-              whisperNote: baseLook.voiceQuote,
-              promptQuote: baseLook.voiceQuote,
-              dna: structuredClone(baseLook.dna),
-              createdAt: nowTime,
-            },
-          ],
-          createdAt: nowDate,
-          published: false,
-        };
-      } else {
-        working = activeDraft;
+      const { prepareInitialSpeakWorkingDraft, finalizeSpeakEditTurn } = await import(
+        './engine/studioActions'
+      );
+      const { working, optimistic, clonedSourceBeforeRemix } = prepareInitialSpeakWorkingDraft({
+        utterance,
+        baseLook,
+        isFreshBlank,
+        activeDraft,
+        userDesigns,
+        activeHandle,
+        nowDate,
+        nowTime,
+      });
+      if (clonedSourceBeforeRemix !== undefined) {
+        setSourceBeforeRemix(clonedSourceBeforeRemix);
       }
-
-      const userTurn = {
-        id: `u-${Date.now()}`,
-        role: 'user' as const,
-        text: utterance,
-        timestamp: nowTime,
-      };
-
-      const optimistic: FashionDesign = {
-        ...working,
-        voiceQuote: utterance,
-        turns: [...working.turns, userTurn],
-      };
-
       setActiveDraft(optimistic);
       setIsGenerating(true);
 
       try {
-        const { runFashionDirector } = await import('./engine/byokClient');
-        const result = await runFashionDirector(
+        const { finalized, nextVer, fallbackNotice } = await finalizeSpeakEditTurn({
           utterance,
-          isFreshBlank ? null : working.dna,
+          isFreshBlank,
+          working,
+          optimistic,
           config,
           locale,
-        );
-
-        const nextVer = optimistic.versions.length + 1;
-        const directorTurn = {
-          id: `d-${Date.now()}`,
-          role: 'director' as const,
-          text: result.directorReply,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          diffSummary: result.diffSummary,
-          engineUsed: result.engineUsed,
-        };
-
-        const finalized: FashionDesign = {
-          ...optimistic,
-          title: result.title,
-          titleEn: result.titleEn,
-          dna: result.dna,
-          customImageUrl:
-            result.generatedImageUrl ||
-            (optimistic.customImageUrl &&
-            (!optimistic.customImageUrl.startsWith('/looks/') ||
-              result.dna.category === optimistic.dna.category)
-              ? optimistic.customImageUrl
-              : undefined),
-          turns: [...optimistic.turns, directorTurn],
-          versions: [
-            ...optimistic.versions,
-            {
-              version: nextVer,
-              label: `v${nextVer}`,
-              title: result.title,
-              titleEn: result.titleEn,
-              whisperNote: result.directorReply,
-              promptQuote: utterance,
-              dna: result.dna,
-              createdAt: nowTime,
-            },
-          ],
-        };
-
+          nowTime,
+        });
         setActiveDraft(finalized);
         setActiveVersionNum(nextVer);
         upsertUserDesign(finalized);
-
-        if (result.fallbackNotice) {
-          showToast(result.fallbackNotice);
-        }
+        if (fallbackNotice) showToast(fallbackNotice);
       } finally {
         setIsGenerating(false);
       }
@@ -1065,94 +958,20 @@ export function App() {
     async (payload: PhotoCreationPayload) => {
       setIsGenerating(true);
       try {
-        const [{ createBlankDNA }, { runFashionDirector }] = await Promise.all([
-          import('./engine/fashionNlu'),
-          import('./engine/byokClient'),
-        ]);
-        const nowIso = new Date().toISOString();
-        const prevIso = new Date(Date.now() - 1000).toISOString();
-        const baseDna = createBlankDNA();
-        baseDna.category = payload.category;
-        if (payload.extractedPalette.length >= 2) {
-          baseDna.palette = payload.extractedPalette;
-        }
-        const primaryColorName =
-          locale === 'zh'
-            ? baseDna.palette[0]?.name || '定制色'
-            : baseDna.palette[0]?.nameEn || 'Studio Tone';
-        const baseLook: FashionDesign = {
-          id: `photo-${Date.now()}`,
-          issueCode: getNextIssueCode([...userDesigns, ...feedLooks]),
-          title: `${primaryColorName} · 原图参考款`,
-          titleEn: `${baseDna.palette[0]?.nameEn || 'Studio'} Reference Piece`,
-          voiceQuote: payload.brief,
-          authorHandle: activeHandle,
-          backdropMood: 'paper',
-          customImageUrl: payload.photoDataUrl,
-          cutoutApplied: payload.cutoutApplied,
-          dna: baseDna,
-          turns: [],
-          versions: [
-            {
-              version: 1,
-              label: 'v1',
-              title: `${primaryColorName} · 原图参考款`,
-              titleEn: `${baseDna.palette[0]?.nameEn || 'Studio'} Reference Piece`,
-              whisperNote: 'Original uploaded photo & auto-extracted palette.',
-              promptQuote: 'Original uploaded reference photo',
-              dna: structuredClone(baseDna),
-              createdAt: prevIso,
-            },
-          ],
-          likes: 0,
-          remixes: 0,
-          createdAt: nowIso,
-        };
-
-        setSourceBeforeRemix(structuredClone(baseLook));
-
-        const result = await runFashionDirector(payload.brief, baseLook.dna, config, locale);
-        // Preserve the user's real extracted palette unless the brief explicitly changed the color
-        const finalDna = {
-          ...result.dna,
-          category: payload.category,
-          palette:
-            result.dna.palette[0]?.hex === baseDna.palette[0]?.hex
-              ? baseDna.palette
-              : result.dna.palette,
-        };
-
-        const finalized: FashionDesign = {
-          ...baseLook,
-          title: result.title,
-          titleEn: result.titleEn,
-          voiceQuote: payload.brief,
-          dna: finalDna,
-          versions: [
-            baseLook.versions[0],
-            {
-              version: 2,
-              label: 'v2',
-              title: result.title,
-              titleEn: result.titleEn,
-              whisperNote: result.directorReply,
-              promptQuote: payload.brief,
-              dna: finalDna,
-              createdAt: nowIso,
-            },
-          ],
-        };
-
+        const { runPhotoCreationPipeline } = await import('./engine/studioActions');
+        const { baseSnapshot, finalized, toastMsg } = await runPhotoCreationPipeline({
+          payload,
+          userDesigns,
+          feedLooks,
+          activeHandle,
+          config,
+          locale,
+        });
+        setSourceBeforeRemix(baseSnapshot);
         setActiveDraft(finalized);
         setActiveVersionNum(2);
         upsertUserDesign(finalized);
-        showToast(
-          pick(locale, {
-            en: 'Photo loaded & palette extracted — drag Before / After or keep iterating!',
-            es: 'Foto cargada y paleta extraída: compara Antes / Después o sigue editando.',
-            zh: '照片与真实色卡已载入——可点击「滑动对比」或继续改款！',
-          }),
-        );
+        showToast(toastMsg);
       } finally {
         setIsGenerating(false);
       }
@@ -1235,56 +1054,22 @@ export function App() {
     backdropMood: BackdropMood;
   }): Promise<{ shareUrl: string; issueCode: string } | null> => {
     if (!publishTarget) return null;
-
     if (opts.authorHandle !== config.authorHandle) {
       setConfig((prev) => ({ ...prev, authorHandle: opts.authorHandle }));
     }
-
-    const baseUpdated: FashionDesign = {
-      ...publishTarget,
+    const { runPublishDesignPipeline } = await import('./engine/studioActions');
+    const { finalized, shareUrl, issueCode, toastMsg } = await runPublishDesignPipeline({
+      publishTarget,
       authorHandle: opts.authorHandle,
-      moodNote: opts.moodNote || undefined,
+      moodNote: opts.moodNote,
       backdropMood: opts.backdropMood,
-      published: true,
-    };
-
-    const [{ publishDesignToConvex }, { buildShareUrl }] = await Promise.all([
-      import('./engine/convexBridge'),
-      import('./engine/shareCodec'),
-    ]);
-
-    try {
-      const cloudRes = await publishDesignToConvex(baseUpdated, {
-        authorHandle: opts.authorHandle,
-        moodNote: opts.moodNote,
-        sessionToken,
-      });
-
-      const finalized: FashionDesign = cloudRes
-        ? {
-            ...baseUpdated,
-            slug: cloudRes.slug,
-            issueCode: cloudRes.issueCode,
-            isCloudSynced: true,
-          }
-        : baseUpdated;
-
-      setActiveDraft(finalized);
-      upsertUserDesign(finalized);
-      const shareUrl = buildShareUrl(finalized);
-      showToast(
-        pick(locale, {
-          en: `${finalized.issueCode} is now live on the Runway!`,
-          es: `${finalized.issueCode} ya está publicado en la Pasarela.`,
-          zh: `作品 ${finalized.issueCode} 已正式上线秀场！`,
-        }),
-      );
-      return { shareUrl, issueCode: finalized.issueCode };
-    } catch {
-      setActiveDraft(baseUpdated);
-      upsertUserDesign(baseUpdated);
-      return { shareUrl: buildShareUrl(baseUpdated), issueCode: baseUpdated.issueCode };
-    }
+      sessionToken,
+      locale,
+    });
+    setActiveDraft(finalized);
+    upsertUserDesign(finalized);
+    if (toastMsg) showToast(toastMsg);
+    return { shareUrl, issueCode };
   };
 
   const handleCopyShareLink = async (design: FashionDesign) => {
@@ -1437,7 +1222,6 @@ export function App() {
         badge: `${prefix}@${selectedDesignerHandle}`,
         onExit: () => {
           setCardEditIntent(false);
-          setCardStoreKitIntent(false);
           setActiveCardPreviewDraft(null);
           setCardMarketingPreviewIntent(false);
           handleChangePrimaryView('designers');
@@ -1621,12 +1405,11 @@ export function App() {
               sessionToken={sessionToken}
               fallbackLooks={feedLooks}
               initialEdit={cardEditIntent}
-              initialStoreKitOpen={cardStoreKitIntent}
+              initialStoreKitOpen={cardMarketingPreviewIntent && !activeCardPreviewDraft}
               initialPreviewDraft={activeCardPreviewDraft}
               initialMarketingPreviewOpen={cardMarketingPreviewIntent}
               onBack={() => {
                 setCardEditIntent(false);
-                setCardStoreKitIntent(false);
                 setActiveCardPreviewDraft(null);
                 setCardMarketingPreviewIntent(false);
                 handleChangePrimaryView('designers');

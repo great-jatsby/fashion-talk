@@ -968,6 +968,12 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                     {inlineStoreVerdict.spec.garmentLengthCm}cm · {inlineStoreVerdict.spec.viewerHeightCm}cm
                   </span>
                 </div>
+                {inlineMultiSizeSummary?.sizeDriftNotice && (
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--signal-ochre)]/14 text-[var(--signal-ochre)] border border-[var(--signal-ochre)]/30 text-[11px] font-medium">
+                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                    <span>{inlineMultiSizeSummary.sizeDriftNotice.badge}</span>
+                  </div>
+                )}
                 {inlineMultiSizeSummary && (
                   <div className="flex flex-wrap items-center gap-1">
                     {inlineMultiSizeSummary.rows.map((r) => (

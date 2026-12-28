@@ -137,8 +137,12 @@ import {
 } from '../shareCodec';
 import {
   buildStoreFitShareUrl,
+  computeSizeDriftNotice,
+  estimateContoursFromUsualSize,
   evaluateMultiSizeStoreTable,
   evaluateStoreGarmentVerdict,
+  extractBuyerSelfHeightCm,
+  extractBuyerUsualSizeFromText,
   parseMultiSizeStoreTable,
   parseStoreFitSpecFromSearch,
   parseStoreSizeChartText,
@@ -147,7 +151,10 @@ import {
   sanitizeStoreFitSpec,
   StoreFitCategory,
   StoreFitSpec,
+  USUAL_SIZE_TIERS,
+  UsualSizeTier,
 } from '../storeFitVerdictEngine';
+import { normalizeAnySizeTokenToTier } from '../usualSizeRosetta';
 import { peekCardPreviewHandle } from '../urlSpecCodecs';
 import { getVisualProvenance, rankRecommendedStudios } from '../studioRecommender';
 import { toThumbnailUrl } from '../swrCache';
@@ -3688,5 +3695,587 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
       ),
       { numRuns: 140 },
     );
+  });
+
+  it('I-47: applyPerimeterBackgroundMatte Zero-Closure Squared-Distance BFS Exact Pixel Equivalence & Sub-35ms Throughput', () => {
+    // Reference Euclidean Math.sqrt specification oracle
+    const referenceEuclideanMatte = (
+      sourceRgba: Uint8ClampedArray,
+      rawWidth: number,
+      rawHeight: number,
+      options: { tolerance?: number; featherBand?: number; plate?: 'stone' | 'transparent' | 'darkroom' } = {},
+    ) => {
+      const tolerance =
+        typeof options.tolerance === 'number' && Number.isFinite(options.tolerance)
+          ? Math.max(0, options.tolerance)
+          : 44;
+      const featherBand =
+        typeof options.featherBand === 'number' && Number.isFinite(options.featherBand)
+          ? Math.max(0, options.featherBand)
+          : 20;
+      const plate = options.plate ?? 'stone';
+      const width = Math.floor(Number.isFinite(rawWidth) ? rawWidth : 0);
+      const height = Math.floor(Number.isFinite(rawHeight) ? rawHeight : 0);
+      const totalPixels = width * height;
+      const out = new Uint8ClampedArray(sourceRgba);
+      if (width < 4 || height < 4 || sourceRgba.length < totalPixels * 4) {
+        return { rgba: out, removedRatio: 0 };
+      }
+
+      let sumR = 0,
+        sumG = 0,
+        sumB = 0,
+        samples = 0;
+      const samplePixel = (x: number, y: number) => {
+        const idx = (y * width + x) * 4;
+        if (sourceRgba[idx + 3] < 20) return;
+        sumR += sourceRgba[idx];
+        sumG += sourceRgba[idx + 1];
+        sumB += sourceRgba[idx + 2];
+        samples += 1;
+      };
+      const stepX = Math.max(1, Math.floor(width / 32));
+      const stepY = Math.max(1, Math.floor(height / 32));
+      for (let x = 0; x < width; x += stepX) {
+        samplePixel(x, 0);
+        samplePixel(x, Math.min(height - 1, 2));
+      }
+      for (let y = 0; y < Math.floor(height * 0.85); y += stepY) {
+        samplePixel(0, y);
+        samplePixel(width - 1, y);
+      }
+      const bgR = samples > 0 ? sumR / samples : 240;
+      const bgG = samples > 0 ? sumG / samples : 239;
+      const bgB = samples > 0 ? sumB / samples : 235;
+      const colorDist = (pos: number) => {
+        const base = pos * 4;
+        return Math.sqrt(
+          (sourceRgba[base] - bgR) ** 2 +
+            (sourceRgba[base + 1] - bgG) ** 2 +
+            (sourceRgba[base + 2] - bgB) ** 2,
+        );
+      };
+      const visited = new Uint8Array(totalPixels);
+      const bgMask = new Uint8Array(totalPixels);
+      const queue = new Int32Array(totalPixels);
+      let head = 0,
+        tail = 0;
+      const outerThreshold = tolerance + featherBand;
+      const trySeed = (x: number, y: number) => {
+        const pos = y * width + x;
+        if (visited[pos]) return;
+        visited[pos] = 1;
+        if (colorDist(pos) <= outerThreshold) {
+          bgMask[pos] = 1;
+          queue[tail++] = pos;
+        }
+      };
+      for (let x = 0; x < width; x++) {
+        trySeed(x, 0);
+        trySeed(x, height - 1);
+      }
+      for (let y = 1; y < height - 1; y++) {
+        trySeed(0, y);
+        trySeed(width - 1, y);
+      }
+      const safeMinX = Math.floor(width * 0.37);
+      const safeMaxX = Math.ceil(width * 0.63);
+      const safeMinY = Math.floor(height * 0.24);
+      const safeMaxY = Math.ceil(height * 0.68);
+      const neighbors = [-1, 1, 0, 0];
+      const neighborsY = [0, 0, -1, 1];
+      while (head < tail) {
+        const pos = queue[head++];
+        const x = pos % width;
+        const y = (pos - x) / width;
+        const pBase = pos * 4;
+        for (let k = 0; k < 4; k++) {
+          const nx = x + neighbors[k];
+          const ny = y + neighborsY[k];
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+          const nPos = ny * width + nx;
+          if (visited[nPos]) continue;
+          visited[nPos] = 1;
+          const nBase = nPos * 4;
+          const stepDist = Math.sqrt(
+            (sourceRgba[nBase] - sourceRgba[pBase]) ** 2 +
+              (sourceRgba[nBase + 1] - sourceRgba[pBase + 1]) ** 2 +
+              (sourceRgba[nBase + 2] - sourceRgba[pBase + 2]) ** 2,
+          );
+          if (stepDist > 28) continue;
+          const inCore = nx >= safeMinX && nx <= safeMaxX && ny >= safeMinY && ny <= safeMaxY;
+          const localMax = inCore ? tolerance * 0.58 : outerThreshold;
+          if (colorDist(nPos) <= localMax) {
+            bgMask[nPos] = 1;
+            queue[tail++] = nPos;
+          }
+        }
+      }
+      const plateRgb = plate === 'stone' ? [242, 241, 237] : plate === 'darkroom' ? [26, 26, 30] : null;
+      let removedCount = 0;
+      for (let pos = 0; pos < totalPixels; pos++) {
+        if (!bgMask[pos]) continue;
+        const dist = colorDist(pos);
+        const idx = pos * 4;
+        if (dist <= tolerance) {
+          removedCount += 1;
+          if (!plateRgb) {
+            out[idx + 3] = 0;
+          } else {
+            out[idx] = plateRgb[0];
+            out[idx + 1] = plateRgb[1];
+            out[idx + 2] = plateRgb[2];
+            out[idx + 3] = 255;
+          }
+        } else {
+          const fgWeight = Math.min(1, Math.max(0, (dist - tolerance) / Math.max(1, featherBand)));
+          if (fgWeight < 0.5) removedCount += 1;
+          if (!plateRgb) {
+            out[idx + 3] = Math.round(sourceRgba[idx + 3] * fgWeight);
+          } else {
+            out[idx] = Math.round(sourceRgba[idx] * fgWeight + plateRgb[0] * (1 - fgWeight));
+            out[idx + 1] = Math.round(sourceRgba[idx + 1] * fgWeight + plateRgb[1] * (1 - fgWeight));
+            out[idx + 2] = Math.round(sourceRgba[idx + 2] * fgWeight + plateRgb[2] * (1 - fgWeight));
+            out[idx + 3] = 255;
+          }
+        }
+      }
+      return {
+        rgba: out,
+        removedRatio: Number((removedCount / Math.max(1, totalPixels)).toFixed(3)),
+      };
+    };
+
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 6, max: 20 }),
+        fc.integer({ min: 6, max: 20 }),
+        fc.uint8Array({ minLength: 1600, maxLength: 1600 }),
+        fc.integer({ min: 0, max: 90 }),
+        fc.integer({ min: 0, max: 40 }),
+        fc.constantFrom<'stone' | 'transparent' | 'darkroom'>('stone', 'transparent', 'darkroom'),
+        (w, h, noiseBytes, tolerance, featherBand, plate) => {
+          const buf = new Uint8ClampedArray(w * h * 4);
+          for (let i = 0; i < buf.length; i++) {
+            buf[i] = noiseBytes[i % noiseBytes.length];
+          }
+          const fast = applyPerimeterBackgroundMatte(buf, w, h, { tolerance, featherBand, plate });
+          const ref = referenceEuclideanMatte(buf, w, h, { tolerance, featherBand, plate });
+          expect(fast.removedRatio).toBe(ref.removedRatio);
+          expect(Array.from(fast.rgba)).toEqual(Array.from(ref.rgba));
+        },
+      ),
+      { numRuns: 90 },
+    );
+
+    // High-resolution throughput budget check (360×450 = 162,000 px frame < 35ms)
+    const hdW = 360;
+    const hdH = 450;
+    const hdBuf = new Uint8ClampedArray(hdW * hdH * 4);
+    for (let y = 0; y < hdH; y++) {
+      for (let x = 0; x < hdW; x++) {
+        const i = (y * hdW + x) * 4;
+        const inTorso = x > 110 && x < 250 && y > 80 && y < 380;
+        hdBuf[i] = inTorso ? 38 : 236;
+        hdBuf[i + 1] = inTorso ? 40 : 234;
+        hdBuf[i + 2] = inTorso ? 46 : 229;
+        hdBuf[i + 3] = 255;
+      }
+    }
+    const t0 = performance.now();
+    const hdRes = applyPerimeterBackgroundMatte(hdBuf, hdW, hdH, { plate: 'stone' });
+    const elapsedMs = performance.now() - t0;
+    expect(hdRes.removedRatio).toBeGreaterThan(0.5);
+    expect(elapsedMs).toBeLessThan(35);
+  });
+
+  it('I-48: extractDominantPaletteFromRgba 9-Bit Int32Array(512) Color-Cube Exact Observational Equivalence', () => {
+    const referenceMapPaletteHexes = (
+      data: Uint8ClampedArray,
+      width: number,
+      height: number,
+    ): string[] => {
+      const clampRgb = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+      const toHex = (r: number, g: number, b: number) =>
+        '#' +
+        [clampRgb(r), clampRgb(g), clampRgb(b)]
+          .map((v) => v.toString(16).padStart(2, '0'))
+          .join('')
+          .toUpperCase();
+      const buckets = new Map<string, { count: number; rSum: number; gSum: number; bSum: number }>();
+      const safeW = Math.max(0, Math.floor(Number.isFinite(width) ? width : 0));
+      const safeH = Math.max(0, Math.floor(Number.isFinite(height) ? height : 0));
+      const x0 = Math.floor(safeW * 0.18);
+      const x1 = Math.ceil(safeW * 0.82);
+      const y0 = Math.floor(safeH * 0.15);
+      const y1 = Math.ceil(safeH * 0.88);
+      const step = Math.max(1, Math.floor(Math.min(safeW, safeH) / 48));
+      for (let y = y0; y < y1; y += step) {
+        for (let x = x0; x < x1; x += step) {
+          const idx = (y * safeW + x) * 4;
+          if (idx + 3 >= data.length) break;
+          if (data[idx + 3] < 128) continue;
+          const r = data[idx],
+            g = data[idx + 1],
+            b = data[idx + 2];
+          const key = `${r >> 5}-${g >> 5}-${b >> 5}`;
+          const cur = buckets.get(key);
+          if (cur) {
+            cur.count += 1;
+            cur.rSum += r;
+            cur.gSum += g;
+            cur.bSum += b;
+          } else {
+            buckets.set(key, { count: 1, rSum: r, gSum: g, bSum: b });
+          }
+        }
+      }
+      const sorted = Array.from(buckets.values()).sort((a, b) => b.count - a.count);
+      const picked: Array<{ r: number; g: number; b: number }> = [];
+      for (const b of sorted) {
+        const avg = { r: b.rSum / b.count, g: b.gSum / b.count, b: b.bSum / b.count };
+        const farEnough = picked.every(
+          (p) => Math.sqrt((p.r - avg.r) ** 2 + (p.g - avg.g) ** 2 + (p.b - avg.b) ** 2) > 46,
+        );
+        if (farEnough) picked.push(avg);
+        if (picked.length === 3) break;
+      }
+      const fallbacks = [
+        { r: 20, g: 19, b: 18 },
+        { r: 216, g: 206, b: 190 },
+        { r: 143, g: 36, b: 41 },
+        { r: 31, g: 58, b: 61 },
+        { r: 85, g: 94, b: 74 },
+      ];
+      for (const fb of fallbacks) {
+        if (picked.length >= 3) break;
+        const fbHex = toHex(fb.r, fb.g, fb.b);
+        if (!picked.some((p) => toHex(p.r, p.g, p.b) === fbHex)) picked.push(fb);
+      }
+      return picked.map((c) => toHex(c.r, c.g, c.b));
+    };
+
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 8, max: 32 }),
+        fc.integer({ min: 8, max: 32 }),
+        fc.uint8Array({ minLength: 512, maxLength: 2048 }),
+        (w, h, rawBytes) => {
+          const buf = new Uint8ClampedArray(w * h * 4);
+          for (let i = 0; i < buf.length; i++) {
+            buf[i] = rawBytes[i % rawBytes.length];
+          }
+          const fast = extractDominantPaletteFromRgba(buf, w, h);
+          const refHexes = referenceMapPaletteHexes(buf, w, h);
+          expect(fast.map((s) => s.hex)).toEqual(refHexes);
+          expect(new Set(fast.map((s) => s.hex)).size).toBe(3);
+          expect(fast.map((s) => s.role)).toEqual(['primary', 'secondary', 'accent']);
+        },
+      ),
+      { numRuns: 110 },
+    );
+  });
+
+  it('I-49 & Bug B59 (C45): parseBestieDuelText Currency ($158 vs $174), GSM/Mass (160 vs 190 gsm) & Issue-Code Non-Interference + Named-Friend Swap Symmetry', () => {
+    const defaultProfile: UserFitProfile = {
+      heightCm: 165,
+      build: 'balanced',
+      fitPref: 'relaxed',
+      unit: 'cm',
+    };
+
+    // 1. Non-height numeric pairs in [145, 205] MUST NEVER hijack Omnibox into a human Height Duel!
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 145, max: 205 }),
+        fc.integer({ min: 145, max: 205 }),
+        fc.constantFrom('coat', 'blazer', 'dress', 'trench', 'linen shirt'),
+        (n1, n2, item) => {
+          const nonHeightQueries = [
+            `$${n1} vs $${n2} ${item}`,
+            `$${n1} vs ${n2} ${item}`,
+            `${n1} vs ${n2} USD ${item}`,
+            `¥${n1} vs ¥${n2} ${item}`,
+            `€${n1} vs €${n2} ${item}`,
+            `${n1} vs ${n2} gsm ${item}`,
+            `${n1}gsm vs ${n2}gsm ${item}`,
+            `${n1}g vs ${n2}g ${item}`,
+            `${n1} vs ${n2} lbs`,
+            `FT-${n1} vs FT-${n2}`,
+          ];
+          for (const q of nonHeightQueries) {
+            expect(parseBestieDuelText(q)).toBeNull();
+            expect(classifyOmniboxInput(q, defaultProfile).kind).not.toBe('bestie-duel');
+          }
+        },
+      ),
+      { numRuns: 120 },
+    );
+
+    // 2. Genuine named-friend duel queries ("Mia 158cm vs Zoe 174cm 120cm coat") extract names & preserve swap symmetry
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 145, max: 174 }),
+        fc.integer({ min: 175, max: 205 }),
+        fc.integer({ min: 50, max: 138 }),
+        fc.constantFrom<StoreFitCategory>('coat', 'trench', 'dress', 'blazer'),
+        (hA, hB, len, cat) => {
+          const q = `Mia ${hA}cm vs Zoe ${hB}cm ${len}cm ${cat}`;
+          const parsed = parseBestieDuelText(q)!;
+          expect(parsed).not.toBeNull();
+          expect(parsed.heightACm).toBe(hA);
+          expect(parsed.heightBCm).toBe(hB);
+          expect(parsed.nameA).toBe('Mia');
+          expect(parsed.nameB).toBe('Zoe');
+          expect(parsed.garmentLengthCm).toBe(len);
+          expect(parsed.category).toBe(cat);
+
+          const duelAB = evaluateBestieDuel(parsed, SEED_GALLERY, 'en');
+          const duelBA = evaluateBestieDuel(
+            {
+              ...parsed,
+              heightACm: hB,
+              heightBCm: hA,
+              nameA: 'Zoe',
+              nameB: 'Mia',
+            },
+            SEED_GALLERY,
+            'en',
+          );
+          expect(duelAB.verdictA.confidenceScore).toBe(duelBA.verdictB.confidenceScore);
+          expect(duelAB.verdictB.confidenceScore).toBe(duelBA.verdictA.confidenceScore);
+          expect(duelAB.absFloorClearanceDiffCm).toBe(duelBA.absFloorClearanceDiffCm);
+        },
+      ),
+      { numRuns: 90 },
+    );
+  });
+
+  it('I-50 & Bug B60 (C46): Multi-Size Table Immunity to Store Model-Wear Sentences & Body-Weight Range Columns across All 3 Formats', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 165, max: 185 }), // model height
+        fc.integer({ min: 45, max: 62 }), // model weight kg (note: lies inside [36, 155] garment length range!)
+        fc.constantFrom('XS', 'S', 'M'), // model worn size
+        fc.integer({ min: 145, max: 205 }), // buyer self height
+        fc.integer({ min: 80, max: 88 }), // XS bust
+        fc.integer({ min: 92, max: 112 }), // XS length
+        (modelH, modelKg, modelWornSz, buyerH, baseBust, baseLen) => {
+          const sizes = ['XS', 'S', 'M', 'L'] as const;
+          const cleanInline = sizes
+            .map(
+              (sz, i) =>
+                `${sz}: Bust ${baseBust + i * 5}cm Hip ${baseBust + 6 + i * 5}cm Back length ${baseLen + i * 4}cm`,
+            )
+            .join(' / ');
+          const cleanRowTable = [
+            'Size | Bust | Back Length',
+            ...sizes.map((sz, i) => `${sz} | ${baseBust + i * 5} | ${baseLen + i * 4}`),
+          ].join('\n');
+          const weightColumnRowTable = [
+            'Size | Bust | Weight | Back Length',
+            ...sizes.map(
+              (sz, i) =>
+                `${sz} | ${baseBust + i * 5} | ${42 + i * 6}-${48 + i * 6}kg | ${baseLen + i * 4}`,
+            ),
+          ].join('\n');
+          const jinWeightColumnRowTable = [
+            '尺码 | 胸围 | 建议体重 | 衣长',
+            ...sizes.map(
+              (sz, i) =>
+                `${sz} | ${baseBust + i * 5} | ${85 + i * 10}-${98 + i * 10}斤 | ${baseLen + i * 4}`,
+            ),
+          ].join('\n');
+
+          // 1. Model-wear narratives NEVER create phantom size rows or overwrite real size rows (C46a)
+          const modelNarratives = [
+            `Model (${modelH}cm, ${modelKg}kg) wears size ${modelWornSz}.`,
+            `Model (${modelKg}kg, ${modelH}cm) is wearing size ${modelWornSz}.`,
+            `模特身高${modelH}cm 体重${modelKg}kg 试穿${modelWornSz}码。`,
+          ];
+          const expectedInline = parseMultiSizeStoreTable(cleanInline);
+          expect(expectedInline).toHaveLength(4);
+          for (const narrative of modelNarratives) {
+            expect(parseMultiSizeStoreTable(`${narrative} ${cleanInline}`)).toEqual(expectedInline);
+            expect(parseMultiSizeStoreTable(`${cleanInline}. ${narrative}`)).toEqual(expectedInline);
+            expect(
+              extractBuyerSelfHeightCm(`${narrative} ${buyerH}cm | usually S | ${cleanInline}`),
+            ).toBe(buyerH);
+          }
+
+          // 2. Body-weight range columns (42-48kg, 85-98斤) NEVER shift column indices or masquerade as Back Length (C46b)
+          const expectedRows = parseMultiSizeStoreTable(cleanRowTable);
+          expect(parseMultiSizeStoreTable(weightColumnRowTable)).toEqual(expectedRows);
+          expect(parseMultiSizeStoreTable(jinWeightColumnRowTable)).toEqual(expectedRows);
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  it('I-51: Zero-Tape Usual Size Rosetta Anthropometric Monotonicity, Cross-Region Normalization, Explicit-Tape Override, Drift Antisymmetry & /fit?us= Bijection', () => {
+    const builds: BodyBuild[] = ['petite', 'balanced', 'broad', 'curvy', 'tall'];
+
+    // 1. Strict anthropometric monotonicity across XS < S < M < L < XL & waist < bust < hip for every BodyBuild
+    for (const b of builds) {
+      const seq = USUAL_SIZE_TIERS.map((tier) => estimateContoursFromUsualSize(tier, b));
+      for (let i = 0; i < seq.length; i++) {
+        expect(seq[i].waistCm).toBeLessThan(seq[i].bustCm);
+        expect(seq[i].bustCm).toBeLessThan(seq[i].hipCm);
+        if (i > 0) {
+          expect(seq[i].bustCm).toBeGreaterThan(seq[i - 1].bustCm);
+          expect(seq[i].waistCm).toBeGreaterThan(seq[i - 1].waistCm);
+          expect(seq[i].hipCm).toBeGreaterThan(seq[i - 1].hipCm);
+        }
+      }
+    }
+
+    // 2. Cross-region size Rosetta normalization & natural buyer phrase extraction (ignoring model-wear clauses)
+    expect(normalizeAnySizeTokenToTier('US 4')).toBe('S');
+    expect(normalizeAnySizeTokenToTier('UK 8')).toBe('S');
+    expect(normalizeAnySizeTokenToTier('EU 36')).toBe('S');
+    expect(normalizeAnySizeTokenToTier('IT 40')).toBe('S');
+    expect(normalizeAnySizeTokenToTier('160/84A')).toBe('S');
+    expect(normalizeAnySizeTokenToTier('165/88A')).toBe('M');
+    expect(normalizeAnySizeTokenToTier('170/92A')).toBe('L');
+
+    expect(extractBuyerUsualSizeFromText('162cm | usually S | wool coat')).toBe('S');
+    expect(extractBuyerUsualSizeFromText('I usually wear US 4, 120cm coat')).toBe('S');
+    expect(extractBuyerUsualSizeFromText('mi talla habitual M, abrigo 118cm')).toBe('M');
+    expect(extractBuyerUsualSizeFromText('162cm 平时穿S码 连衣裙')).toBe('S');
+    expect(extractBuyerUsualSizeFromText('模特身高172cm 试穿S码。162cm 平时穿M码')).toBe('M');
+    expect(extractBuyerUsualSizeFromText('日常穿 160/84A')).toBe('S');
+    expect(extractBuyerUsualSizeFromText('Model (175cm, 52kg) wears size S. Back length: 110cm')).toBeUndefined();
+
+    // 3. Zero-tape runs-small boutique dress detection + Explicit-tape override precedence
+    const runsSmallBoutiqueDress =
+      'Model (175cm, 52kg) wears size S. 162cm | usually S | Silk Slip Dress — XS: Bust 78cm Hip 84cm Back length 98cm / S: Bust 82cm Hip 88cm Back length 100cm / M: Bust 90cm Hip 97cm Back length 102cm / L: Bust 96cm Hip 103cm Back length 105cm';
+    const rosettaSummary = evaluateMultiSizeStoreTable(runsSmallBoutiqueDress, {
+      heightCm: 162,
+      build: 'balanced',
+      unit: 'cm',
+    })!;
+    expect(rosettaSummary.winningSizeLabel).toBe('M');
+    expect(rosettaSummary.rows[1].sizeLabel).toBe('S');
+    expect(rosettaSummary.rows[1].verdict.decision).toBe('skip'); // boutique S (Hip 88) binds on usual-S wearer (~92cm hip)
+    expect(rosettaSummary.sizeDriftNotice).not.toBeNull();
+    expect(rosettaSummary.sizeDriftNotice?.tierDelta).toBe(1);
+    expect(rosettaSummary.sizeDriftNotice?.badge).toContain('Usually S → Take M');
+
+    // Explicit tape measurements ALWAYS override Rosetta usualSize
+    const explicitTapeOverridesRosetta = evaluateMultiSizeStoreTable(runsSmallBoutiqueDress, {
+      heightCm: 162,
+      build: 'balanced',
+      unit: 'cm',
+      usualSize: 'XL',
+      bustCm: 76,
+      hipCm: 82,
+    })!;
+    expect(explicitTapeOverridesRosetta.winningSizeLabel).toBe('S');
+
+    // Interactive /fit pill toggle-off (`usualSizeOverridesText: true`, `usualSize: undefined`) cleanly disables text "usually S"
+    const toggledOffSummary = evaluateMultiSizeStoreTable(runsSmallBoutiqueDress, {
+      heightCm: 162,
+      build: 'balanced',
+      unit: 'cm',
+      usualSize: undefined,
+      usualSizeOverridesText: true,
+    })!;
+    expect(toggledOffSummary.sizeDriftNotice).toBeNull();
+
+    // 4. Size-drift antisymmetry & /fit?us= URL bijection across arbitrary specs
+    fc.assert(
+      fc.property(
+        fc.constantFrom<UsualSizeTier>(...USUAL_SIZE_TIERS),
+        fc.constantFrom<UsualSizeTier>(...USUAL_SIZE_TIERS),
+        fc.integer({ min: 145, max: 205 }),
+        fc.integer({ min: 48, max: 140 }),
+        arbLocale,
+        (u, w, h, len, loc) => {
+          const driftUW = computeSizeDriftNotice(u, w, loc);
+          const driftWU = computeSizeDriftNotice(w, u, loc);
+          if (u === w) {
+            expect(driftUW).toBeNull();
+          } else {
+            expect(driftUW).not.toBeNull();
+            expect(driftWU).not.toBeNull();
+            expect(driftUW!.tierDelta).toBe(-driftWU!.tierDelta);
+          }
+
+          const shareUrl = buildStoreFitShareUrl(
+            {
+              category: 'dress',
+              garmentLengthCm: len,
+              viewerHeightCm: h,
+              usualSize: u,
+            },
+            'https://fashiontalk.app',
+          );
+          const decoded = parseStoreFitSpecFromSearch(new URL(shareUrl).search)!;
+          expect(decoded.usualSize).toBe(u);
+          expect(decoded.viewerHeightCm).toBe(h);
+          expect(decoded.garmentLengthCm).toBe(len);
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  it('I-52: Critical App Entry Lazy-Split Isolation & Calling Card Store-Kit Deduplication Invariant', () => {
+    const repoRoot = path.resolve(__dirname, '../../..');
+    const resolveSyncRuntimeClosure = (entryRelPath: string): Set<string> => {
+      const visited = new Set<string>();
+      const walk = (relFile: string) => {
+        const normRel = relFile.replace(/\\/g, '/');
+        if (visited.has(normRel)) return;
+        visited.add(normRel);
+        const absFile = path.join(repoRoot, normRel);
+        if (!fs.existsSync(absFile)) return;
+        const src = fs.readFileSync(absFile, 'utf8');
+        // Match only synchronous static value ESM imports (excluding `import type` and dynamic `import(...)`)
+        const importRe = /^\s*import\s+(?!type\b)[\s\S]*?from\s+['"](\.[^'"]+)['"]/gm;
+        let m: RegExpExecArray | null;
+        while ((m = importRe.exec(src)) !== null) {
+          const spec = m[1];
+          const baseDir = path.dirname(absFile);
+          const candidates = [
+            path.resolve(baseDir, `${spec}.ts`),
+            path.resolve(baseDir, `${spec}.tsx`),
+            path.resolve(baseDir, spec, 'index.ts'),
+            path.resolve(baseDir, spec, 'index.tsx'),
+          ];
+          const hit = candidates.find((c) => fs.existsSync(c));
+          if (hit) {
+            walk(path.relative(repoRoot, hit));
+          }
+        }
+      };
+      walk(entryRelPath);
+      return visited;
+    };
+
+    const appSyncClosure = resolveSyncRuntimeClosure('src/App.tsx');
+    expect(appSyncClosure.has('src/App.tsx')).toBe(true);
+    // Heavy studio mutation, BYOK LLM, voice NLU, Canvas PNG & DXF modules MUST remain lazy-loaded off critical boot!
+    const forbiddenSyncModules = [
+      'src/engine/studioActions.ts',
+      'src/engine/byokClient.ts',
+      'src/engine/fashionNlu.ts',
+      'src/engine/posterRenderer.ts',
+      'src/engine/viralCardRenderer.ts',
+      'src/engine/dxfPatternExporter.ts',
+      'convex/billingRules.ts',
+    ];
+    for (const mod of forbiddenSyncModules) {
+      expect(appSyncClosure.has(mod)).toBe(false);
+    }
+
+    // Calling Card duplicate legacy Store Kit (`storeKitOpen`, -322 lines) MUST never reappear alongside StudioMarketingPreviewPanel
+    const designerCardSrc = fs.readFileSync(
+      path.join(repoRoot, 'src/components/DesignerCardView.tsx'),
+      'utf8',
+    );
+    expect(designerCardSrc).not.toContain('storeKitOpen');
+    expect(designerCardSrc).toContain('StudioMarketingPreviewPanel');
   });
 });

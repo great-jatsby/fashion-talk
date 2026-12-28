@@ -29,6 +29,8 @@ import {
   STORE_CATEGORY_DEFAULT_LENGTH,
   StoreFitCategory,
   StoreFitSpec,
+  USUAL_SIZE_TIERS,
+  UsualSizeTier,
 } from '../engine/storeFitVerdictEngine';
 import { BodyBuild, FashionDesign, Locale, UserFitProfile } from '../types/fashion';
 import { TailorRuleIcon } from './AtelierIcons';
@@ -68,11 +70,11 @@ const QUICK_SIZE_CHART_SAMPLES = [
     raw: 'Double-Faced Wool Coat — XS: Bust 86cm Shoulder 40cm Back length 104cm / S: Bust 92cm Shoulder 42cm Back length 110cm / M: Bust 98cm Shoulder 44cm Back length 116cm / L: Bust 104cm Shoulder 46cm Back length 122cm. Model is 178cm.',
   },
   {
-    id: 'zara-maxi',
-    badgeEn: '124cm Maxi Coat',
-    badgeEs: 'Abrigo Maxi 124cm',
-    badgeZh: '124cm 超长羊毛大衣',
-    raw: 'Oversized Double-Faced Wool Coat — Back length: 124cm, Shoulder: 50cm. Model is 178cm.',
+    id: 'runs-small-rosetta',
+    badgeEn: '162cm Usually S · Runs-Small Dress ★',
+    badgeEs: '162cm Usas S · Vestido Talla Pequeña ★',
+    badgeZh: '162cm 平时穿S · 偏小码连衣裙防踩雷 ★',
+    raw: 'Model (175cm, 52kg) wears size S. 162cm | usually S | Silk Slip Dress — XS: Bust 78cm Hip 84cm Back length 98cm / S: Bust 82cm Hip 88cm Back length 100cm / M: Bust 90cm Hip 97cm Back length 102cm / L: Bust 96cm Hip 103cm Back length 105cm',
   },
   {
     id: 'us-inch-dress',
@@ -131,6 +133,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
   );
   const [garmentHipCm, setGarmentHipCm] = useState<number | undefined>(initialSpec?.garmentHipCm);
   const [viewerHipCm, setViewerHipCm] = useState<number | undefined>(initialSpec?.viewerHipCm);
+  const [usualSize, setUsualSize] = useState<UsualSizeTier | undefined>(initialSpec?.usualSize);
   const [hasStretch, setHasStretch] = useState<boolean>(initialSpec?.hasStretch ?? false);
   const [pasteText, setPasteText] = useState(initialRawChartText ?? '');
   const [manualPinnedSizeLabel, setManualPinnedSizeLabel] = useState<string | null>(null);
@@ -155,6 +158,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       setViewerWaistCm(initialSpec.viewerWaistCm);
       setGarmentHipCm(initialSpec.garmentHipCm);
       setViewerHipCm(initialSpec.viewerHipCm);
+      setUsualSize(initialSpec.usualSize);
       setHasStretch(initialSpec.hasStretch);
       const resolved = resolveStoreFitInitialViewer(
         initialSpec,
@@ -201,6 +205,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
           viewerWaistCm,
           garmentHipCm,
           viewerHipCm,
+          usualSize,
           hasStretch,
           label: initialSpec?.label,
         },
@@ -223,6 +228,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       viewerWaistCm,
       garmentHipCm,
       viewerHipCm,
+      usualSize,
       hasStretch,
       initialSpec?.label,
       catalogLooks,
@@ -243,6 +249,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
               bustCm: viewerBustCm,
               waistCm: viewerWaistCm,
               hipCm: viewerHipCm,
+              usualSize,
+              usualSizeOverridesText: true,
               heightOverridesText: true,
             },
             catalogLooks,
@@ -257,6 +265,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       viewerBustCm,
       viewerWaistCm,
       viewerHipCm,
+      usualSize,
       fitProfile.unit,
       catalogLooks,
       locale,
@@ -311,6 +320,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
     if (parsed.viewerBustCm !== undefined) setViewerBustCm(parsed.viewerBustCm);
     if (parsed.viewerWaistCm !== undefined) setViewerWaistCm(parsed.viewerWaistCm);
     if (parsed.viewerHipCm !== undefined) setViewerHipCm(parsed.viewerHipCm);
+    const nextUsualSize = parsed.usualSize !== undefined ? parsed.usualSize : usualSize;
+    if (parsed.usualSize !== undefined) setUsualSize(parsed.usualSize);
 
     const multi = parseMultiSizeStoreTable(raw);
     if (multi.length >= 2) {
@@ -323,6 +334,8 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
           bustCm: parsed.viewerBustCm ?? viewerBustCm,
           waistCm: parsed.viewerWaistCm ?? viewerWaistCm,
           hipCm: parsed.viewerHipCm ?? viewerHipCm,
+          usualSize: nextUsualSize,
+          usualSizeOverridesText: true,
           heightOverridesText: true,
         },
         catalogLooks,
@@ -455,7 +468,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
 
         {/* 1-Paste Magic Store Size-Chart Parser + Sample Pills */}
         <div className="p-3.5 rounded-2xl ft-wash space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11.5px] font-medium inline-flex items-center gap-1.5">
               <ClipboardPaste className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
               {pick(locale, {
@@ -464,6 +477,53 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                 zh: '直接粘贴淘宝 / Zara / COS / 海淘尺码表（自动识别 cm 与英寸）',
               })}
             </span>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  if (!navigator.clipboard?.readText) {
+                    throw new Error('Clipboard unavailable');
+                  }
+                  const clip = await navigator.clipboard.readText();
+                  if (clip && clip.trim()) {
+                    applyParsedSpec(clip);
+                    onNotify(
+                      pick(locale, {
+                        en: 'Size chart pasted & graded instantly!',
+                        es: '¡Tabla de tallas pegada y calculada!',
+                        zh: '已自动读取剪贴板尺码表并完成选码！',
+                      }),
+                    );
+                  } else {
+                    onNotify(
+                      pick(locale, {
+                        en: 'Clipboard is empty — copy a store size chart first or tap a sample below.',
+                        es: 'Portapapeles vacío — copia una guía de tallas primero.',
+                        zh: '剪贴板为空，请先复制商品尺码表或点击下方示例。',
+                      }),
+                    );
+                  }
+                } catch {
+                  onNotify(
+                    pick(locale, {
+                      en: 'Press Cmd/Ctrl+V in the box below to paste your size chart.',
+                      es: 'Pulsa Cmd/Ctrl+V en el cuadro para pegar la tabla.',
+                      zh: '请在下方输入框按 Cmd/Ctrl+V（或长按粘贴）尺码表。',
+                    }),
+                  );
+                }
+              }}
+              className="px-2.5 py-1 rounded-full ft-card text-[11px] font-medium text-[var(--signal-vermilion)] hover:text-[var(--ink)] inline-flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <ClipboardPaste className="w-3 h-3" />
+              <span>
+                {pick(locale, {
+                  en: 'Paste Clipboard',
+                  es: 'Pegar',
+                  zh: '一键粘贴剪贴板',
+                })}
+              </span>
+            </button>
           </div>
           <textarea
             rows={2}
@@ -508,6 +568,12 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                   {pick(locale, { en: 'sizes graded', es: 'tallas', zh: '个尺码已对比' })}
                 </span>
               </div>
+              {multiSizeSummary.sizeDriftNotice && (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--signal-ochre)]/14 text-[var(--signal-ochre)] border border-[var(--signal-ochre)]/30 text-[11px] font-medium">
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  <span>{multiSizeSummary.sizeDriftNotice.badge}</span>
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-1.5">
                 {multiSizeSummary.rows.map((row) => {
                   const isWinner = row.sizeLabel === multiSizeSummary.winningSizeLabel;
@@ -626,6 +692,36 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                   })}
                 </button>
               )}
+            </div>
+          </div>
+
+          {/* Zero-Tape Usual Size Rosetta Selector */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl ft-wash">
+            <span className="text-[11.5px] ft-secondary">
+              {pick(locale, {
+                en: 'Usual Size (No Tape Needed):',
+                es: 'Tu Talla Habitual (Sin Cinta):',
+                zh: '常穿尺码（免软尺自动防卡码）：',
+              })}
+            </span>
+            <div className="flex items-center gap-1">
+              {USUAL_SIZE_TIERS.map((tier) => {
+                const active = usualSize === tier;
+                return (
+                  <button
+                    key={tier}
+                    type="button"
+                    onClick={() => setUsualSize((cur) => (cur === tier ? undefined : tier))}
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono-tech cursor-pointer ${
+                      active
+                        ? 'ft-btn-primary font-semibold'
+                        : 'ft-card ft-secondary hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {tier}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -792,6 +888,36 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
 
         {/* Verdict Hero Card */}
         <div className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${badgeStyles}`}>
+          {/* Zero-Tape Usual Size Rosetta Selector */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl ft-wash">
+            <span className="text-[11.5px] ft-secondary">
+              {pick(locale, {
+                en: 'Usual Size (No Tape Needed):',
+                es: 'Tu Talla Habitual (Sin Cinta):',
+                zh: '常穿尺码（免软尺自动防卡码）：',
+              })}
+            </span>
+            <div className="flex items-center gap-1">
+              {USUAL_SIZE_TIERS.map((tier) => {
+                const active = usualSize === tier;
+                return (
+                  <button
+                    key={tier}
+                    type="button"
+                    onClick={() => setUsualSize((cur) => (cur === tier ? undefined : tier))}
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono-tech cursor-pointer ${
+                      active
+                        ? 'ft-btn-primary font-semibold'
+                        : 'ft-card ft-secondary hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {tier}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-2 font-semibold text-sm sm:text-base">
               {verdict.decision === 'buy' ? (

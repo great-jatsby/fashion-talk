@@ -40,7 +40,13 @@ import {
 } from '../engine/cardPreviewCodec';
 import { evaluateGarmentFit } from '../engine/fitPhysics';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
-import { CallingCardTheme, DesignerProfile, FashionDesign, Locale } from '../types/fashion';
+import {
+  CallingCardTheme,
+  DesignerProfile,
+  FashionDesign,
+  Locale,
+  StudioFitRoiSummary,
+} from '../types/fashion';
 import { GarmentImage } from './GarmentImage';
 import { HandleAvailabilityBar } from './HandleAvailabilityBar';
 import type { SupportModalFocus } from './SupportProjectModal';
@@ -55,6 +61,8 @@ interface StudioMarketingPreviewPanelProps {
   sessionToken?: string | null;
   isPreviewDraft: boolean;
   previewDraft?: StudioCardPreviewDraft | null;
+  initialChannel?: MarketingPreviewChannel;
+  roiSummary?: StudioFitRoiSummary | null;
   onUpdatePreviewDraft?: (next: StudioCardPreviewDraft) => void;
   onClaimHandle?: () => void;
   onDownloadStoryCard: () => void;
@@ -72,6 +80,8 @@ export const StudioMarketingPreviewPanel: React.FC<StudioMarketingPreviewPanelPr
   sessionToken,
   isPreviewDraft,
   previewDraft,
+  initialChannel = 'social',
+  roiSummary = null,
   onUpdatePreviewDraft,
   onClaimHandle,
   onDownloadStoryCard,
@@ -81,7 +91,7 @@ export const StudioMarketingPreviewPanel: React.FC<StudioMarketingPreviewPanelPr
   onOpenStudiosSampleRooms,
   onOpenSupportModal,
 }) => {
-  const [channel, setChannel] = useState<MarketingPreviewChannel>('social');
+  const [channel, setChannel] = useState<MarketingPreviewChannel>(initialChannel);
   const [deployMode, setDeployMode] = useState<DeployTargetMode>('dm');
   const [widgetPosition, setWidgetPosition] = useState<'floating' | 'inline'>('floating');
   const [simHeightCm, setSimHeightCm] = useState<number>(158);
@@ -662,7 +672,39 @@ export const StudioMarketingPreviewPanel: React.FC<StudioMarketingPreviewPanelPr
 
       {/* CHANNEL 2: 1-CLICK STORE & NO-WEBSITE DM FIT DEPLOY */}
       {channel === 'deploy' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="space-y-4">
+          {roiSummary && (
+            <div className="grid grid-cols-3 gap-2.5 p-3 rounded-2xl ft-wash text-center">
+              <div>
+                <p className="font-mono-tech text-sm font-semibold">{roiSummary.fitChecks}</p>
+                <p className="text-[10.5px] ft-muted">
+                  {pick(locale, { en: 'Fit Checks', es: 'Pruebas Talla', zh: '身形实测次数' })}
+                </p>
+              </div>
+              <div>
+                <p className="font-mono-tech text-sm font-semibold text-[var(--signal-vermilion)]">
+                  {roiSummary.highRiskIntercepted}
+                </p>
+                <p className="text-[10.5px] ft-muted">
+                  {pick(locale, { en: 'Mismatches Caught', es: 'Riesgos Evitados', zh: '高危尺码拦截' })}
+                </p>
+              </div>
+              <div>
+                <p className="font-mono-tech text-sm font-semibold text-[var(--signal-sage)]">
+                  ${roiSummary.estimatedSavingsUsd}
+                </p>
+                <p className="text-[10.5px] ft-muted">
+                  {pick(locale, {
+                    en: `~${roiSummary.estimatedReturnsPrevented} Returns Saved`,
+                    es: `~${roiSummary.estimatedReturnsPrevented} Devol. Evitadas`,
+                    zh: `预估省 ${roiSummary.estimatedReturnsPrevented} 单退货`,
+                  })}
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           {/* Left: 4 Zero-Code 1-Click Deploy Targets */}
           <div className="lg:col-span-7 rounded-2xl ft-wash p-4 sm:p-5 space-y-4">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
@@ -939,6 +981,7 @@ export const StudioMarketingPreviewPanel: React.FC<StudioMarketingPreviewPanelPr
               </span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </a>
+          </div>
           </div>
         </div>
       )}

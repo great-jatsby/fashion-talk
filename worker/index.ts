@@ -254,6 +254,14 @@ async function renderDesignerHtml(
   previewOverride?: DesignerMeta | null,
   ctx?: ExecutionContext,
 ): Promise<Response> {
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const cacheKey =
+    cache && request.method === 'GET' ? new Request(request.url, { method: 'GET' }) : null;
+  if (cache && cacheKey) {
+    const hit = await cache.match(cacheKey);
+    if (hit) return withSecurityHeaders(hit, appEnv);
+  }
+
   const [indexRes, fetchedDesigner] = await Promise.all([
     env.ASSETS.fetch(new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers })),
     previewOverride
@@ -347,7 +355,17 @@ async function renderDesignerHtml(
     })
     .transform(indexRes);
 
-  return withSecurityHeaders(rewritten, appEnv);
+  const outHeaders = new Headers(rewritten.headers);
+  outHeaders.set('Cache-Control', 'public, max-age=60, s-maxage=180, stale-while-revalidate=1800');
+  const cacheable = new Response(rewritten.body, {
+    status: rewritten.status,
+    statusText: rewritten.statusText,
+    headers: outHeaders,
+  });
+  if (cache && cacheKey && ctx) {
+    ctx.waitUntil(cache.put(cacheKey, cacheable.clone()));
+  }
+  return withSecurityHeaders(cacheable, appEnv);
 }
 
 export default {
@@ -1230,9 +1248,16 @@ export default {
       );
     }
 
-    // Embeddable Return-Risk Fit Widget for Shopify / Webflow / Indie Studios (/embed/look/:slug)
+    // Embeddable Return-Risk Fit Widget for Shopify / Webflow / Indie Studios (/embed/look/:slug — Edge PoP SWR Cached!)
     const embedMatch = url.pathname.match(/^\/embed\/(?:look\/)?([a-zA-Z0-9_-]+)\/?$/);
     if (embedMatch) {
+      const cache = typeof caches !== 'undefined' ? caches.default : null;
+      const cacheKey =
+        cache && request.method === 'GET' ? new Request(request.url, { method: 'GET' }) : null;
+      if (cache && cacheKey) {
+        const hit = await cache.match(cacheKey);
+        if (hit) return withSecurityHeaders(hit, appEnv, true);
+      }
       const indexRes = await env.ASSETS.fetch(
         new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers }),
       );
@@ -1243,12 +1268,29 @@ export default {
           },
         })
         .transform(indexRes);
-      return withSecurityHeaders(slimEmbedRes, appEnv, true);
+      const headers = new Headers(slimEmbedRes.headers);
+      headers.set('Cache-Control', 'public, max-age=120, s-maxage=300, stale-while-revalidate=3600');
+      const cacheable = new Response(slimEmbedRes.body, {
+        status: slimEmbedRes.status,
+        statusText: slimEmbedRes.statusText,
+        headers,
+      });
+      if (cache && cacheKey && ctx) {
+        ctx.waitUntil(cache.put(cacheKey, cacheable.clone()));
+      }
+      return withSecurityHeaders(cacheable, appEnv, true);
     }
 
-    // Dynamic Open Graph + JSON-LD metadata injection for /look/:slug (and aliases /piece/:slug, /design/:slug)
+    // Dynamic Open Graph + JSON-LD metadata injection for /look/:slug (and aliases /piece/:slug, /design/:slug — Edge PoP SWR Cached!)
     const lookMatch = url.pathname.match(/^\/(?:look|piece|design)\/([a-zA-Z0-9_-]+)\/?$/);
     if (lookMatch && env.CONVEX_SITE_URL) {
+      const cache = typeof caches !== 'undefined' ? caches.default : null;
+      const cacheKey =
+        cache && request.method === 'GET' ? new Request(request.url, { method: 'GET' }) : null;
+      if (cache && cacheKey) {
+        const hit = await cache.match(cacheKey);
+        if (hit) return withSecurityHeaders(hit, appEnv);
+      }
       const slug = lookMatch[1].toLowerCase();
       const [indexRes, look] = await Promise.all([
         env.ASSETS.fetch(new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers })),
@@ -1324,7 +1366,17 @@ export default {
         })
         .transform(indexRes);
 
-      return withSecurityHeaders(rewritten, appEnv);
+      const lookHeaders = new Headers(rewritten.headers);
+      lookHeaders.set('Cache-Control', 'public, max-age=60, s-maxage=180, stale-while-revalidate=1800');
+      const cacheableLook = new Response(rewritten.body, {
+        status: rewritten.status,
+        statusText: rewritten.statusText,
+        headers: lookHeaders,
+      });
+      if (cache && cacheKey && ctx) {
+        ctx.waitUntil(cache.put(cacheKey, cacheableLook.clone()));
+      }
+      return withSecurityHeaders(cacheableLook, appEnv);
     }
 
     // PWA Service Worker: never stale-cache sw.js so updates activate immediately

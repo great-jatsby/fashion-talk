@@ -49,29 +49,92 @@ function parseSingleHumanHeightToken(token: string): number | null {
   return null;
 }
 
+const DUEL_NAME_STOPWORDS = new Set([
+  'coat',
+  'trench',
+  'dress',
+  'blazer',
+  'top',
+  'shirt',
+  'knit',
+  'jacket',
+  'maxi',
+  'midi',
+  'height',
+  'duel',
+  'compare',
+  'between',
+  'for',
+  'in',
+  'on',
+  'and',
+  'vs',
+  'abrigo',
+  'vestido',
+  'gabardina',
+  '身高',
+  '对比',
+  '大衣',
+  '风衣',
+  '连衣裙',
+  '西装',
+  '穿',
+]);
+
+function extractOptionalDuelFriendName(rawToken?: string): string | undefined {
+  if (!rawToken) return undefined;
+  const clean = rawToken.replace(/[:：=,-]+$/g, '').trim();
+  if (!clean || clean.length > 14 || /\d/.test(clean)) return undefined;
+  if (DUEL_NAME_STOPWORDS.has(clean.toLowerCase())) return undefined;
+  return clean;
+}
+
 /**
- * Zero-Token Natural Duel Query Parser (<0.15ms):
+ * Zero-Token Natural Duel Query Parser (<0.15ms, Invariants I-32 & I-49):
  * Recognizes instant friend-comparison inputs like:
  * - "158 vs 174"
- * - "158cm vs 175cm 118cm coat"
+ * - "Mia 158cm vs Zoe 175cm 118cm coat"
  * - "5'2\" vs 5'8\" maxi dress"
  * - "155和172穿116大衣"
+ * While strictly rejecting currency comparisons ("$158 vs $174", "158 USD vs 174 USD"),
+ * fabric GSM/weight comparisons ("165gsm vs 190gsm", "160 vs 190 gsm"), and issue codes ("FT-158 & FT-174")!
  */
 export function parseBestieDuelText(rawText: string): BestieDuelSpec | null {
   const norm = normalizeMeasurementTypography(rawText || '').trim();
   if (!norm) return null;
 
+  // Reject shared trailing non-height unit comparisons ("160 vs 190 gsm", "158 vs 174 USD", "150 vs 165 lbs")
+  if (
+    /\b(?:14[5-9]|1[5-9]\d|20[0-5])\s*(?:vs\.?|versus|v\.s\.|对比|和|跟|&)\s*(?:14[5-9]|1[5-9]\d|20[0-5])\s*(?:gsm|g\/m2|g\/㎡|g\b|克重|克|oz\b|kg\b|公斤|千克|斤|lbs?\b|pounds?\b|%|元|块|刀|usd|rmb|cny|eur|gbp|hkd|twd|jpy|pcs|件)/i.test(
+      norm,
+    )
+  ) {
+    return null;
+  }
+
+  // Scrub individual currency prices, GSM/body weights, and FT-xxx catalog issue codes first
+  const scrubbed = norm
+    .replace(/\bft-\d{2,4}\b/gi, ' ')
+    .replace(/(?:[$¥￥€£]|(?:usd|rmb|cny|eur|gbp|hkd|twd|jpy|price|售价)\s*)\d{2,4}(?:\.\d+)?/gi, ' ')
+    .replace(
+      /\b\d{2,4}(?:\.\d+)?\s*(?:gsm|g\/m2|g\/㎡|g\b|克重|克|oz\b|kg\b|公斤|千克|斤|lbs?\b|pounds?\b|%|元|块|刀|usd|rmb|cny|eur|gbp|hkd|pcs|件|支)/gi,
+      ' ',
+    );
+
   const duelPattern =
-    /((?:[456]\s*(?:'|ft)\s*\d{0,2}\s*"?)|(?:14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)?)\s*(?:vs\.?|versus|v\.s\.|对比|和|跟|&)\s*((?:[456]\s*(?:'|ft)\s*\d{0,2}\s*"?)|(?:14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)?)/i;
-  const m = norm.match(duelPattern);
+    /(?:(?:^|[\s|,;])([A-Za-z\u4e00-\u9fff]{1,12})\s+)?((?:[456]\s*(?:'|ft)\s*\d{0,2}\s*"?)|(?:14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)?)\s*(?:vs\.?|versus|v\.s\.|对比|和|跟|&)\s*(?:([A-Za-z\u4e00-\u9fff]{1,12})\s+)?((?:[456]\s*(?:'|ft)\s*\d{0,2}\s*"?)|(?:14[5-9]|1[5-9]\d|20[0-5])\s*(?:cm|厘米|公分)?)(?![\d.]|\s*(?:gsm|g\/m2|g\b|克|oz|kg|斤|lbs?|元|刀|usd|eur|rmb|%))/i;
+  const m = scrubbed.match(duelPattern);
   if (!m) return null;
 
-  const hA = parseSingleHumanHeightToken(m[1]);
-  const hB = parseSingleHumanHeightToken(m[2]);
+  const hA = parseSingleHumanHeightToken(m[2]);
+  const hB = parseSingleHumanHeightToken(m[4]);
   if (hA === null || hB === null) return null;
 
+  const nameA = extractOptionalDuelFriendName(m[1]);
+  const nameB = extractOptionalDuelFriendName(m[3]);
+
   // Strip the matched height pair before running category/garment-length detection
-  const remainder = `${norm.slice(0, m.index)} ${norm.slice((m.index ?? 0) + m[0].length)}`.trim();
+  const remainder = `${scrubbed.slice(0, m.index)} ${scrubbed.slice((m.index ?? 0) + m[0].length)}`.trim();
   const parsedGarment = parseStoreSizeChartText(remainder);
   const category: StoreFitCategory = parsedGarment.category ?? 'coat';
   const garmentLengthCm =
@@ -82,6 +145,8 @@ export function parseBestieDuelText(rawText: string): BestieDuelSpec | null {
     heightBCm: hB,
     category,
     garmentLengthCm,
+    ...(nameA ? { nameA } : {}),
+    ...(nameB ? { nameB } : {}),
   });
 }
 
