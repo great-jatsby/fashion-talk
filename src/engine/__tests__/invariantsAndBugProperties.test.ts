@@ -49,27 +49,47 @@ import {
 import {
   buildCompactCardShareUrl,
   buildShopifyCustomLiquidSnippet,
+  CARD_DRAFT_STORAGE_KEY,
+  clearCardDraftSafe,
   composeZeroTypingStudioCopy,
   createCleanZeroTypingStudioDraft,
   decodeCardPreviewToken,
   derivePreviewHandle,
   encodeCardPreviewToken,
+  loadCardDraftSafe,
+  MAX_PERSISTED_COVER_DATA_URL_CHARS,
   resolvePreviewSampleLooks,
   sanitizePreviewDraft,
+  saveCardDraftSafe,
   STUDIO_CRAFT_CHIPS,
   StudioCardPreviewDraft,
 } from '../cardPreviewCodec';
 import {
+  buildAiPromoteMyCardBrief,
+  buildCardMarkdownDossierUrl,
+  buildExternalAiPromoLaunchUrls,
   buildStudioShopifyScriptTag,
   buildStudioStoreEmbedCode,
   buildStudioVCard,
   buildWhatsAppDirectChatUrl,
   buildWhatsAppShareCardUrl,
+  BuyerUsualSize,
   CALLING_CARD_THEME_ORDER,
+  CARD_VISITOR_SIZE_CHIPS,
+  computeCardVisitorFitHint,
   sanitizeCardOfferings,
   sanitizeWhatsAppDigits,
   STUDIO_HIGHLIGHT_BADGES,
 } from '../callingCardKit';
+import {
+  buildLookAgentMarkdownDossier,
+  buildLookAgentSemanticHtml,
+  buildStudioAgentMarkdownDossier,
+  buildStudioAgentSemanticHtml,
+  isAgentMarkdownRequest,
+} from '../edgeDossier';
+import { copyTextSafe } from '../nativeShare';
+import { buildQrSvgMarkup, encodeQrMatrix } from '../qrMatrix';
 import {
   buildPlainCardUrl,
   buildPlainDesignUrl,
@@ -2933,16 +2953,14 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
     expect(manifest.shortcuts.some((s) => s.url.startsWith('/fit'))).toBe(true);
     expect(manifest.shortcuts.some((s) => s.url.startsWith('/duel'))).toBe(true);
 
-    // 4. Masthead 3x-Retina WebP cameo (`brand-muse-96.webp`) & Squircle `favicon.svg` header integrity
-    const brandWebp = fs.readFileSync(path.join(publicDir, 'icons/brand-muse-96.webp'));
-    expect(brandWebp.subarray(0, 4).toString('ascii')).toBe('RIFF');
-    expect(brandWebp.subarray(8, 12).toString('ascii')).toBe('WEBP');
-    expect(brandWebp.length).toBeLessThanOrEqual(8192);
+    // 4. Gender-neutral animated vector Couture Silk-Spool & Needle Dots-Muse (`BrandMark.tsx` + `favicon.svg`, 0 obsolete portrait WebP)
+    expect(fs.existsSync(path.join(publicDir, 'icons/brand-muse-96.webp'))).toBe(false);
 
     const faviconSvg = fs.readFileSync(path.join(publicDir, 'favicon.svg'), 'utf8');
     expect(faviconSvg.startsWith('<svg ')).toBe(true);
-    expect(faviconSvg.includes('rx="20.5"')).toBe(true);
-    expect(faviconSvg.length).toBeLessThanOrEqual(16384);
+    expect(faviconSvg.includes('rx="116"')).toBe(true);
+    expect(faviconSvg.includes('<image')).toBe(false);
+    expect(faviconSvg.length).toBeLessThanOrEqual(8192);
   });
 
   it('I-36 & Bug B47 (C35): Global [145, 205]cm Biometric Domain Coherence across Fit Physics & Utterances', () => {
@@ -4311,6 +4329,9 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
       'src/engine/posterRenderer.ts',
       'src/engine/viralCardRenderer.ts',
       'src/engine/dxfPatternExporter.ts',
+      'src/engine/qrMatrix.ts',
+      'src/engine/edgeDossier.ts',
+      'src/components/StudioQrPassModal.tsx',
       'convex/billingRules.ts',
     ];
     for (const mod of forbiddenSyncModules) {
@@ -4746,5 +4767,362 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
       'utf8',
     );
     expect(panelSrc).not.toContain('customizerOpen');
+  });
+
+  it('I-59 & Bug B67: ISO/IEC 18004 Offline QR Matrix Structural Totality, Finder/Timing/Dark-Module Invariants & Version Monotonicity', () => {
+    const arbQrText = fc
+      .string({ minLength: 1, maxLength: 160 })
+      .map((s) => s.trim() || 'https://fashiontalk.app/@luna')
+      .filter((s) => new TextEncoder().encode(s).length <= 445);
+
+    fc.assert(
+      fc.property(arbQrText, arbQrText, (s1, s2) => {
+        const m1 = encodeQrMatrix(s1);
+        const m2 = encodeQrMatrix(s2);
+
+        expect(m1.version).toBeGreaterThanOrEqual(1);
+        expect(m1.version).toBeLessThanOrEqual(14);
+        expect(m1.size).toBe(17 + 4 * m1.version);
+        expect(m1.modules.length).toBe(m1.size * m1.size);
+
+        // Monotonic version selection wrt UTF-8 byte length
+        const b1 = new TextEncoder().encode(s1).length;
+        const b2 = new TextEncoder().encode(s2).length;
+        if (b1 <= b2) {
+          expect(m1.version).toBeLessThanOrEqual(m2.version);
+        }
+
+        // Fixed dark module at (size - 8, 8)
+        expect(m1.modules[(m1.size - 8) * m1.size + 8]).toBe(1);
+
+        // 3 Finder 7x7 rings + 1-module light separators
+        const checkFinder = (topR: number, leftC: number) => {
+          for (let dr = -1; dr <= 7; dr++) {
+            for (let dc = -1; dc <= 7; dc++) {
+              const r = topR + dr;
+              const c = leftC + dc;
+              if (r < 0 || r >= m1.size || c < 0 || c >= m1.size) continue;
+              const md = Math.max(Math.abs(dr - 3), Math.abs(dc - 3));
+              const expected = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6 && md !== 2 ? 1 : 0;
+              expect(m1.modules[r * m1.size + c]).toBe(expected);
+            }
+          }
+        };
+        checkFinder(0, 0);
+        checkFinder(0, m1.size - 7);
+        checkFinder(m1.size - 7, 0);
+
+        // Timing patterns along row 6 and col 6
+        for (let i = 8; i < m1.size - 8; i++) {
+          const expected = i % 2 === 0 ? 1 : 0;
+          expect(m1.modules[6 * m1.size + i]).toBe(expected);
+          expect(m1.modules[i * m1.size + 6]).toBe(expected);
+        }
+
+        // Crisp SVG rendering totality
+        const svg = buildQrSvgMarkup(s1);
+        expect(svg.startsWith('<svg ')).toBe(true);
+        expect(svg).toContain(`viewBox="0 0 ${m1.size + 8} ${m1.size + 8}"`);
+        expect(svg.includes('NaN')).toBe(false);
+      }),
+      { numRuns: 90 },
+    );
+
+    // Bug B67 guard: Canvas QR module rasterizer uses symmetric Math.round boundaries (never floor+ceil double dilation)
+    const repoRoot = path.resolve(__dirname, '../../..');
+    const qrSrc = fs.readFileSync(path.join(repoRoot, 'src/engine/qrMatrix.ts'), 'utf8');
+    expect(qrSrc).not.toContain('Math.ceil(boxX +');
+    expect(qrSrc).toContain('Math.round(boxX + (col + margin) * cell)');
+  });
+
+  it('I-60: Per-Studio/Look AI Promotion Dossiers, 2-Tap Buyer WhatsApp Pre-Fill & Gender-Neutral Animated Vector Brand Suite', () => {
+    const stripHtmlToBodyText = (html: string): string =>
+      html
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    fc.assert(
+      fc.property(
+        fc.string({ minLength: 1, maxLength: 40 }),
+        fc.string({ minLength: 1, maxLength: 48 }),
+        fc.string({ minLength: 1, maxLength: 36 }),
+        fc.oneof(
+          fc.constant('+81 90-1234-5678'),
+          fc.constant('javascript:alert(1)'),
+          fc.constant('<script>evil()</script>'),
+          fc.constant(''),
+        ),
+        fc.integer({ min: 145, max: 205 }),
+        fc.constantFrom<BuyerUsualSize>(...CARD_VISITOR_SIZE_CHIPS),
+        arbLocale,
+        (rawName, rawSpec, rawCity, rawWa, buyerH, buyerSz, loc) => {
+          const handle = derivePreviewHandle(rawName, 'atelier_muse');
+          const cardUrl = `https://fashiontalk.app/@${handle}?card=1&name=${encodeURIComponent(rawName)}`;
+
+          // 1. Edge Semantic HTML & Markdown Studio Promotion Dossier XSS immunity + URL fidelity
+          const htmlDossier = buildStudioAgentSemanticHtml({
+            handle,
+            displayName: `<script>alert(1)</script>${rawName}`,
+            specialty: rawSpec,
+            location: rawCity,
+            bio: 'Bespoke drape & proportion calibration.',
+            canonicalUrl: cardUrl,
+            siteUrl: 'https://fashiontalk.app',
+            whatsapp: rawWa,
+            instagram: '@atelier.test"<svg/onload=1>',
+            offerings: ['custom-orders', '<img src=x onerror=1>Petite'],
+          });
+          expect(htmlDossier.toLowerCase()).not.toContain('<script');
+          expect(htmlDossier.toLowerCase()).not.toContain('<img');
+          expect(htmlDossier.toLowerCase()).not.toContain('javascript:');
+          const extractedText = stripHtmlToBodyText(htmlDossier);
+          expect(extractedText).toContain(cardUrl);
+          expect(extractedText).toContain(`@${handle}`);
+
+          const mdDossier = buildStudioAgentMarkdownDossier({
+            handle,
+            displayName: rawName,
+            specialty: rawSpec,
+            location: rawCity,
+            bio: 'Bespoke drape & proportion calibration.',
+            canonicalUrl: cardUrl,
+            siteUrl: 'https://fashiontalk.app',
+            whatsapp: rawWa,
+          });
+          expect(mdDossier).toContain(cardUrl);
+          expect(mdDossier.toLowerCase()).not.toContain('javascript:');
+
+          // 2. Look dossier completeness
+          const lookUrl = 'https://fashiontalk.app/look/ft-001-rain-night-trench';
+          const lookHtml = buildLookAgentSemanticHtml({
+            slug: 'ft-001-rain-night-trench',
+            issueCode: 'ISS.01',
+            title: '宋韵立领防雨风衣',
+            titleEn: 'Rain-Night Song Trench',
+            voiceQuote: '<script>x</script>Keep 4.5cm collar',
+            authorHandle: `@${handle}`,
+            canonicalUrl: lookUrl,
+            siteUrl: 'https://fashiontalk.app',
+          });
+          expect(lookHtml.toLowerCase()).not.toContain('<script');
+          expect(stripHtmlToBodyText(lookHtml)).toContain(lookUrl);
+          expect(
+            buildLookAgentMarkdownDossier({
+              slug: 'ft-001-rain-night-trench',
+              issueCode: 'ISS.01',
+              title: '宋韵立领防雨风衣',
+              titleEn: 'Rain-Night Song Trench',
+              voiceQuote: 'Keep 4.5cm collar',
+              authorHandle: `@${handle}`,
+              canonicalUrl: lookUrl,
+              siteUrl: 'https://fashiontalk.app',
+            }),
+          ).toContain('/look/ft-001-rain-night-trench/dna.json');
+
+          // 3. 1-Tap External AI Promo Brief & Deep Launchers
+          const brief = buildAiPromoteMyCardBrief(
+            {
+              handle,
+              displayName: rawName.trim() || 'Maison Muse',
+              specialty: rawSpec.trim() || 'Couture',
+              location: rawCity.trim() || 'Paris',
+              bio: 'Studio bio',
+              whatsapp: rawWa,
+              offerings: ['custom-orders'],
+            },
+            cardUrl,
+            loc,
+          );
+          expect(brief).toContain(cardUrl);
+          expect(brief).toContain(buildCardMarkdownDossierUrl(cardUrl));
+          const launchers = buildExternalAiPromoLaunchUrls(brief);
+          expect(launchers.chatgpt.startsWith('https://chatgpt.com/?q=')).toBe(true);
+          expect(launchers.claude.startsWith('https://claude.ai/new?q=')).toBe(true);
+          expect(launchers.perplexity.startsWith('https://www.perplexity.ai/search?q=')).toBe(
+            true,
+          );
+
+          // 4. 2-Tap Buyer Height/Size Fit Pre-Fill
+          const fitHint = computeCardVisitorFitHint(buyerH, buyerSz, loc)!;
+          expect(fitHint).not.toBeNull();
+          expect(fitHint.compactWhatsappTag).toContain(`${buyerH}cm`);
+          expect(fitHint.compactWhatsappTag).toContain(buyerSz);
+
+          const waUrl = buildWhatsAppDirectChatUrl(rawWa, 'Maison Muse', cardUrl, loc, {
+            buyerHeightCm: buyerH,
+            buyerUsualSize: buyerSz,
+          });
+          if (sanitizeWhatsAppDigits(rawWa)) {
+            expect(waUrl).not.toBeNull();
+            const decodedWa = decodeURIComponent(waUrl!);
+            expect(decodedWa).toContain(`${buyerH}cm`);
+            expect(decodedWa).toContain(buyerSz);
+            expect(decodedWa).toContain(cardUrl);
+          } else {
+            expect(waUrl).toBeNull();
+          }
+        },
+      ),
+      { numRuns: 90 },
+    );
+
+    // 5. Gender-Neutral Animated Vector Brand Suite & Service Worker Asset Totality
+    const repoRoot = path.resolve(__dirname, '../../..');
+    const brandMarkSrc = fs.readFileSync(
+      path.join(repoRoot, 'src/components/BrandMark.tsx'),
+      'utf8',
+    );
+    expect(brandMarkSrc).not.toContain('brand-muse-96.webp');
+    expect(brandMarkSrc).toContain('ft-brand-muse');
+    expect(brandMarkSrc).toContain('<svg');
+
+    const faviconSvg = fs.readFileSync(path.join(repoRoot, 'public/favicon.svg'), 'utf8');
+    expect(faviconSvg).toContain('@keyframes');
+    expect(faviconSvg).toContain('prefers-reduced-motion: reduce');
+
+    const indexCss = fs.readFileSync(path.join(repoRoot, 'src/index.css'), 'utf8');
+    expect(indexCss).toContain('.ft-brand-muse');
+    expect(indexCss).toContain('prefers-reduced-motion: reduce');
+
+    const swSrc = fs.readFileSync(path.join(repoRoot, 'public/sw.js'), 'utf8');
+    expect(swSrc).not.toContain('brand-muse-96.webp');
+    const precacheMatch = swSrc.match(/const PRECACHE_URLS = \[([\s\S]*?)\];/);
+    expect(precacheMatch).not.toBeNull();
+    const urls = Array.from(precacheMatch![1].matchAll(/'([^']+)'/g)).map((m) => m[1]);
+    expect(urls.length).toBeGreaterThanOrEqual(4);
+    for (const u of urls) {
+      if (u === '/') {
+        expect(fs.existsSync(path.join(repoRoot, 'index.html'))).toBe(true);
+      } else {
+        expect(fs.existsSync(path.join(repoRoot, 'public', u.replace(/^\/+/, '')))).toBe(true);
+      }
+    }
+  });
+
+  it('I-61: Edge Content-Negotiation Cache Non-Poisoning, Resilient Clipboard Totality & Quota-Safe Card Draft Persistence', async () => {
+    // 1. Edge Markdown content negotiation predicate orthogonality
+    expect(
+      isAgentMarkdownRequest(
+        new URL('https://fashiontalk.app/@luna'),
+        'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      ),
+    ).toBe(false);
+    expect(
+      isAgentMarkdownRequest(
+        new URL('https://fashiontalk.app/@luna'),
+        'text/markdown, text/plain;q=0.9',
+      ),
+    ).toBe(true);
+    expect(
+      isAgentMarkdownRequest(
+        new URL('https://fashiontalk.app/@luna?card=1&name=Luna&format=md'),
+        'text/html',
+      ),
+    ).toBe(true);
+    expect(
+      isAgentMarkdownRequest(new URL('https://fashiontalk.app/@luna?ai=1'), null),
+    ).toBe(true);
+
+    // Static proof on worker/index.ts: Markdown checks execute BEFORE HTML cache.match in both renderDesignerHtml and /look/:slug!
+    const repoRoot = path.resolve(__dirname, '../../..');
+    const workerSrc = fs.readFileSync(path.join(repoRoot, 'worker/index.ts'), 'utf8');
+    const renderFnIdx = workerSrc.indexOf('async function renderDesignerHtml(');
+    expect(renderFnIdx).toBeGreaterThan(0);
+    const renderSlice = workerSrc.slice(renderFnIdx, renderFnIdx + 3200);
+    expect(renderSlice.indexOf('isAgentMarkdownRequest')).toBeGreaterThan(0);
+    expect(renderSlice.indexOf('isAgentMarkdownRequest')).toBeLessThan(
+      renderSlice.indexOf('cache.match(cacheKey)'),
+    );
+    expect(workerSrc).toContain("#ft-agent-readable-guide");
+
+    // 2. Resilient clipboard copyTextSafe totality (never throws even without navigator.clipboard or DOM)
+    await expect(copyTextSafe('')).resolves.toBe(false);
+    await expect(copyTextSafe('https://fashiontalk.app/@luna')).resolves.toBeTypeOf('boolean');
+
+    // 3. Quota-safe local card draft persistence round-trip & oversized photo eviction
+    fc.assert(
+      fc.property(
+        fc.string({ minLength: 0, maxLength: 36 }),
+        fc.constantFrom(...CALLING_CARD_THEME_ORDER),
+        fc.constantFrom('Paris', 'Tokyo', 'Shanghai', 'Milan'),
+        fc.option(fc.constant('+33 6 12 34 56 78'), { nil: undefined }),
+        (rawName, theme, city, wa) => {
+          const mem = new Map<string, string>();
+          const mockStorage = {
+            getItem: (k: string) => mem.get(k) ?? null,
+            setItem: (k: string, v: string) => {
+              mem.set(k, v);
+            },
+            removeItem: (k: string) => {
+              mem.delete(k);
+            },
+          };
+
+          const baseDraft = sanitizePreviewDraft({
+            displayName: rawName.trim() || 'Your Studio',
+            location: city,
+            cardTheme: theme,
+            whatsapp: wa,
+            offerings: ['custom-orders', 'whatsapp-fitting'],
+          });
+
+          expect(saveCardDraftSafe(baseDraft, rawName, mockStorage)).toBe(true);
+          const loaded = loadCardDraftSafe(mockStorage)!;
+          expect(loaded).not.toBeNull();
+          expect(loaded.rawNameInput).toBe(rawName);
+          expect(loaded.draft).toEqual(baseDraft);
+
+          // Oversized > 140 KB inline cover image is stripped automatically without losing text/theme/WhatsApp!
+          const hugeCover = `data:image/jpeg;base64,${'A'.repeat(MAX_PERSISTED_COVER_DATA_URL_CHARS + 500)}`;
+          expect(
+            saveCardDraftSafe(
+              { ...baseDraft, customCoverDataUrl: hugeCover },
+              rawName,
+              mockStorage,
+            ),
+          ).toBe(true);
+          const loadedAfterHuge = loadCardDraftSafe(mockStorage)!;
+          expect(loadedAfterHuge.draft.customCoverDataUrl).toBeUndefined();
+          expect(loadedAfterHuge.draft.displayName).toBe(baseDraft.displayName);
+          expect(loadedAfterHuge.draft.whatsapp).toBe(baseDraft.whatsapp);
+
+          // QuotaExceededError on first write retries cleanly without customCoverDataUrl
+          let writes = 0;
+          const tightQuotaStorage = {
+            getItem: (k: string) => mem.get(k) ?? null,
+            setItem: (k: string, v: string) => {
+              writes++;
+              if (writes === 1 && v.includes('data:image/')) {
+                throw new Error('QuotaExceededError');
+              }
+              mem.set(k, v);
+            },
+          };
+          expect(
+            saveCardDraftSafe(
+              { ...baseDraft, customCoverDataUrl: 'data:image/png;base64,iVBORw0KGgo=' },
+              rawName,
+              tightQuotaStorage,
+            ),
+          ).toBe(true);
+
+          // Corrupted JSON never throws
+          mem.set(CARD_DRAFT_STORAGE_KEY, '{broken_json');
+          expect(loadCardDraftSafe(mockStorage)).toBeNull();
+
+          clearCardDraftSafe(mockStorage);
+          expect(loadCardDraftSafe(mockStorage)).toBeNull();
+        },
+      ),
+      { numRuns: 60 },
+    );
   });
 });

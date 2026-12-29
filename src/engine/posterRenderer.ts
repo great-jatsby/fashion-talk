@@ -16,6 +16,7 @@ import {
   extractStudioSignaturePalette,
   formatWhatsAppDisplay,
 } from './callingCardKit';
+import { drawQrMatrixOnCanvas } from './qrMatrix';
 import { resolveArtDirectionVisual } from './visualDirector';
 
 interface PosterOptions {
@@ -606,6 +607,7 @@ export async function renderDesignerCallingCard(
   options?: {
     format?: CallingCardFormat;
     theme?: CallingCardTheme;
+    cardUrl?: string;
   },
 ): Promise<string> {
   if (document.fonts && document.fonts.ready) {
@@ -615,6 +617,10 @@ export async function renderDesignerCallingCard(
   const format: CallingCardFormat = options?.format ?? 'portrait';
   const themeId: CallingCardTheme = options?.theme ?? profile.cardTheme ?? 'ivory';
   const theme = CALLING_CARD_THEMES[themeId];
+  const fallbackCardUrl = `https://fashiontalk.app/@${profile.handle}`;
+  const candidateQrUrl = (options?.cardUrl || fallbackCardUrl).trim();
+  const safeQrUrl =
+    new TextEncoder().encode(candidateQrUrl).length <= 440 ? candidateQrUrl : fallbackCardUrl;
   const swatches = extractStudioSignaturePalette(profile, looks);
   const bioStr =
     locale === 'es' && profile.bioEs
@@ -757,21 +763,49 @@ export async function renderDesignerCallingCard(
       ctx.stroke();
     });
 
-    // Bottom Divider + Handle & Stats
+    // Bottom Divider + Handle & Scannable Studio QR Badge (0px Collision!)
+    const qrSize = 122;
+    const qrX = width - pad - 56 - qrSize;
+    const qrY = height - pad - 42 - qrSize;
+    const leftFooterMaxW = qrX - colX - 28;
+
     const footLineY = height - pad - 102;
     ctx.fillStyle = theme.border;
-    ctx.fillRect(colX, footLineY, colW, 1.5);
+    ctx.fillRect(colX, footLineY, leftFooterMaxW, 1.5);
 
-    const footY = height - pad - 54;
+    const footY = height - pad - 58;
     const waText = formatWhatsAppDisplay(profile.whatsapp);
     ctx.fillStyle = theme.ink;
     ctx.font = `600 22px ${sans}`;
-    ctx.fillText(waText ? `@${profile.handle}  ·  WhatsApp ${waText}` : `@${profile.handle}`, colX, footY);
+    const primaryFootLine = wrapText(
+      ctx,
+      waText ? `@${profile.handle}  ·  WhatsApp ${waText}` : `@${profile.handle}`,
+      leftFooterMaxW,
+      1,
+    )[0] || `@${profile.handle}`;
+    ctx.fillText(primaryFootLine, colX, footY);
 
-    ctx.textAlign = 'right';
     ctx.fillStyle = theme.muted;
-    ctx.font = `500 18px ${sans}`;
-    ctx.fillText(`${profile.handle}.fashiontalk.app`, width - pad - 56, footY);
+    ctx.font = `500 17px ${sans}`;
+    ctx.fillText(`${profile.handle}.fashiontalk.app`, colX, footY + 28);
+
+    drawQrMatrixOnCanvas(ctx, safeQrUrl, qrX, qrY, qrSize, {
+      darkColor: '#141316',
+      lightColor: '#FFFFFF',
+    });
+    drawRoundedRectPath(ctx, qrX, qrY, qrSize, qrSize, 12);
+    ctx.strokeStyle = theme.border;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = theme.muted;
+    ctx.font = `600 12px ${sans}`;
+    ctx.fillText(
+      locale === 'zh' ? '扫码打开名片' : locale === 'es' ? 'ESCANEAR' : 'SCAN CARD',
+      qrX + qrSize / 2,
+      qrY + qrSize + 18,
+    );
     ctx.textAlign = 'left';
 
     return canvas.toDataURL('image/png');
@@ -916,20 +950,49 @@ export async function renderDesignerCallingCard(
     ctx.restore();
   }
 
-  const footLineY = height - pad - 118;
+  const footLineY = height - pad - 166;
   ctx.fillStyle = theme.border;
   ctx.fillRect(innerX, footLineY, innerW, 1.5);
 
-  const footY = height - pad - 56;
-  ctx.fillStyle = theme.ink;
-  ctx.font = `600 22px ${sans}`;
-  ctx.fillText(`@${profile.handle}`, innerX, footY);
+  const qrSize = 116;
+  const qrX = width - innerX - qrSize;
+  const qrY = footLineY + 18;
+  const waPortraitText = formatWhatsAppDisplay(profile.whatsapp);
 
-  ctx.textAlign = 'right';
+  ctx.fillStyle = theme.ink;
+  ctx.font = `700 24px ${sans}`;
+  ctx.fillText(`@${profile.handle}`, innerX, footLineY + 52);
+
   ctx.fillStyle = theme.muted;
   ctx.font = `500 18px ${sans}`;
-  ctx.fillText(`${profile.handle}.fashiontalk.app`, width - innerX, footY);
-  ctx.textAlign = 'left';
+  ctx.fillText(
+    waPortraitText
+      ? `${profile.handle}.fashiontalk.app  ·  WhatsApp ${waPortraitText}`
+      : `${profile.handle}.fashiontalk.app`,
+    innerX,
+    footLineY + 86,
+  );
+
+  ctx.fillStyle = theme.accent;
+  ctx.font = `600 15px ${sans}`;
+  ctx.fillText(
+    locale === 'zh'
+      ? '扫码打开数字名片 · 150–190cm 身高测码'
+      : locale === 'es'
+        ? 'Escanea para ver lookbook y guía de altura'
+        : 'Scan to open live lookbook & height-fit check',
+    innerX,
+    footLineY + 118,
+  );
+
+  drawQrMatrixOnCanvas(ctx, safeQrUrl, qrX, qrY, qrSize, {
+    darkColor: '#141316',
+    lightColor: '#FFFFFF',
+  });
+  drawRoundedRectPath(ctx, qrX, qrY, qrSize, qrSize, 12);
+  ctx.strokeStyle = theme.border;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
 
   return canvas.toDataURL('image/png');
 }

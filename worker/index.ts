@@ -1,5 +1,15 @@
 import { classifyStaticAssetResponse } from '../src/engine/assetIntegrity';
 import {
+  buildLookAgentMarkdownDossier,
+  buildLookAgentSemanticHtml,
+  buildStudioAgentMarkdownDossier,
+  buildStudioAgentSemanticHtml,
+  isAgentMarkdownRequest,
+  sanitizeEdgeInstagramHandle,
+  sanitizeEdgeOfferings,
+  sanitizeEdgeWhatsAppDigits,
+} from '../src/engine/edgeDossier';
+import {
   buildTwinProportionSvgGroup,
   computeTwinProportionGeometry,
 } from '../src/engine/proportionDiagram';
@@ -32,6 +42,10 @@ interface DesignerMeta {
   avatarHex: string;
   coverImageUrl?: string | null;
   lookCount: number;
+  whatsapp?: string;
+  instagram?: string;
+  website?: string;
+  offerings?: string[];
 }
 
 const RESERVED_SUBDOMAINS = new Set(['www', 'staging', 'api', 'app', 'admin', 'mail', 'mcp', 'duel', 'fit', 'twin', 'capsule']);
@@ -59,6 +73,10 @@ interface EdgeCardPreviewPayload {
   th?: 'ivory' | 'linen' | 'noir' | 'sakura' | 'emerald';
   hex?: string;
   lk?: string;
+  wa?: string;
+  ig?: string;
+  web?: string;
+  tg?: string[];
 }
 
 const EDGE_CRAFT_DEFAULTS: Record<string, { specialty: string; lookSlug: string; hex: string }> = {
@@ -111,6 +129,11 @@ function decodeEdgePlainCardQuery(
   const lk = (sp.get('lk') || sp.get('look') || craftSpec?.lookSlug || '').trim();
   const coverImg = (lk && CATALOG_LOOK_IMAGES[lk]) || '/looks/look-01-rain-trench.jpg';
   const rawHex = (sp.get('hex') || '').trim().replace(/^#/, '');
+  const wa = sanitizeEdgeWhatsAppDigits(sp.get('wa') || sp.get('whatsapp'));
+  const ig = sanitizeEdgeInstagramHandle(sp.get('ig') || sp.get('instagram'));
+  const rawWeb = (sp.get('web') || sp.get('website') || '').trim();
+  const website = /^https?:\/\//i.test(rawWeb) ? rawWeb.slice(0, 120) : undefined;
+  const offerings = sanitizeEdgeOfferings(sp.get('tags') || sp.get('offerings'));
   return {
     handle: cleanHandle,
     displayName: (rawName || cleanHandle).slice(0, 48),
@@ -134,6 +157,10 @@ function decodeEdgePlainCardQuery(
       : craftSpec?.hex || '#1F3A3D',
     coverImageUrl: coverImg,
     lookCount: 3,
+    ...(wa ? { whatsapp: wa } : {}),
+    ...(ig ? { instagram: ig } : {}),
+    ...(website ? { website } : {}),
+    ...(offerings.length > 0 ? { offerings } : {}),
   };
 }
 
@@ -156,6 +183,13 @@ function decodeEdgeCardPreview(token?: string | null): DesignerMeta | null {
       .slice(0, 24) || 'studio';
     const coverImg =
       (parsed.lk && CATALOG_LOOK_IMAGES[parsed.lk]) || '/looks/look-01-rain-trench.jpg';
+    const wa = sanitizeEdgeWhatsAppDigits(parsed.wa);
+    const ig = sanitizeEdgeInstagramHandle(parsed.ig);
+    const website =
+      parsed.web && /^https?:\/\//i.test(parsed.web.trim())
+        ? parsed.web.trim().slice(0, 120)
+        : undefined;
+    const offerings = sanitizeEdgeOfferings(parsed.tg);
     return {
       handle: cleanHandle,
       displayName: parsed.n.trim().slice(0, 48) || `@${cleanHandle}`,
@@ -171,6 +205,10 @@ function decodeEdgeCardPreview(token?: string | null): DesignerMeta | null {
         parsed.hex && /^#[0-9A-Fa-f]{6}$/.test(parsed.hex) ? parsed.hex.toUpperCase() : '#1F3A3D',
       coverImageUrl: coverImg,
       lookCount: 3,
+      ...(wa ? { whatsapp: wa } : {}),
+      ...(ig ? { instagram: ig } : {}),
+      ...(website ? { website } : {}),
+      ...(offerings.length > 0 ? { offerings } : {}),
     };
   } catch {
     return null;
@@ -333,6 +371,59 @@ async function renderDesignerHtml(
   previewOverride?: DesignerMeta | null,
   ctx?: ExecutionContext,
 ): Promise<Response> {
+  // CRITICAL CACHE-SAFETY INVARIANT (I-61):
+  // Check Markdown content negotiation (`Accept: text/markdown` / `?format=md` / `?ai=1`) BEFORE
+  // touching the HTML browser cache key so Markdown responses NEVER poison human browser HTML!
+  const wantsStudioMd = isAgentMarkdownRequest(url, request.headers.get('Accept'));
+  if (wantsStudioMd) {
+    const mdDesigner =
+      previewOverride ??
+      (env.CONVEX_SITE_URL
+        ? await fetchJsonWithTimeout<DesignerMeta>(
+            `${env.CONVEX_SITE_URL.replace(/\/+$/, '')}/api/designer?handle=${encodeURIComponent(handle)}`,
+            ctx,
+          )
+        : null);
+    const mdCanonicalHandle = mdDesigner?.handle || handle;
+    const cleanShareParams = new URLSearchParams(url.searchParams);
+    cleanShareParams.delete('format');
+    cleanShareParams.delete('ai');
+    const cleanSearch = cleanShareParams.toString() ? `?${cleanShareParams.toString()}` : '';
+    const canonicalCardUrl = previewOverride
+      ? `${siteUrl}${url.pathname}${cleanSearch}`
+      : isSubdomain && mdCanonicalHandle === handle
+        ? `https://${url.hostname}/`
+        : `${siteUrl}/@${encodeURIComponent(mdCanonicalHandle)}`;
+    const mdBody = buildStudioAgentMarkdownDossier({
+      handle: mdCanonicalHandle,
+      displayName: mdDesigner?.displayName || `@${mdCanonicalHandle}`,
+      specialty: mdDesigner?.specialty || 'Independent Fashion Atelier',
+      location: mdDesigner?.location || 'Global Atelier',
+      bio:
+        mdDesigner?.bio ||
+        `Digital fashion studio calling card & 150–190cm height-fit lookbook for @${mdCanonicalHandle} on Fashion Talk.`,
+      canonicalUrl: canonicalCardUrl,
+      siteUrl,
+      lookCount: mdDesigner?.lookCount,
+      whatsapp: mdDesigner?.whatsapp,
+      instagram: mdDesigner?.instagram,
+      website: mdDesigner?.website,
+      offerings: mdDesigner?.offerings,
+    });
+    return withSecurityHeaders(
+      new Response(mdBody, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/markdown; charset=utf-8',
+          'Cache-Control': 'public, max-age=120',
+          'Access-Control-Allow-Origin': '*',
+          Vary: 'Accept',
+        },
+      }),
+      appEnv,
+    );
+  }
+
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   const cacheKey =
     cache && request.method === 'GET' ? new Request(request.url, { method: 'GET' }) : null;
@@ -374,10 +465,32 @@ async function renderDesignerHtml(
     toAbsoluteUrl(siteUrl, designer?.coverImageUrl) ||
     `${siteUrl}/looks/look-01-rain-trench.jpg`;
 
+  const studioAgentDossierHtml = buildStudioAgentSemanticHtml({
+    handle: canonicalHandle,
+    displayName: designer?.displayName || `@${canonicalHandle}`,
+    specialty: designer?.specialty || 'Independent Fashion Atelier',
+    location: designer?.location || 'Global Atelier',
+    bio:
+      designer?.bio ||
+      `Digital fashion studio calling card & 150–190cm height-fit lookbook for @${canonicalHandle} on Fashion Talk.`,
+    canonicalUrl: ogUrl,
+    siteUrl,
+    lookCount: designer?.lookCount,
+    whatsapp: designer?.whatsapp,
+    instagram: designer?.instagram,
+    website: designer?.website,
+    offerings: designer?.offerings,
+  });
+
   const rewritten = new HTMLRewriter()
     .on('link[rel="preload"][as="image"]', {
       element(el) {
         el.remove();
+      },
+    })
+    .on('#ft-agent-readable-guide', {
+      element(el) {
+        el.setInnerContent(studioAgentDossierHtml, { html: true });
       },
     })
     .on('title', {
@@ -436,6 +549,7 @@ async function renderDesignerHtml(
 
   const outHeaders = new Headers(rewritten.headers);
   outHeaders.set('Cache-Control', 'public, max-age=60, s-maxage=180, stale-while-revalidate=1800');
+  outHeaders.set('Vary', 'Accept');
   const cacheable = new Response(rewritten.body, {
     status: rewritten.status,
     statusText: rewritten.statusText,
@@ -1419,9 +1533,45 @@ export default {
       return withSecurityHeaders(cacheable, appEnv, true);
     }
 
-    // Dynamic Open Graph + JSON-LD metadata injection for /look/:slug (and aliases /piece/:slug, /design/:slug — Edge PoP SWR Cached!)
+    // Dynamic Open Graph + JSON-LD + AI-Readable Garment Dossier for /look/:slug (and aliases /piece/:slug, /design/:slug — Edge PoP SWR Cached!)
     const lookMatch = url.pathname.match(/^\/(?:look|piece|design)\/([a-zA-Z0-9_-]+)\/?$/);
     if (lookMatch && env.CONVEX_SITE_URL) {
+      const slug = lookMatch[1].toLowerCase();
+      const wantsLookMd = isAgentMarkdownRequest(url, request.headers.get('Accept'));
+      if (wantsLookMd) {
+        const mdLook = await fetchJsonWithTimeout<LookMeta>(
+          `${env.CONVEX_SITE_URL.replace(/\/+$/, '')}/api/look?slug=${encodeURIComponent(slug)}`,
+          ctx,
+        );
+        if (mdLook) {
+          const mdUrl = `${siteUrl}/look/${encodeURIComponent(mdLook.slug)}`;
+          return withSecurityHeaders(
+            new Response(
+              buildLookAgentMarkdownDossier({
+                slug: mdLook.slug,
+                issueCode: mdLook.issueCode,
+                title: mdLook.title,
+                titleEn: mdLook.titleEn,
+                voiceQuote: mdLook.voiceQuote,
+                authorHandle: mdLook.authorHandle,
+                canonicalUrl: mdUrl,
+                siteUrl,
+              }),
+              {
+                status: 200,
+                headers: {
+                  'Content-Type': 'text/markdown; charset=utf-8',
+                  'Cache-Control': 'public, max-age=120',
+                  'Access-Control-Allow-Origin': '*',
+                  Vary: 'Accept',
+                },
+              },
+            ),
+            appEnv,
+          );
+        }
+      }
+
       const cache = typeof caches !== 'undefined' ? caches.default : null;
       const cacheKey =
         cache && request.method === 'GET' ? new Request(request.url, { method: 'GET' }) : null;
@@ -1429,7 +1579,6 @@ export default {
         const hit = await cache.match(cacheKey);
         if (hit) return withSecurityHeaders(hit, appEnv);
       }
-      const slug = lookMatch[1].toLowerCase();
       const [indexRes, look] = await Promise.all([
         env.ASSETS.fetch(new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers })),
         fetchJsonWithTimeout<LookMeta>(
@@ -1446,11 +1595,26 @@ export default {
       const ogDesc = `“${look.voiceQuote.slice(0, 110)}” — Designed by ${look.authorHandle} · Redesign & check fit on Fashion Talk`;
       const ogUrl = `${siteUrl}/look/${encodeURIComponent(look.slug)}`;
       const absoluteOgImage = toAbsoluteUrl(siteUrl, look.customImageUrl);
+      const lookAgentDossierHtml = buildLookAgentSemanticHtml({
+        slug: look.slug,
+        issueCode: look.issueCode,
+        title: look.title,
+        titleEn: look.titleEn,
+        voiceQuote: look.voiceQuote,
+        authorHandle: look.authorHandle,
+        canonicalUrl: ogUrl,
+        siteUrl,
+      });
 
       const rewritten = new HTMLRewriter()
         .on('link[rel="preload"][as="image"]', {
           element(el) {
             el.remove();
+          },
+        })
+        .on('#ft-agent-readable-guide', {
+          element(el) {
+            el.setInnerContent(lookAgentDossierHtml, { html: true });
           },
         })
         .on('title', {
@@ -1506,6 +1670,7 @@ export default {
 
       const lookHeaders = new Headers(rewritten.headers);
       lookHeaders.set('Cache-Control', 'public, max-age=60, s-maxage=180, stale-while-revalidate=1800');
+      lookHeaders.set('Vary', 'Accept');
       const cacheableLook = new Response(rewritten.body, {
         status: rewritten.status,
         statusText: rewritten.statusText,

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -13,6 +13,8 @@ import {
   IdCard,
   Loader2,
   MessageCircle,
+  QrCode,
+  RotateCcw,
   Ruler,
   Share2,
   Sparkles,
@@ -26,6 +28,9 @@ import { getLocalizedTitle } from '../data/lookLocalization';
 import { SEED_GALLERY } from '../data/seedGallery';
 import { buildUniversalAiToolBrief } from '../engine/aiUrlBridge';
 import {
+  buildAiPromoteMyCardBrief,
+  buildCardMarkdownDossierUrl,
+  buildExternalAiPromoLaunchUrls,
   buildStudioBioCopy,
   buildWhatsAppDirectChatUrl,
   buildWhatsAppShareCardUrl,
@@ -43,15 +48,19 @@ import {
   buildCursorOneClickMcpDeepLink,
   buildDirectBuyerDmFitKit,
   buildShopifyCustomLiquidSnippet,
+  clearCardDraftSafe,
   composeZeroTypingStudioCopy,
   createCleanZeroTypingStudioDraft,
   derivePreviewHandle,
   draftToDesignerProfile,
+  loadCardDraftSafe,
+  saveCardDraftSafe,
   STUDIO_CITY_CHIPS,
   STUDIO_CRAFT_CHIPS,
   StudioCardPreviewDraft,
   WHATSAPP_COUNTRY_PREFIXES,
 } from '../engine/cardPreviewCodec';
+import { copyTextSafe } from '../engine/nativeShare';
 import type { QuickstartTab } from '../engine/routeResolver';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import {
@@ -62,6 +71,8 @@ import {
 } from '../types/fashion';
 import { GarmentImage } from './GarmentImage';
 import { HandleAvailabilityBar } from './HandleAvailabilityBar';
+
+const StudioQrPassModal = lazy(() => import('./StudioQrPassModal'));
 
 export type QuickUseScenario = 'petite-fit' | 'fabric-remix' | 'dxf-cad' | 'sample-room';
 
@@ -139,10 +150,16 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
   onClose,
 }) => {
   const [tab, setTab] = useState<QuickstartTab>(initialTab);
-  const [selectedCraftId, setSelectedCraftId] = useState<string>('silk-bridal');
-  const [nameInput, setNameInput] = useState<string>(() => authSession?.user.displayName ?? '');
+  const [persistedInit] = useState(() => (!authSession?.user ? loadCardDraftSafe() : null));
+  const [selectedCraftId, setSelectedCraftId] = useState<string>(
+    () => persistedInit?.draft.craftId || 'silk-bridal',
+  );
+  const [nameInput, setNameInput] = useState<string>(
+    () => authSession?.user.displayName ?? persistedInit?.rawNameInput ?? '',
+  );
   const [showCustomCityInput, setShowCustomCityInput] = useState<boolean>(false);
   const [showBioEditor, setShowBioEditor] = useState<boolean>(false);
+  const [showQrPass, setShowQrPass] = useState<boolean>(false);
   const [uploadingPhoto, setUploadingPhoto] = useState<boolean>(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -166,6 +183,11 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
         availableForWork: authSession.user.availableForWork,
       };
     }
+    if (persistedInit?.draft) {
+      return initialLookSlug
+        ? { ...persistedInit.draft, featuredLookSlug: initialLookSlug }
+        : persistedInit.draft;
+    }
     return createCleanZeroTypingStudioDraft({
       displayName: '',
       craftId: 'silk-bridal',
@@ -175,6 +197,11 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
     });
   });
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (authSession?.user) return;
+    saveCardDraftSafe(draft, nameInput);
+  }, [authSession?.user, draft, nameInput]);
 
   useEffect(() => {
     if (open) {
@@ -242,6 +269,21 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
     [origin, locale],
   );
 
+  const aiPromoteDraftBrief = useMemo(
+    () => buildAiPromoteMyCardBrief(draftToDesignerProfile(draft), previewShareUrl, locale),
+    [draft, previewShareUrl, locale],
+  );
+
+  const aiPromoteDraftLaunchers = useMemo(
+    () => buildExternalAiPromoLaunchUrls(aiPromoteDraftBrief),
+    [aiPromoteDraftBrief],
+  );
+
+  const aiDraftMarkdownUrl = useMemo(
+    () => buildCardMarkdownDossierUrl(previewShareUrl),
+    [previewShareUrl],
+  );
+
   const cursorDeepLink = useMemo(
     () => buildCursorOneClickMcpDeepLink(mcpEndpoint),
     [mcpEndpoint],
@@ -291,13 +333,28 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
   if (!open) return null;
 
   const copyText = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextSafe(text);
+    if (ok) {
       setCopiedKey(key);
       window.setTimeout(() => setCopiedKey(null), 2200);
-    } catch {
-      // ignore
     }
+  };
+
+  const handleResetDraft = () => {
+    clearCardDraftSafe();
+    setNameInput('');
+    setSelectedCraftId('silk-bridal');
+    setShowCustomCityInput(false);
+    setShowBioEditor(false);
+    setDraft(
+      createCleanZeroTypingStudioDraft({
+        displayName: '',
+        craftId: 'silk-bridal',
+        city: 'Paris',
+        locale,
+        featuredLookSlug: initialLookSlug,
+      }),
+    );
   };
 
   const handleNameChange = (rawVal: string) => {
@@ -604,6 +661,16 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                     {pick(locale, { en: ex.labelEn, es: ex.labelEs, zh: ex.labelZh })}
                   </button>
                 ))}
+                {(nameInput.trim() || draft.whatsapp || draft.instagram || draft.customCoverDataUrl) && (
+                  <button
+                    type="button"
+                    onClick={handleResetDraft}
+                    className="px-2 py-0.5 rounded-full ft-wash hover:bg-[var(--signal-vermilion)]/15 text-[var(--signal-vermilion)] inline-flex items-center gap-1 cursor-pointer ml-auto"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" />
+                    <span>{pick(locale, { en: 'Reset', es: 'Reiniciar', zh: '重置' })}</span>
+                  </button>
+                )}
               </div>
 
               {/* Step 1: Studio Name + Optional WhatsApp & Instagram (Clean, Zero Leaked Presets!) */}
@@ -1118,12 +1185,23 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                   </button>
                 </div>
 
-                {/* Secondary Platform Row: IG / TikTok Bio Copy + X Post + Native System Share */}
-                <div className="grid grid-cols-3 gap-1.5">
+                {/* Secondary Platform Row: QR Pass + IG / WeChat Bio + X Post + More Apps */}
+                <div className="grid grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowQrPass(true)}
+                    className="px-2 py-2 rounded-full ft-pill text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <QrCode className="w-3 h-3 text-[var(--signal-vermilion)] shrink-0" />
+                    <span className="truncate">
+                      {pick(locale, { en: 'QR Pass', es: 'Pase QR', zh: '扫码名片' })}
+                    </span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => void copyText('ig-bio', socialBioCopy)}
-                    className="px-2.5 py-2 rounded-full ft-pill text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                    className="px-2 py-2 rounded-full ft-pill text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
                   >
                     {copiedKey === 'ig-bio' ? (
                       <Check className="w-3 h-3 text-[var(--signal-sage)] shrink-0" />
@@ -1133,7 +1211,7 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                     <span className="truncate">
                       {copiedKey === 'ig-bio'
                         ? pick(locale, { en: 'Bio ✓', es: 'Bio ✓', zh: '简介 ✓' })
-                        : pick(locale, { en: 'IG / WeChat Bio', es: 'Bio IG / TikTok', zh: '复制主页简介' })}
+                        : pick(locale, { en: 'IG Bio', es: 'Bio IG', zh: '复制简介' })}
                     </span>
                   </button>
 
@@ -1141,7 +1219,7 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                     href={xShareUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-2.5 py-2 rounded-full ft-pill text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                    className="px-2 py-2 rounded-full ft-pill text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <ArrowUpRight className="w-3 h-3 shrink-0" />
                     <span className="truncate">X / Post</span>
@@ -1150,11 +1228,11 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleNativeShare()}
-                    className="px-2.5 py-2 rounded-full ft-pill text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                    className="px-2 py-2 rounded-full ft-pill text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <Share2 className="w-3 h-3 shrink-0" />
                     <span className="truncate">
-                      {pick(locale, { en: 'More Apps', es: 'Más Apps', zh: '更多平台' })}
+                      {pick(locale, { en: 'Share', es: 'Compartir', zh: '分享' })}
                     </span>
                   </button>
                 </div>
@@ -1246,6 +1324,79 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                       : pick(locale, { en: 'Copy Buyer WhatsApp/DM Fit Link', es: 'Copiar Enlace de Talla DM', zh: '复制发给买家的防退货测码链接' })}
                   </span>
                 </button>
+              </div>
+              <div className="p-3.5 rounded-2xl ft-wash space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold">
+                    {pick(locale, {
+                      en: `Already decorated @${draft.handle}? Let Your AI Read Your Link & Write Promotions:`,
+                      es: `¿Ya tienes @${draft.handle}? Haz que Tu IA Lea Tu Enlace y Escriba Campañas:`,
+                      zh: `名片 @${draft.handle} 装扮好了？直接把链接喂给你的 AI 写多平台宣发文案：`,
+                    })}
+                  </span>
+                  <a
+                    href={aiDraftMarkdownUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono-tech text-[10.5px] text-[var(--signal-vermilion)] inline-flex items-center gap-0.5 hover:underline"
+                  >
+                    <span>AI Dossier (.md)</span>
+                    <ArrowUpRight className="w-3 h-3" />
+                  </a>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void copyText('ai-promo-card', aiPromoteDraftBrief)}
+                    className="px-4 py-2 rounded-full ft-card hover:border-[var(--ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedKey === 'ai-promo-card' ? (
+                      <Check className="w-3.5 h-3.5 text-[var(--signal-sage)]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {copiedKey === 'ai-promo-card'
+                        ? pick(locale, {
+                            en: 'Card Promo Brief Copied!',
+                            es: '¡Copiado!',
+                            zh: '名片宣发指令已复制！',
+                          })
+                        : pick(locale, {
+                            en: 'Copy Promo Prompt for My Card',
+                            es: 'Copiar Prompt de Promoción',
+                            zh: '复制「读名片写宣发」指令',
+                          })}
+                    </span>
+                  </button>
+                  <a
+                    href={aiPromoteDraftLaunchers.chatgpt}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-full ft-card text-[11px] font-medium inline-flex items-center gap-1"
+                  >
+                    <span>ChatGPT</span>
+                    <ArrowUpRight className="w-3 h-3 opacity-70" />
+                  </a>
+                  <a
+                    href={aiPromoteDraftLaunchers.claude}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-full ft-card text-[11px] font-medium inline-flex items-center gap-1"
+                  >
+                    <span>Claude</span>
+                    <ArrowUpRight className="w-3 h-3 opacity-70" />
+                  </a>
+                  <a
+                    href={aiPromoteDraftLaunchers.perplexity}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-full ft-card text-[11px] font-medium inline-flex items-center gap-1"
+                  >
+                    <span>Perplexity</span>
+                    <ArrowUpRight className="w-3 h-3 opacity-70" />
+                  </a>
+                </div>
               </div>
             </div>
 
@@ -1431,6 +1582,21 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
               </p>
             </button>
           </div>
+        )}
+        {showQrPass && (
+          <Suspense fallback={null}>
+            <StudioQrPassModal
+              open={showQrPass}
+              studioName={draft.displayName}
+              handle={draft.handle}
+              specialty={draft.specialty}
+              location={draft.location}
+              cardUrl={previewShareUrl}
+              theme={draft.cardTheme}
+              locale={locale}
+              onClose={() => setShowQrPass(false)}
+            />
+          </Suspense>
         )}
       </div>
     </div>,

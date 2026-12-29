@@ -8,15 +8,43 @@
  */
 
 export async function copyTextSafe(text: string): Promise<boolean> {
-  if (!text || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
-    return false;
+  if (!text) return false;
+
+  if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to resilient DOM textarea copy for WeChat / WhatsApp / IG in-app WebViews
+    }
   }
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
+
+  if (typeof document !== 'undefined' && document.body) {
+    let ta: HTMLTextAreaElement | null = null;
+    try {
+      ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.setAttribute('aria-hidden', 'true');
+      ta.style.cssText =
+        'position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;';
+      document.body.appendChild(ta);
+      ta.focus({ preventScroll: true });
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok =
+        typeof document.execCommand === 'function' ? document.execCommand('copy') : false;
+      return Boolean(ok);
+    } catch {
+      return false;
+    } finally {
+      if (ta && ta.parentNode) {
+        ta.parentNode.removeChild(ta);
+      }
+    }
   }
+
+  return false;
 }
 
 export function dataUrlToPngFile(dataUrl: string, filename: string): File | null {

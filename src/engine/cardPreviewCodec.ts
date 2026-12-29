@@ -623,6 +623,133 @@ export function draftToDesignerProfile(draft: StudioCardPreviewDraft): DesignerP
   };
 }
 
+export const CARD_DRAFT_STORAGE_KEY = 'fashion-talk:studio-card-draft:v1';
+export const MAX_PERSISTED_COVER_DATA_URL_CHARS = 140_000;
+
+interface PersistedCardDraftEnvelope {
+  v: 1;
+  rawNameInput: string;
+  draft: StudioCardPreviewDraft;
+}
+
+/**
+ * Crash-proof local draft serializer: preserves all studio card decorations across accidental
+ * mobile reloads while bounding inline cover data URLs (`<= 140 KB`) so `QuotaExceededError` cannot occur.
+ */
+export function serializeCardDraftForStorage(
+  draftInput: Partial<StudioCardPreviewDraft>,
+  rawNameInput = '',
+): string {
+  const clean = sanitizePreviewDraft(draftInput);
+  if (
+    clean.customCoverDataUrl &&
+    clean.customCoverDataUrl.length > MAX_PERSISTED_COVER_DATA_URL_CHARS
+  ) {
+    delete clean.customCoverDataUrl;
+  }
+  const envelope: PersistedCardDraftEnvelope = {
+    v: 1,
+    rawNameInput: rawNameInput.slice(0, 48),
+    draft: clean,
+  };
+  return JSON.stringify(envelope);
+}
+
+export function saveCardDraftSafe(
+  draftInput: Partial<StudioCardPreviewDraft>,
+  rawNameInput = '',
+  storage?: Pick<Storage, 'setItem'> | null,
+): boolean {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? (() => {
+            try {
+              return window.localStorage;
+            } catch {
+              return null;
+            }
+          })()
+        : null;
+  if (!target) return false;
+  try {
+    target.setItem(
+      CARD_DRAFT_STORAGE_KEY,
+      serializeCardDraftForStorage(draftInput, rawNameInput),
+    );
+    return true;
+  } catch {
+    try {
+      // Retry without customCoverDataUrl if browser storage is near capacity
+      target.setItem(
+        CARD_DRAFT_STORAGE_KEY,
+        serializeCardDraftForStorage(
+          { ...draftInput, customCoverDataUrl: undefined },
+          rawNameInput,
+        ),
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+export function loadCardDraftSafe(
+  storage?: Pick<Storage, 'getItem'> | null,
+): { draft: StudioCardPreviewDraft; rawNameInput: string } | null {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? (() => {
+            try {
+              return window.localStorage;
+            } catch {
+              return null;
+            }
+          })()
+        : null;
+  if (!target) return null;
+  try {
+    const raw = target.getItem(CARD_DRAFT_STORAGE_KEY);
+    if (!raw || raw.length > 220_000) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedCardDraftEnvelope>;
+    if (!parsed || parsed.v !== 1 || !parsed.draft || typeof parsed.draft !== 'object') {
+      return null;
+    }
+    return {
+      rawNameInput:
+        typeof parsed.rawNameInput === 'string' ? parsed.rawNameInput.slice(0, 48) : '',
+      draft: sanitizePreviewDraft(parsed.draft),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearCardDraftSafe(storage?: Pick<Storage, 'removeItem'> | null): void {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? (() => {
+            try {
+              return window.localStorage;
+            } catch {
+              return null;
+            }
+          })()
+        : null;
+  if (!target) return;
+  try {
+    target.removeItem(CARD_DRAFT_STORAGE_KEY);
+  } catch {
+    // ignore locked storage
+  }
+}
+
 export function resolvePreviewSampleLooks(
   draft: StudioCardPreviewDraft,
   catalogLooks: FashionDesign[] = SEED_GALLERY,

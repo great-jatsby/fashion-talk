@@ -403,3 +403,24 @@ Before proving universal invariants over arbitrary inputs $\Sigma^*$, formal bou
   1. $S = \text{sanitizeCardOfferings}(T)$ satisfies $S = \texttt{undefined} \lor (1 \le |S| \le 4 \land \forall s \in S:\, |s| \le 36 \land \text{no HTML/control chars} \land \text{case-insensitive uniqueness})$, and round-trips identically through both Base64url (`?c=`) and plain (`/@handle?card=1&tags=...`) codecs.
   2. `DesignerCardView.tsx` initializes `marketingPreviewOpen` strictly to `Boolean(initialStoreKitOpen)` (`false` on normal/preview card visits), and `StudioMarketingPreviewPanel.tsx` contains zero duplicate `customizerOpen` form state.
 - **Proof**: `sanitizeCardOfferings` strips `/<[^>]*>/g` and `/[\x00-\x1F\x7F]+/g`, deduplicates via `seen` lowercase set, and truncates at 4 items; structural source assertions in `I-58` enforce the subtractive UI invariants on every test run. $\blacksquare$
+
+### Invariant I-59 — Offline ISO/IEC 18004 QR Matrix Structural Totality, Finder/Timing/Dark-Module Invariants & Anti-Dilation (`Bug B67`)
+- **Statement**: For any non-empty UTF-8 string $s$ with $1 \le \|s\|_{\text{utf8}} \le 445$:
+  1. $M = \text{encodeQrMatrix}(s)$ is total with $v \in [1, 14]$, $\text{size} = 17 + 4v$, $|M.\text{modules}| = \text{size}^2$, fixed dark module $M(\text{size}-8, 8) = 1$, exact $7 \times 7$ finder rings + $1$-module light separators at $(0, 0), (0, \text{size}-7), (\text{size}-7, 0)$, and alternating timing patterns along row $6$ and column $6$.
+  2. Version selection is monotonic: $\|s_1\|_{\text{utf8}} \le \|s_2\|_{\text{utf8}} \implies \text{version}(s_1) \le \text{version}(s_2)$.
+  3. Canvas module rasterization uses unbiased symmetric boundary rounding $\text{round}(x_0 + c\cdot\Delta)$ (`Bug B67` fix), eliminating `floor`+`ceil` double-sided dark dilation on high-version URLs, and every encoded sample across $v \in [2, 12]$ decodes byte-identically under Apple `CoreImage` (`CIDetectorTypeQRCode`).
+- **Proof**: `selectVersion` scans `VERSION_TABLE_L` in strictly increasing capacity order $4 + b_{\text{count}}(v) + 8\|s\|_{\text{utf8}} \le 8\,C_{\text{data}}(v)$. Function modules (`isFunc[idx] = 1`) lock finder, separator, timing, alignment, format, and version bits against both codeword placement and XOR masking (`!isFunc[idx]`), preserving every structural bit across all 8 evaluated penalty masks. $\blacksquare$
+
+### Invariant I-60 — Per-Studio/Look AI Promotion Dossiers, 2-Tap Buyer Fit Pre-Fill & Gender-Neutral Animated Vector Brand Suite
+- **Statement**:
+  1. For any studio profile $P$ (or look $L$) with arbitrary untrusted text/contacts and share URL $U$, `buildStudioAgentSemanticHtml(P)` and `buildLookAgentSemanticHtml(L)` emit zero executable `<script>` / `<img onerror>` / `javascript:` tokens while preserving $U$ and `@handle` under non-JS HTML tag-stripping $\mathcal{R}$, and `buildAiPromoteMyCardBrief(P, U, \ell)` embeds both $U$ and $U\text{?format=md}$.
+  2. Across heights $h \in [145, 205]\text{ cm}$ and usual sizes $z \in \{\text{XS..XL}\}$, `computeCardVisitorFitHint(h, z, \ell)` deterministically partitions Petite ($h \le 161$), Standard ($162 \le h \le 173$), and Tall ($h \ge 174$) hem blocks, pre-filling `buildWhatsAppDirectChatUrl` iff `sanitizeWhatsAppDigits(wa)` is valid E.164.
+  3. `BrandMark.tsx` and `public/favicon.svg` are pure gender-neutral inline vector SVGs with `@media (prefers-reduced-motion: reduce)` guards, and every entry in `public/sw.js` `PRECACHE_URLS` exists on disk.
+- **Proof**: `escapeDossierHtml` escapes `& < > " '` and strips C0/DEL control bytes; WhatsApp and Instagram inputs pass through `sanitizeEdgeWhatsAppDigits` ($[0\text{–}9]^{7..15}$) and `sanitizeEdgeInstagramHandle` ($[a\text{–}zA\text{–}Z0\text{–}9.\_]^{1..36}$). Asset existence and reduced-motion rules are verified statically on every run in `I-60`. $\blacksquare$
+
+### Invariant I-61 — Edge Content-Negotiation Cache Non-Poisoning, Resilient Clipboard Totality & Quota-Safe Card Draft Storage
+- **Statement**:
+  1. In `worker/index.ts`, both `renderDesignerHtml` and `/look/:slug` evaluate `isAgentMarkdownRequest(url, accept)` and return `Content-Type: text/markdown` **strictly prior** to reading or writing the Edge HTML `caches.default` entry, and HTML responses emit `Vary: Accept`.
+  2. `copyTextSafe(t)` never throws across missing or rejecting `navigator.clipboard` / headless environments.
+  3. `saveCardDraftSafe(d, n)` evicts inline `customCoverDataUrl` $> 140\text{ KB}$ automatically, retries cleanly without `customCoverDataUrl` on `QuotaExceededError`, and `loadCardDraftSafe` losslessly restores sanitized studio drafts while returning `null` on corrupted JSON.
+- **Proof**: Verified via static control-flow ordering assertions on `worker/index.ts`, async totality tests on `copyTextSafe`, and 60-run `fast-check` storage/quota fault-injection suites in `I-61`. $\blacksquare$

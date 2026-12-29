@@ -316,24 +316,223 @@ export function formatWhatsAppDisplay(raw?: string | null): string | null {
   return digits ? `+${digits}` : null;
 }
 
+export type BuyerUsualSize = 'XS' | 'S' | 'M' | 'L' | 'XL';
+
+export const CARD_VISITOR_HEIGHT_CHIPS = [155, 160, 165, 170, 175, 180] as const;
+export const CARD_VISITOR_SIZE_CHIPS: readonly BuyerUsualSize[] = [
+  'XS',
+  'S',
+  'M',
+  'L',
+  'XL',
+] as const;
+
+export interface BuyerFitInquiryContext {
+  buyerHeightCm?: number | null;
+  buyerUsualSize?: BuyerUsualSize | null;
+}
+
+export interface CardVisitorFitHint {
+  hemBlockLabel: string;
+  adviceText: string;
+  compactWhatsappTag: string;
+}
+
+/**
+ * Deterministic 2-tap height & usual-size proportion hint for studio calling card visitors ($0 AI tokens).
+ * Pre-qualifies petite/standard/tall hem blocks before the buyer taps WhatsApp or requests a custom order.
+ */
+export function computeCardVisitorFitHint(
+  heightCm?: number | null,
+  usualSize?: BuyerUsualSize | null,
+  locale: Locale = 'en',
+): CardVisitorFitHint | null {
+  const validH =
+    typeof heightCm === 'number' && Number.isFinite(heightCm)
+      ? Math.min(205, Math.max(145, Math.round(heightCm)))
+      : null;
+  const validSz =
+    usualSize && (CARD_VISITOR_SIZE_CHIPS as readonly string[]).includes(usualSize)
+      ? usualSize
+      : null;
+
+  if (validH === null && validSz === null) return null;
+
+  const hemKind =
+    validH === null ? 'standard' : validH <= 161 ? 'petite' : validH >= 174 ? 'tall' : 'standard';
+
+  const hemBlockLabel =
+    hemKind === 'petite'
+      ? pick(locale, {
+          en: 'Petite Hem Block (-5 to -6cm)',
+          es: 'Bloque Petite (-5 a -6cm)',
+          zh: '小个子短版衣长（建议改短 5–6cm）',
+        })
+      : hemKind === 'tall'
+        ? pick(locale, {
+            en: 'Tall Length Block (+5cm)',
+            es: 'Bloque Alto (+5cm)',
+            zh: '高挑加长版（建议衣长/袖长 +5cm）',
+          })
+        : pick(locale, {
+            en: 'Standard Balanced Block (0cm)',
+            es: 'Largo Estándar Equilibrado',
+            zh: '标准黄金比例衣长（无需改短）',
+          });
+
+  const profileParts = [
+    validH !== null ? `${validH}cm` : '',
+    validSz !== null
+      ? pick(locale, { en: `Size ${validSz}`, es: `Talla ${validSz}`, zh: `常穿 ${validSz} 码` })
+      : '',
+  ].filter(Boolean);
+
+  const compactWhatsappTag = `${profileParts.join(' · ')} (${hemBlockLabel})`;
+
+  const adviceText =
+    hemKind === 'petite'
+      ? pick(locale, {
+          en: `${profileParts.join(' · ')} → ${hemBlockLabel} keeps coats & dresses crisp at mid-calf with zero floor drag.`,
+          es: `${profileParts.join(' · ')} → ${hemBlockLabel} evita arrastrar el bajo y estiliza la silueta.`,
+          zh: `${profileParts.join(' · ')} → 推荐${hemBlockLabel}，上身利落显高不压个子。`,
+        })
+      : hemKind === 'tall'
+        ? pick(locale, {
+            en: `${profileParts.join(' · ')} → ${hemBlockLabel} preserves full wrist & calf drape on taller frames.`,
+            es: `${profileParts.join(' · ')} → ${hemBlockLabel} mantiene caída completa en mangas y bajo.`,
+            zh: `${profileParts.join(' · ')} → 推荐${hemBlockLabel}，袖口与下摆垂坠更舒展。`,
+          })
+        : pick(locale, {
+            en: `${profileParts.join(' · ')} → ${hemBlockLabel} lands cleanly in our studio sample sweet-spot.`,
+            es: `${profileParts.join(' · ')} → ${hemBlockLabel} encaja directo en el patrón base del estudio.`,
+            zh: `${profileParts.join(' · ')} → 契合工作室基础样衣黄金落点。`,
+          });
+
+  return {
+    hemBlockLabel,
+    adviceText,
+    compactWhatsappTag,
+  };
+}
+
 /**
  * Builds a 1-tap client-to-studio WhatsApp inquiry link (`https://wa.me/<digits>?text=...`)
- * rendered directly on a studio's Digital Calling Card.
+ * rendered directly on a studio's Digital Calling Card, optionally pre-filled with the buyer's
+ * 2-tap height & usual-size selection so tailors save 80% of DM back-and-forth.
  */
 export function buildWhatsAppDirectChatUrl(
   whatsappRaw: string | undefined,
   studioName: string,
   cardUrl: string,
   locale: Locale = 'en',
+  buyerFit?: BuyerFitInquiryContext,
 ): string | null {
   const digits = sanitizeWhatsAppDigits(whatsappRaw);
   if (!digits) return null;
-  const msg = pick(locale, {
-    en: `Hi ${studioName}, I viewed your digital studio card (${cardUrl}) and would love to inquire about sizing / custom pieces.`,
-    es: `Hola ${studioName}, vi tu tarjeta digital (${cardUrl}) y me gustaría consultar sobre tallas / piezas a medida.`,
-    zh: `你好 ${studioName}，我看到了你的数字工作室名片（${cardUrl}），想咨询尺码与定制细节。`,
-  });
+  const fitHint = buyerFit
+    ? computeCardVisitorFitHint(buyerFit.buyerHeightCm, buyerFit.buyerUsualSize, locale)
+    : null;
+  const msg = fitHint
+    ? pick(locale, {
+        en: `Hi ${studioName}, I viewed your digital studio card (${cardUrl}). My fit profile is ${fitHint.compactWhatsappTag} — could you advise on availability & custom sizing?`,
+        es: `Hola ${studioName}, vi tu tarjeta digital (${cardUrl}). Mi perfil es ${fitHint.compactWhatsappTag} — ¿me confirmas disponibilidad y talla?`,
+        zh: `你好 ${studioName}，我看了你的工作室数字名片（${cardUrl}）。我的身形是 ${fitHint.compactWhatsappTag}，想咨询现货尺码或定制细节。`,
+      })
+    : pick(locale, {
+        en: `Hi ${studioName}, I viewed your digital studio card (${cardUrl}) and would love to inquire about sizing / custom pieces.`,
+        es: `Hola ${studioName}, vi tu tarjeta digital (${cardUrl}) y me gustaría consultar sobre tallas / piezas a medida.`,
+        zh: `你好 ${studioName}，我看到了你的数字工作室名片（${cardUrl}），想咨询尺码与定制细节。`,
+      });
   return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+}
+
+/**
+ * Appends `format=md` cleanly to any Studio Calling Card or Garment Look URL so external AI agents
+ * (or curious creators) can open the machine-readable Markdown Promotion Dossier directly.
+ */
+export function buildCardMarkdownDossierUrl(cardUrl: string): string {
+  try {
+    const u = new URL(cardUrl, 'https://fashiontalk.app');
+    u.searchParams.set('format', 'md');
+    return u.toString();
+  } catch {
+    const sep = cardUrl.includes('?') ? '&' : '?';
+    return `${cardUrl}${sep}format=md`;
+  }
+}
+
+/**
+ * Builds a ready-to-paste natural-language brief that lets ANY external AI agent
+ * (ChatGPT, Claude, Gemini, Perplexity, Kimi, Doubao) read the creator's Calling Card link
+ * and immediately generate multi-platform promotional copy driving traffic back to `cardUrl`.
+ */
+export function buildAiPromoteMyCardBrief(
+  profile: Pick<
+    DesignerProfile,
+    'handle' | 'displayName' | 'specialty' | 'location' | 'bio' | 'whatsapp' | 'instagram' | 'offerings'
+  >,
+  cardUrl: string,
+  locale: Locale = 'en',
+): string {
+  const mdUrl = buildCardMarkdownDossierUrl(cardUrl);
+  const waDigits = sanitizeWhatsAppDigits(profile.whatsapp);
+  const highlights = (sanitizeCardOfferings(profile.offerings) ?? [])
+    .map((tag) => resolveOfferingLabel(tag, locale))
+    .join(' · ');
+
+  return pick(locale, {
+    en: [
+      `Please read my fashion studio digital calling card link: ${cardUrl}`,
+      `(AI-readable press dossier: ${mdUrl})`,
+      ``,
+      `Studio summary: ${profile.displayName} (@${profile.handle}) in ${profile.location} — ${profile.specialty}.${highlights ? ` Highlights: ${highlights}.` : ''}${waDigits ? ` WhatsApp: +${waDigits}.` : ''}`,
+      ``,
+      `Write 3 ready-to-post promotional texts for me (keep my exact link ${cardUrl} in every post so clients can tap to view our lookbook & check 150–190cm height fit):`,
+      `1. A warm WhatsApp client broadcast & Status message`,
+      `2. An Instagram / TikTok caption + 3-line bio`,
+      `3. A short founder craft story post for Threads / X / RedNote`,
+    ].join('\n'),
+    es: [
+      `Lee el enlace de la tarjeta digital de mi estudio de moda: ${cardUrl}`,
+      `(Dossier legible para IA: ${mdUrl})`,
+      ``,
+      `Resumen: ${profile.displayName} (@${profile.handle}) en ${profile.location} — ${profile.specialty}.${highlights ? ` Destacados: ${highlights}.` : ''}${waDigits ? ` WhatsApp: +${waDigits}.` : ''}`,
+      ``,
+      `Escríbeme 3 textos promocionales listos para publicar (incluye siempre mi enlace exacto ${cardUrl} para que mis clientes vean el lookbook y su ajuste de altura 150–190cm):`,
+      `1. Mensaje cercano para WhatsApp y Estado`,
+      `2. Copy para Instagram / TikTok + bio de 3 líneas`,
+      `3. Historia breve de marca y artesanía`,
+    ].join('\n'),
+    zh: [
+      `请读取我的独立时尚工作室数字名片链接：${cardUrl}`,
+      `（AI 专用宣发档案直读地址：${mdUrl}）`,
+      ``,
+      `工作室信息：${profile.displayName}（@${profile.handle}，${profile.location}）—— 主打${profile.specialty}。${highlights ? `核心服务：${highlights}。` : ''}${waDigits ? `WhatsApp：+${waDigits}。` : ''}`,
+      ``,
+      `请帮我直接写出 3 套可一键复制发布的多平台宣发文案（每条文案末尾请完整保留我的名片链接 ${cardUrl}，方便客人点开看作品并按 150–190cm 身高自测衣长）：`,
+      `1. 发给老客与朋友圈 / WhatsApp Status 的上新私信文案`,
+      `2. 小红书 / Instagram / TikTok 种草正文 + 3 行高转化主页简介`,
+      `3. 体现工艺质感的工作室主理人故事短文`,
+    ].join('\n'),
+  });
+}
+
+/**
+ * Builds safe `https://` pre-filled external AI deep-launch URLs so a creator can hand their
+ * Calling Card promotion brief to ChatGPT, Claude, or Perplexity in 1 click ($0 platform tokens).
+ */
+export function buildExternalAiPromoLaunchUrls(prompt: string): {
+  chatgpt: string;
+  claude: string;
+  perplexity: string;
+} {
+  const bounded = prompt.trim().slice(0, 1800);
+  const q = encodeURIComponent(bounded);
+  return {
+    chatgpt: `https://chatgpt.com/?q=${q}`,
+    claude: `https://claude.ai/new?q=${q}`,
+    perplexity: `https://www.perplexity.ai/search?q=${q}`,
+  };
 }
 
 /**

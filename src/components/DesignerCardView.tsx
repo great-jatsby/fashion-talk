@@ -17,11 +17,14 @@ import {
   MapPin,
   MessageCircle,
   Palette,
+  QrCode,
+  Ruler,
   Scissors,
   ShieldCheck,
   Sparkles,
   Store,
   UserPlus,
+  Wand2,
 } from 'lucide-react';
 import { ENV_CONFIG } from '../config/creator';
 import { pick } from '../data/i18n';
@@ -32,13 +35,20 @@ import {
   getLocalizedVoiceQuote,
 } from '../data/lookLocalization';
 import {
+  buildAiPromoteMyCardBrief,
+  buildCardMarkdownDossierUrl,
+  buildExternalAiPromoLaunchUrls,
   buildStudioBioCopy,
   buildStudioVCard,
   buildWhatsAppDirectChatUrl,
   buildWhatsAppShareCardUrl,
+  BuyerUsualSize,
   CALLING_CARD_MOTIFS,
   CALLING_CARD_THEME_ORDER,
   CALLING_CARD_THEMES,
+  CARD_VISITOR_HEIGHT_CHIPS,
+  CARD_VISITOR_SIZE_CHIPS,
+  computeCardVisitorFitHint,
   extractStudioSignaturePalette,
   formatWhatsAppDisplay,
   resolveOfferingLabel,
@@ -65,6 +75,7 @@ import {
   updateDesignerProfileInConvex,
 } from '../engine/convexBridge';
 import { formatBuildLabel } from '../engine/fitPhysics';
+import { copyTextSafe } from '../engine/nativeShare';
 import type { CallingCardFormat } from '../engine/posterRenderer';
 import { sanitizeExternalHref } from '../engine/routeResolver';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
@@ -78,6 +89,7 @@ const StudioMarketingPreviewPanel = lazy(() =>
     default: m.StudioMarketingPreviewPanel,
   })),
 );
+const StudioQrPassModal = lazy(() => import('./StudioQrPassModal'));
 import {
   AuthSessionState,
   BodyBuild,
@@ -183,6 +195,10 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   const [roiSummary, setRoiSummary] = useState<StudioFitRoiSummary | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [downloadingCard, setDownloadingCard] = useState(false);
+  const [showQrPass, setShowQrPass] = useState(false);
+  const [aiPromoKitOpen, setAiPromoKitOpen] = useState(false);
+  const [visitorHeightCm, setVisitorHeightCm] = useState<number | null>(null);
+  const [visitorUsualSize, setVisitorUsualSize] = useState<BuyerUsualSize | null>(null);
 
   // Owner inline editor & 1-click quick link rename state
   const [editing, setEditing] = useState(false);
@@ -603,24 +619,28 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   };
 
   const copyWithFeedback = async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextSafe(text);
+    if (ok) {
       setCopiedId(id);
       window.setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800);
-    } catch {
-      // ignore
     }
   };
 
   const handleDownloadCallingCard = async (formatOverride?: CallingCardFormat) => {
     if (!profile) return;
     const fmt = formatOverride ?? cardFormat;
+    const cardOrigin =
+      typeof window !== 'undefined' ? window.location.origin : ENV_CONFIG.siteUrl;
+    const exportCardUrl = livePreviewDraft
+      ? buildCompactCardShareUrl(livePreviewDraft, cardOrigin, locale)
+      : `${cardOrigin}/@${profile.handle}`;
     setDownloadingCard(true);
     try {
       const { renderDesignerCallingCard } = await import('../engine/posterRenderer');
       const dataUrl = await renderDesignerCallingCard(profile, looks, locale, {
         format: fmt,
         theme: activeTheme,
+        cardUrl: exportCardUrl,
       });
       const a = document.createElement('a');
       a.href = dataUrl;
@@ -674,14 +694,22 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   const directCardUrl = isPreviewMode && livePreviewDraft
     ? buildCompactCardShareUrl(livePreviewDraft, origin, locale)
     : `${origin}/@${profile.handle}`;
+  const visitorFitHint = computeCardVisitorFitHint(visitorHeightCm, visitorUsualSize, locale);
   const whatsappDirectChatUrl = buildWhatsAppDirectChatUrl(
     editing ? formWhatsapp : profile.whatsapp,
     profile.displayName,
     directCardUrl,
     locale,
+    {
+      buyerHeightCm: visitorHeightCm,
+      buyerUsualSize: visitorUsualSize,
+    },
   );
   const whatsappDisplay = formatWhatsAppDisplay(editing ? formWhatsapp : profile.whatsapp);
   const whatsappShareCardUrl = buildWhatsAppShareCardUrl(profile, directCardUrl, locale);
+  const aiPromoBrief = buildAiPromoteMyCardBrief(profile, directCardUrl, locale);
+  const aiPromoLaunchers = buildExternalAiPromoLaunchUrls(aiPromoBrief);
+  const aiMarkdownDossierUrl = buildCardMarkdownDossierUrl(directCardUrl);
   const vanityHost = `${profile.handle}.fashiontalk.app`;
   const totalLikes = looks.reduce((sum, l) => sum + l.likes, 0);
   const portraitUrl =
@@ -1328,6 +1356,102 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
               </div>
             )}
 
+            {/* 2-Tap Client Height & Usual-Size Fit Pre-Check (Pre-fills Studio WhatsApp Inquiry!) */}
+            <div
+              className="p-3 rounded-2xl space-y-2 text-[11.5px]"
+              style={{ backgroundColor: theme.surface }}
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className="inline-flex items-center gap-1 font-medium mr-1"
+                  style={{ color: theme.muted }}
+                >
+                  <Ruler className="w-3.5 h-3.5" style={{ color: theme.accent }} />
+                  <span>
+                    {pick(locale, {
+                      en: '2-tap fit check:',
+                      es: 'Tu estatura y talla:',
+                      zh: '点选身高尺码测衣长：',
+                    })}
+                  </span>
+                </span>
+                {CARD_VISITOR_HEIGHT_CHIPS.map((h) => {
+                  const active = visitorHeightCm === h;
+                  return (
+                    <button
+                      key={h}
+                      type="button"
+                      onClick={() => setVisitorHeightCm((cur) => (cur === h ? null : h))}
+                      className="px-2 py-0.5 rounded-full font-mono-tech text-[10.5px] cursor-pointer transition-opacity"
+                      style={{
+                        backgroundColor: active
+                          ? isDarkCard
+                            ? '#FAF9F6'
+                            : '#111111'
+                          : isDarkCard
+                            ? 'rgba(255,255,255,0.08)'
+                            : theme.bg,
+                        color: active
+                          ? isDarkCard
+                            ? '#111111'
+                            : '#FFFFFF'
+                          : theme.ink,
+                      }}
+                    >
+                      {h}cm
+                    </button>
+                  );
+                })}
+                <span className="opacity-30 mx-0.5">|</span>
+                {CARD_VISITOR_SIZE_CHIPS.map((sz) => {
+                  const active = visitorUsualSize === sz;
+                  return (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => setVisitorUsualSize((cur) => (cur === sz ? null : sz))}
+                      className="px-2 py-0.5 rounded-full font-mono-tech text-[10.5px] cursor-pointer transition-opacity"
+                      style={{
+                        backgroundColor: active
+                          ? theme.accent
+                          : isDarkCard
+                            ? 'rgba(255,255,255,0.08)'
+                            : theme.bg,
+                        color: active ? '#FFFFFF' : theme.ink,
+                      }}
+                    >
+                      {sz}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {visitorFitHint && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 animate-page-enter">
+                  <span className="font-medium leading-snug" style={{ color: theme.ink }}>
+                    ✦ {visitorFitHint.adviceText}
+                  </span>
+                  {!whatsappDirectChatUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyWithFeedback(
+                          'fit-note',
+                          `${profile.displayName} (@${profile.handle}) — ${visitorFitHint.compactWhatsappTag}`,
+                        )
+                      }
+                      className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold cursor-pointer"
+                      style={{ backgroundColor: theme.accent, color: '#FFFFFF' }}
+                    >
+                      {copiedId === 'fit-note'
+                        ? pick(locale, { en: 'Fit Note Copied ✓', es: 'Copiado ✓', zh: '尺码备注已复制 ✓' })
+                        : pick(locale, { en: 'Copy Fit Note', es: 'Copiar Nota', zh: '复制尺码备注' })}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
             {/* Social, WhatsApp Direct Inquiry & Store Links */}
             {(whatsappDirectChatUrl || socialItems.length > 0) && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px]">
@@ -1344,11 +1468,17 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
                     <span>
-                      {pick(locale, {
-                        en: `WhatsApp ${whatsappDisplay || ''}`.trim(),
-                        es: `WhatsApp ${whatsappDisplay || ''}`.trim(),
-                        zh: `WhatsApp 咨询 ${whatsappDisplay || ''}`.trim(),
-                      })}
+                      {visitorFitHint
+                        ? pick(locale, {
+                            en: `WhatsApp Inquiry (${[visitorHeightCm ? `${visitorHeightCm}cm` : '', visitorUsualSize || ''].filter(Boolean).join(' · ')})`,
+                            es: `Consultar WhatsApp (${[visitorHeightCm ? `${visitorHeightCm}cm` : '', visitorUsualSize || ''].filter(Boolean).join(' · ')})`,
+                            zh: `带尺码咨询 WhatsApp (${[visitorHeightCm ? `${visitorHeightCm}cm` : '', visitorUsualSize || ''].filter(Boolean).join('·')})`,
+                          })
+                        : pick(locale, {
+                            en: `WhatsApp ${whatsappDisplay || ''}`.trim(),
+                            es: `WhatsApp ${whatsappDisplay || ''}`.trim(),
+                            zh: `WhatsApp 咨询 ${whatsappDisplay || ''}`.trim(),
+                          })}
                     </span>
                     <ArrowUpRight className="w-3 h-3 opacity-75" />
                   </a>
@@ -1410,6 +1540,22 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                     {copiedId === 'link'
                       ? pick(locale, { en: 'Card Link Copied!', es: '¡Enlace Copiado!', zh: '名片链接已复制！' })
                       : pick(locale, { en: 'Copy Card Link', es: 'Copiar Enlace', zh: '复制名片链接' })}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowQrPass(true)}
+                  className="px-3.5 py-2.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-85 transition-opacity cursor-pointer"
+                  style={{ backgroundColor: theme.surface, color: theme.ink }}
+                >
+                  <QrCode className="w-3.5 h-3.5" style={{ color: theme.accent }} />
+                  <span>
+                    {pick(locale, {
+                      en: 'QR Pass',
+                      es: 'Pase QR',
+                      zh: '扫码名片',
+                    })}
                   </span>
                 </button>
 
@@ -1563,6 +1709,28 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
 
                 <button
                   type="button"
+                  onClick={() => setAiPromoKitOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 hover:opacity-80 cursor-pointer font-medium"
+                  style={{ color: aiPromoKitOpen ? theme.accent : theme.ink }}
+                >
+                  <Wand2 className="w-3 h-3" style={{ color: theme.accent }} />
+                  <span>
+                    {pick(locale, {
+                      en: aiPromoKitOpen
+                        ? 'Hide AI Promo Copywriter ▴'
+                        : 'Let My AI Promote This Card ▾',
+                      es: aiPromoKitOpen
+                        ? 'Ocultar Kit Promo IA ▴'
+                        : 'Promocionar con Mi IA ▾',
+                      zh: aiPromoKitOpen
+                        ? '收起 AI 宣发助手 ▴'
+                        : '让我的 AI 读名片写宣发 ▾',
+                    })}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setMarketingPreviewOpen((v) => !v)}
                   className="inline-flex items-center gap-1 hover:opacity-80 cursor-pointer"
                   style={{ color: marketingPreviewOpen ? theme.accent : theme.muted }}
@@ -1601,9 +1769,125 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                   </button>
                 )}
               </div>
+
+              {/* 1-Tap External AI Promotion Kit (Any AI Agent Reads This Card Link & Writes Multi-Platform Campaigns!) */}
+              {aiPromoKitOpen && (
+                <div
+                  className="p-3.5 rounded-2xl space-y-2.5 text-xs animate-page-enter"
+                  style={{ backgroundColor: theme.surface }}
+                >
+                  <p className="leading-relaxed" style={{ color: theme.muted }}>
+                    {pick(locale, {
+                      en: 'This card link includes an AI-readable press dossier. Copy the prompt below or open your own AI in 1 tap to write WhatsApp, Instagram, TikTok, and Xiaohongshu campaigns pointing back to your card:',
+                      es: 'Este enlace incluye un dossier legible por IA. Copia el prompt o abre tu propia IA en 1 toque para redactar campañas para WhatsApp, Instagram y TikTok:',
+                      zh: '你的名片链接已内置外部 AI 可直读的宣发档案。一键复制指令或唤起你常用的 AI（豆包 / Kimi / ChatGPT / Claude），自动生成带名片回流链接的微信、WhatsApp、小红书与 IG 文案：',
+                    })}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void copyWithFeedback('ai-promo-brief', aiPromoBrief)}
+                      className="px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      style={{
+                        backgroundColor: isDarkCard ? '#FAF9F6' : '#111111',
+                        color: isDarkCard ? '#111111' : '#FFFFFF',
+                      }}
+                    >
+                      {copiedId === 'ai-promo-brief' ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {copiedId === 'ai-promo-brief'
+                          ? pick(locale, {
+                              en: 'Promo Brief Copied!',
+                              es: '¡Prompt Copiado!',
+                              zh: 'AI 宣发指令已复制！',
+                            })
+                          : pick(locale, {
+                              en: 'Copy AI Promo Brief',
+                              es: 'Copiar Prompt Promo IA',
+                              zh: '复制给我的 AI 写宣发',
+                            })}
+                      </span>
+                    </button>
+
+                    <a
+                      href={aiPromoLaunchers.chatgpt}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 hover:opacity-85"
+                      style={{
+                        backgroundColor: isDarkCard ? 'rgba(255,255,255,0.1)' : theme.bg,
+                        color: theme.ink,
+                      }}
+                    >
+                      <span>ChatGPT</span>
+                      <ArrowUpRight className="w-3 h-3 opacity-70" />
+                    </a>
+
+                    <a
+                      href={aiPromoLaunchers.claude}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 hover:opacity-85"
+                      style={{
+                        backgroundColor: isDarkCard ? 'rgba(255,255,255,0.1)' : theme.bg,
+                        color: theme.ink,
+                      }}
+                    >
+                      <span>Claude</span>
+                      <ArrowUpRight className="w-3 h-3 opacity-70" />
+                    </a>
+
+                    <a
+                      href={aiPromoLaunchers.perplexity}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 hover:opacity-85"
+                      style={{
+                        backgroundColor: isDarkCard ? 'rgba(255,255,255,0.1)' : theme.bg,
+                        color: theme.ink,
+                      }}
+                    >
+                      <span>Perplexity</span>
+                      <ArrowUpRight className="w-3 h-3 opacity-70" />
+                    </a>
+
+                    <a
+                      href={aiMarkdownDossierUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-full font-mono-tech text-[10.5px] inline-flex items-center gap-1 hover:opacity-85"
+                      style={{ color: theme.accent }}
+                    >
+                      <span>AI Dossier (.md)</span>
+                      <ArrowUpRight className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
+
+        {showQrPass && (
+          <Suspense fallback={null}>
+            <StudioQrPassModal
+              open={showQrPass}
+              studioName={profile.displayName}
+              handle={profile.handle}
+              specialty={profile.specialty}
+              location={profile.location}
+              cardUrl={directCardUrl}
+              theme={editing ? formTheme : activeTheme}
+              locale={locale}
+              onDownloadCardPng={() => void handleDownloadCallingCard()}
+              onClose={() => setShowQrPass(false)}
+            />
+          </Suspense>
+        )}
 
         {/* =============================================================== */}
         {/* ZERO-SIGNUP INLINE 10S CARD DECORATOR (Preview Mode)            */}

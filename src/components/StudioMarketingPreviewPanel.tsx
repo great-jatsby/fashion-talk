@@ -37,6 +37,7 @@ import {
   StudioCardPreviewDraft,
 } from '../engine/cardPreviewCodec';
 import { evaluateGarmentFit } from '../engine/fitPhysics';
+import { copyTextSafe } from '../engine/nativeShare';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import {
   DesignerProfile,
@@ -198,12 +199,10 @@ export const StudioMarketingPreviewPanel: React.FC<StudioMarketingPreviewPanelPr
   );
 
   const copyText = async (id: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
+    const ok = await copyTextSafe(value);
+    if (ok) {
       setCopiedId(id);
       window.setTimeout(() => setCopiedId(null), 2000);
-    } catch {
-      // ignore
     }
   };
 
