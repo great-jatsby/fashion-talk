@@ -147,6 +147,83 @@ export function resolveFaultTolerantRoute(
     }
   }
 
+  // Explicit first-class tool & embed pathnames take strict precedence over root `?studio=` / `?look=` fallbacks (`Bug B73` / `C58`)
+  if (lower === '/demo' || lower === '/tour' || lower === '/video') {
+    return { kind: 'demo' };
+  }
+  if (lower === '/twin' || lower === '/passport' || lower === '/fit-id' || lower === '/fit-passport') {
+    return { kind: 'twin', friendSpec: parseFitPassportFromSearch(search) ?? undefined };
+  }
+  if (lower === '/fit' || lower === '/fit-check' || lower === '/will-it-fit') {
+    return { kind: 'store-fit', spec: parseStoreFitSpecFromSearch(search) ?? undefined };
+  }
+  if (lower === '/capsule' || lower === '/pack' || lower === '/wardrobe') {
+    return { kind: 'capsule', spec: parseCapsuleSpecFromSearch(search) ?? undefined };
+  }
+  if (lower === '/duel' || lower === '/vs' || lower === '/compare-height') {
+    return { kind: 'duel', spec: parseDuelSpecFromSearch(search) ?? undefined };
+  }
+
+  const embedMatch = cleanPath.match(/^\/embed\/(?:look\/)?([a-zA-Z0-9_-]{2,90})$/i);
+  if (embedMatch) {
+    return { kind: 'embed', slug: embedMatch[1].toLowerCase() };
+  }
+
+  if (lower === '/' || lower === '/explore' || lower === '/gallery' || lower === '/home') {
+    const qView = sp.get('view')?.toLowerCase();
+    if (qView === 'twin' || qView === 'passport' || sp.get('twin') === '1') {
+      return { kind: 'twin', friendSpec: parseFitPassportFromSearch(search) ?? undefined };
+    }
+    if (qView === 'fit' || qView === 'fit-check' || sp.get('fit') === '1') {
+      return { kind: 'store-fit', spec: parseStoreFitSpecFromSearch(search) ?? undefined };
+    }
+    if (qView === 'capsule' || qView === 'pack' || sp.get('capsule') === '1') {
+      return { kind: 'capsule', spec: parseCapsuleSpecFromSearch(search) ?? undefined };
+    }
+    if (qView === 'duel' || qView === 'vs' || sp.get('duel') === '1') {
+      return { kind: 'duel', spec: parseDuelSpecFromSearch(search) ?? undefined };
+    }
+    if (qPreviewToken) {
+      const peekedHandle = peekCardPreviewHandle(qPreviewToken);
+      if (peekedHandle) {
+        return {
+          kind: 'designer-card',
+          handle: peekedHandle,
+          previewToken: qPreviewToken,
+          marketingPreview: true,
+        };
+      }
+    }
+    const qLookRoot = sp.get('look')?.trim();
+    if (qLookRoot && /^[a-zA-Z0-9_-]{2,80}$/.test(qLookRoot)) {
+      return { kind: 'look', slug: qLookRoot.toLowerCase() };
+    }
+    const qStudioRoot = (sp.get('studio') || sp.get('designer') || sp.get('handle'))?.trim();
+    if (qStudioRoot) {
+      const h = qStudioRoot.toLowerCase().replace(/^@+/, '').replace(/[^a-z0-9_-]+/g, '');
+      if (h.length >= 2) {
+        return {
+          kind: 'designer-card',
+          handle: h.slice(0, 24),
+          previewToken: qPreviewToken,
+          marketingPreview: qMarketingFlag || undefined,
+        };
+      }
+    }
+    if (qView === 'designers' || qView === 'studios') return { kind: 'studios' };
+    if (qView === 'closet' || qView === 'saved') return { kind: 'saved' };
+    if (qView === 'protocol' || qView === 'mcp') return { kind: 'protocol' };
+    if (qView === 'support' || qView === 'donate') return { kind: 'support' };
+    if (qView === 'demo' || qView === 'tour' || qView === 'video') return { kind: 'demo' };
+    if (qView === 'start' || qView === 'quickstart' || qView === 'preview' || qView === 'deploy') {
+      return {
+        kind: 'quickstart',
+        tab: qView === 'deploy' ? 'deploy' : qView === 'start' ? 'use' : 'preview',
+      };
+    }
+    return { kind: 'explore' };
+  }
+
   const qLook = sp.get('look')?.trim();
   if (qLook && /^[a-zA-Z0-9_-]{2,80}$/.test(qLook)) {
     return { kind: 'look', slug: qLook.toLowerCase() };
@@ -162,45 +239,6 @@ export function resolveFaultTolerantRoute(
         marketingPreview: qMarketingFlag || undefined,
       };
     }
-  }
-
-  if (lower === '/' || lower === '/explore' || lower === '/gallery' || lower === '/home') {
-    const qView = sp.get('view')?.toLowerCase();
-    if (qPreviewToken && qView !== 'capsule' && qView !== 'pack' && sp.get('capsule') !== '1') {
-      const peekedHandle = peekCardPreviewHandle(qPreviewToken);
-      if (peekedHandle) {
-        return {
-          kind: 'designer-card',
-          handle: peekedHandle,
-          previewToken: qPreviewToken,
-          marketingPreview: true,
-        };
-      }
-    }
-    if (qView === 'designers' || qView === 'studios') return { kind: 'studios' };
-    if (qView === 'closet' || qView === 'saved') return { kind: 'saved' };
-    if (qView === 'protocol' || qView === 'mcp') return { kind: 'protocol' };
-    if (qView === 'support' || qView === 'donate') return { kind: 'support' };
-    if (qView === 'demo' || qView === 'tour' || qView === 'video') return { kind: 'demo' };
-    if (qView === 'twin' || qView === 'passport' || sp.get('twin') === '1') {
-      return { kind: 'twin', friendSpec: parseFitPassportFromSearch(search) ?? undefined };
-    }
-    if (qView === 'fit' || qView === 'fit-check' || sp.get('fit') === '1') {
-      return { kind: 'store-fit', spec: parseStoreFitSpecFromSearch(search) ?? undefined };
-    }
-    if (qView === 'capsule' || qView === 'pack' || sp.get('capsule') === '1') {
-      return { kind: 'capsule', spec: parseCapsuleSpecFromSearch(search) ?? undefined };
-    }
-    if (qView === 'duel' || qView === 'vs' || sp.get('duel') === '1') {
-      return { kind: 'duel', spec: parseDuelSpecFromSearch(search) ?? undefined };
-    }
-    if (qView === 'start' || qView === 'quickstart' || qView === 'preview' || qView === 'deploy') {
-      return {
-        kind: 'quickstart',
-        tab: qView === 'deploy' ? 'deploy' : qView === 'start' ? 'use' : 'preview',
-      };
-    }
-    return { kind: 'explore' };
   }
 
   if (
@@ -223,22 +261,6 @@ export function resolveFaultTolerantRoute(
     return { kind: 'quickstart', tab };
   }
 
-  if (lower === '/demo' || lower === '/tour' || lower === '/video') {
-    return { kind: 'demo' };
-  }
-  if (lower === '/twin' || lower === '/passport' || lower === '/fit-id' || lower === '/fit-passport') {
-    return { kind: 'twin', friendSpec: parseFitPassportFromSearch(search) ?? undefined };
-  }
-  if (lower === '/fit' || lower === '/fit-check' || lower === '/will-it-fit') {
-    return { kind: 'store-fit', spec: parseStoreFitSpecFromSearch(search) ?? undefined };
-  }
-  if (lower === '/capsule' || lower === '/pack' || lower === '/wardrobe') {
-    return { kind: 'capsule', spec: parseCapsuleSpecFromSearch(search) ?? undefined };
-  }
-  if (lower === '/duel' || lower === '/vs' || lower === '/compare-height') {
-    return { kind: 'duel', spec: parseDuelSpecFromSearch(search) ?? undefined };
-  }
-
   if (lower === '/studios' || lower === '/designers' || lower === '/ateliers') {
     return { kind: 'studios' };
   }
@@ -250,12 +272,6 @@ export function resolveFaultTolerantRoute(
   }
   if (lower === '/support' || lower === '/donate' || lower === '/patron') {
     return { kind: 'support' };
-  }
-
-  // Embed route: /embed/look/:slug or /embed/:slug
-  const embedMatch = cleanPath.match(/^\/embed\/(?:look\/)?([a-zA-Z0-9_-]{2,90})$/i);
-  if (embedMatch) {
-    return { kind: 'embed', slug: embedMatch[1].toLowerCase() };
   }
 
   // Designer Calling Card aliases (forward- & backward-compatible):

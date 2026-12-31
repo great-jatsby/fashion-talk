@@ -48,6 +48,7 @@ import {
 } from '../../types/fashion';
 import {
   buildCompactCardShareUrl,
+  buildDirectBuyerDmFitKit,
   buildShopifyCustomLiquidSnippet,
   CARD_DRAFT_STORAGE_KEY,
   clearCardDraftSafe,
@@ -63,20 +64,27 @@ import {
   saveCardDraftSafe,
   STUDIO_CRAFT_CHIPS,
   StudioCardPreviewDraft,
+  WHATSAPP_COUNTRY_PREFIXES,
 } from '../cardPreviewCodec';
 import {
   buildAiPromoteMyCardBrief,
+  buildBuyerToStudioFitOrderWhatsAppUrl,
   buildCardMarkdownDossierUrl,
   buildExternalAiPromoLaunchUrls,
+  buildStudioBuyerFitCheckLink,
   buildStudioShopifyScriptTag,
   buildStudioStoreEmbedCode,
   buildStudioVCard,
   buildWhatsAppDirectChatUrl,
   buildWhatsAppShareCardUrl,
+  buildWhatsAppShareFitVerdictUrl,
+  BuyerFitQuickCategory,
   BuyerUsualSize,
   CALLING_CARD_THEME_ORDER,
   CARD_VISITOR_SIZE_CHIPS,
   computeCardVisitorFitHint,
+  formatWhatsAppInputValue,
+  replaceWhatsAppCountryPrefix,
   sanitizeCardOfferings,
   sanitizeWhatsAppDigits,
   STUDIO_HIGHLIGHT_BADGES,
@@ -86,6 +94,8 @@ import {
   buildLookAgentSemanticHtml,
   buildStudioAgentMarkdownDossier,
   buildStudioAgentSemanticHtml,
+  buildToolAgentMarkdownDossier,
+  buildToolAgentSemanticHtml,
   isAgentMarkdownRequest,
 } from '../edgeDossier';
 import { copyTextSafe } from '../nativeShare';
@@ -5123,6 +5133,335 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
         },
       ),
       { numRuns: 60 },
+    );
+  });
+
+  it('I-62 & Bug B68 (C55): WhatsApp Country-Code Prefix Right-Zero Monoid Law, Non-Greedy NANP Area-Code Preservation & +E.164 Reload Formatting', () => {
+    const arbPrefix = fc.constantFrom(...WHATSAPP_COUNTRY_PREFIXES.map((p) => p.code));
+    const arbRawPhone = fc.oneof(
+      fc.string({ maxLength: 28 }),
+      fc.constantFrom(
+        '',
+        '+1 415 555 2671',
+        '+14155552671',
+        '14155552671',
+        '+81 90 1234 5678',
+        '819012345678',
+        '+85291234567',
+        '85291234567',
+        '6591234567',
+        '+33 +44 612345678',
+        '090-1234-5678',
+        '6 12 34 56 78',
+      ),
+    );
+
+    // 1. Universal Right-Zero Monoid Action: f_{p2}(f_{p1}(x)) === f_{p2}(x) (implies idempotence for p1 === p2!)
+    fc.assert(
+      fc.property(arbRawPhone, arbPrefix, arbPrefix, (rawPhone, p1, p2) => {
+        const onceP1 = replaceWhatsAppCountryPrefix(rawPhone, p1);
+        const thenP2 = replaceWhatsAppCountryPrefix(onceP1, p2);
+        const directP2 = replaceWhatsAppCountryPrefix(rawPhone, p2);
+        expect(thenP2).toBe(directP2);
+        expect(thenP2.startsWith(`${p2}`)).toBe(true);
+      }),
+      { numRuns: 250 },
+    );
+
+    // 2. Counterexample C55a: +14155552671 (no space after +1) MUST preserve 3-digit US area code 415 (never greedily eating +141!)
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 201, max: 989 }),
+        fc.integer({ min: 2000000, max: 9999999 }),
+        arbPrefix,
+        (areaCode, local7, nextPrefix) => {
+          const subscriber10 = `${areaCode}${local7}`;
+          expect(replaceWhatsAppCountryPrefix(`+1${subscriber10}`, nextPrefix)).toBe(
+            `${nextPrefix} ${subscriber10}`,
+          );
+          expect(replaceWhatsAppCountryPrefix(`1${subscriber10}`, nextPrefix)).toBe(
+            `${nextPrefix} ${subscriber10}`,
+          );
+        },
+      ),
+      { numRuns: 100 },
+    );
+
+    // 3. Counterexample C55b: Bare reloaded E.164 digits (`819012345678`, `85291234567`, `6591234567`) strip old country code & restore `+`
+    expect(replaceWhatsAppCountryPrefix('819012345678', '+33')).toBe('+33 9012345678');
+    expect(replaceWhatsAppCountryPrefix('85291234567', '+44')).toBe('+44 91234567');
+    expect(replaceWhatsAppCountryPrefix('6591234567', '+81')).toBe('+81 91234567');
+    expect(formatWhatsAppInputValue('819012345678')).toBe('+819012345678');
+    expect(formatWhatsAppInputValue('+81 90 1234 5678')).toBe('+81 90 1234 5678');
+    expect(formatWhatsAppInputValue('')).toBe('');
+  });
+
+  it('I-63 & Bugs B65, B69, B70 (C51, C56, C57): Studio-Branded /fit Order Loop Bijection, Offerings Delimiter Idempotence & Zero Preset/Prop Leaks', () => {
+    // 1. Bug B65 (C51): Array offerings containing inner pipe/comma/semicolon delimiters split & round-trip idempotently
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.oneof(
+            fc.constant('|'),
+            fc.constant('custom-orders, petite-tall; bridal-evening'),
+            fc.string({ maxLength: 30 }),
+          ),
+          { minLength: 1, maxLength: 6 },
+        ),
+        (arr) => {
+          const clean = sanitizeCardOfferings(arr);
+          if (clean) {
+            expect(sanitizeCardOfferings(clean.join(','))).toEqual(clean);
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
+
+    // 2. Studio-Branded `/fit?cat=...&cm=...&studio=...&sn=...&wa=...` Bijection, Idempotence & Buyer->Studio WhatsApp Handoff
+    fc.assert(
+      fc.property(
+        fc.constantFrom<BuyerFitQuickCategory>('coat', 'trench', 'dress', 'blazer', 'top'),
+        fc.integer({ min: 36, max: 155 }),
+        fc.integer({ min: 145, max: 205 }),
+        fc.constantFrom<BuyerUsualSize>(...CARD_VISITOR_SIZE_CHIPS),
+        fc.string({ minLength: 2, maxLength: 36 }),
+        fc.oneof(
+          fc.constant('+81 90 1234 5678'),
+          fc.constant('+33612345678'),
+          fc.constant('javascript:alert(1)'),
+          fc.constant(''),
+        ),
+        arbLocale,
+        (cat, cm, viewerH, usualSz, rawStudioName, rawWa, loc) => {
+          const handle = derivePreviewHandle(rawStudioName, 'maison_muse');
+          const s1 = sanitizeStoreFitSpec({
+            category: cat,
+            garmentLengthCm: cm,
+            viewerHeightCm: viewerH,
+            usualSize: usualSz,
+            studioHandle: `@${handle}`,
+            studioName: `<script>${rawStudioName}</script>`,
+            studioWhatsapp: rawWa,
+          });
+          // Idempotence & XSS / E.164 sanitization
+          expect(sanitizeStoreFitSpec(s1)).toEqual(s1);
+          expect(s1.studioHandle).toBe(handle);
+          if (s1.studioName) {
+            expect(s1.studioName.includes('<')).toBe(false);
+            expect(s1.studioName.includes('>')).toBe(false);
+          }
+
+          // Exact `/fit` URL bijection + Bug B73 (C58) Router Tool-Path Precedence Over `?studio=` Attribution!
+          const fitShareUrl = buildStoreFitShareUrl(s1, 'https://fashiontalk.app');
+          const parsedFitUrl = new URL(fitShareUrl);
+          const decoded = parseStoreFitSpecFromSearch(parsedFitUrl.search)!;
+          expect(decoded).toEqual(s1);
+
+          const fitRoute = resolveFaultTolerantRoute(parsedFitUrl.pathname, parsedFitUrl.search);
+          expect(fitRoute).toEqual({ kind: 'store-fit', spec: s1 });
+
+          const rootViewFitRoute = resolveFaultTolerantRoute(
+            '/',
+            `?view=fit&${parsedFitUrl.search.slice(1)}`,
+          );
+          expect(rootViewFitRoute).toEqual({ kind: 'store-fit', spec: s1 });
+
+          // Root `/?studio=<handle>` (without `/fit` or `view=fit`) still resolves to `designer-card`!
+          expect(resolveFaultTolerantRoute('/', `?studio=${handle}`)).toEqual({
+            kind: 'designer-card',
+            handle,
+            previewToken: undefined,
+            marketingPreview: undefined,
+          });
+
+          // Studio-side 2-tap DM Fit Kit -> Buyer `/fit` hydration coherence
+          const dmKit = buildDirectBuyerDmFitKit(
+            {
+              handle,
+              displayName: s1.studioName || 'Maison Muse',
+              whatsapp: rawWa,
+            },
+            'ft-001-rain-night-trench',
+            'https://fashiontalk.app',
+            loc,
+            { category: cat, garmentLengthCm: cm },
+          );
+          const kitParsed = parseStoreFitSpecFromSearch(new URL(dmKit.fitUrl).search)!;
+          expect(kitParsed.category).toBe(cat);
+          expect(kitParsed.garmentLengthCm).toBe(cm);
+          expect(kitParsed.studioHandle).toBe(handle);
+          expect(kitParsed.studioWhatsapp).toBe(sanitizeWhatsAppDigits(rawWa));
+          expect(dmKit.whatsappBroadcastUrl.startsWith('https://wa.me/?text=')).toBe(true);
+
+          // Direct helper & Buyer -> Studio pre-qualified WhatsApp order URL
+          const directLink = buildStudioBuyerFitCheckLink({
+            category: cat,
+            garmentLengthCm: cm,
+            studioHandle: handle,
+            studioName: 'Maison Muse',
+            studioWhatsapp: rawWa,
+          });
+          expect(directLink).toContain(`studio=${handle}`);
+
+          const shareVerdictWa = buildWhatsAppShareFitVerdictUrl({
+            shareUrl: fitShareUrl,
+            headline: 'BUY · Clean Golden Fit',
+            garmentLengthCm: cm,
+            viewerHeightCm: viewerH,
+            usualSize: usualSz,
+            locale: loc,
+          });
+          expect(shareVerdictWa.startsWith('https://wa.me/?text=')).toBe(true);
+          expect(decodeURIComponent(shareVerdictWa)).toContain(`${cm}cm`);
+
+          const orderWa = buildBuyerToStudioFitOrderWhatsAppUrl({
+            studioWhatsapp: rawWa,
+            studioName: 'Maison Muse',
+            category: cat,
+            garmentLengthCm: cm,
+            viewerHeightCm: viewerH,
+            usualSize: usualSz,
+            decision: 'tailor',
+            tailorTicket: 'Shorten hem -5cm',
+            fitShareUrl,
+            locale: loc,
+          });
+          if (sanitizeWhatsAppDigits(rawWa)) {
+            expect(orderWa).not.toBeNull();
+            const dec = decodeURIComponent(orderWa!);
+            expect(dec).toContain(`${viewerH}cm`);
+            expect(dec).toContain(usualSz);
+            expect(dec).toContain(`${cm}cm`);
+            expect(dec).toContain(fitShareUrl);
+          } else {
+            expect(orderWa).toBeNull();
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
+
+    // 3. Bug B72: Seed GarmentCategory -> BuyerFitQuickCategory proportional mapping (`shirt` -> `top` 60cm, `jacket` -> `blazer` 72cm, never 116cm coat!)
+    const shirtKit = buildDirectBuyerDmFitKit(
+      { handle: 'linen_lab', displayName: 'Linen Lab' },
+      'ft-006-moonlight-linen-shirt',
+      'https://fashiontalk.app',
+      'en',
+    );
+    expect(shirtKit.fitUrl).toContain('cat=top&cm=60');
+    const jacketKit = buildDirectBuyerDmFitKit(
+      { handle: 'alpine_lab', displayName: 'Alpine Lab' },
+      'ft-003-alpine-mist-shell',
+      'https://fashiontalk.app',
+      'en',
+    );
+    expect(jacketKit.fitUrl).toContain('cat=blazer&cm=72');
+
+    // 4. Bug B69 (C56) & Bug B70 (C57): Zero `STUDIO_PREVIEW_PRESETS` leaks & clean subtractive preview navigation
+    const repoRoot = path.resolve(__dirname, '../../..');
+    const appSrc = fs.readFileSync(path.join(repoRoot, 'src/App.tsx'), 'utf8');
+    const openPreviewIdx = appSrc.indexOf('const openShareablePreviewCard =');
+    expect(openPreviewIdx).toBeGreaterThan(0);
+    const openPreviewSlice = appSrc.slice(openPreviewIdx, openPreviewIdx + 360);
+    expect(openPreviewSlice).toContain('setCardMarketingPreviewIntent(false)');
+    expect(appSrc).not.toContain('initialMarketingPreviewOpen');
+  });
+
+  it('I-64 & Bugs B67, B71: Codebase-Wide Resilient Clipboard Enforcement, Edge Tool AI Dossiers & QR Pixel Partition', () => {
+    const repoRoot = path.resolve(__dirname, '../../..');
+
+    // 1. Bug B71 & B69: Walk entire non-test `src/` tree — ZERO raw `navigator.clipboard.writeText` outside `nativeShare.ts` & ZERO `STUDIO_PREVIEW_PRESETS`!
+    const walkProdTs = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (ent.name === '__tests__') continue;
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) out.push(...walkProdTs(full));
+        else if (/\.(ts|tsx)$/.test(ent.name)) out.push(full);
+      }
+      return out;
+    };
+    for (const file of walkProdTs(path.join(repoRoot, 'src'))) {
+      const rel = path.relative(repoRoot, file).replace(/\\/g, '/');
+      const txt = fs.readFileSync(file, 'utf8');
+      expect(txt.includes('STUDIO_PREVIEW_PRESETS')).toBe(false);
+      if (rel !== 'src/engine/nativeShare.ts') {
+        expect(txt.includes('navigator.clipboard.writeText')).toBe(false);
+      }
+    }
+
+    // 2. Bug B67: Symmetric `Math.round` QR module boundary partition (zero gaps, zero double-sided dark dilation)
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 108, max: 360 }),
+        fc.integer({ min: 1, max: 14 }),
+        (boxSize, version) => {
+          const qrSize = 17 + version * 4;
+          const margin = 3;
+          const cell = boxSize / (qrSize + margin * 2);
+          let prevEnd = Math.round(margin * cell);
+          for (let c = 0; c < qrSize; c++) {
+            const start = Math.round((c + margin) * cell);
+            const end = Math.round((c + margin + 1) * cell);
+            expect(start).toBe(prevEnd);
+            expect(end - start).toBeGreaterThanOrEqual(1);
+            prevEnd = end;
+          }
+        },
+      ),
+      { numRuns: 120 },
+    );
+
+    // 3. Edge Tool AI Dossiers (`/fit`, `/duel`, `/twin`, `/capsule`) XSS Immunity & Cache-Safe Content Negotiation
+    fc.assert(
+      fc.property(
+        fc.constantFrom<'fit' | 'duel' | 'twin' | 'capsule'>('fit', 'duel', 'twin', 'capsule'),
+        fc.string({ minLength: 1, maxLength: 48 }),
+        fc.string({ minLength: 1, maxLength: 80 }),
+        (tool, rawTitle, rawSummary) => {
+          const canonicalUrl = `https://fashiontalk.app/${tool}?cm=118&h=160&studio=maison_sakura`;
+          const html = buildToolAgentSemanticHtml({
+            tool,
+            title: `<script>alert(1)</script>${rawTitle}`,
+            summary: `<img src=x onerror=1>${rawSummary}`,
+            canonicalUrl,
+            siteUrl: 'https://fashiontalk.app',
+            studioHandle: 'maison_sakura',
+            studioName: '<b>Maison Sakura</b>',
+            studioWhatsapp: '+81 90 1234 5678',
+          });
+          expect(html.toLowerCase()).not.toContain('<script');
+          expect(html.toLowerCase()).not.toContain('<img');
+          const unescapedHtml = html.replace(/&amp;/g, '&');
+          expect(unescapedHtml).toContain(canonicalUrl);
+          expect(unescapedHtml).toContain('maison_sakura');
+          expect(unescapedHtml).toContain('+819012345678');
+
+          const md = buildToolAgentMarkdownDossier({
+            tool,
+            title: rawTitle,
+            summary: rawSummary,
+            canonicalUrl,
+            siteUrl: 'https://fashiontalk.app',
+            studioHandle: 'maison_sakura',
+            studioName: 'Maison Sakura',
+            studioWhatsapp: 'javascript:evil()',
+          });
+          expect(md).toContain(canonicalUrl);
+          expect(md.toLowerCase()).not.toContain('javascript:');
+        },
+      ),
+      { numRuns: 80 },
+    );
+
+    const workerSrc = fs.readFileSync(path.join(repoRoot, 'worker/index.ts'), 'utf8');
+    const toolFnIdx = workerSrc.indexOf('const serveToolOgHtml = async');
+    expect(toolFnIdx).toBeGreaterThan(0);
+    const toolSlice = workerSrc.slice(toolFnIdx, toolFnIdx + 2000);
+    expect(toolSlice.indexOf('isAgentMarkdownRequest')).toBeGreaterThan(0);
+    expect(toolSlice.indexOf('isAgentMarkdownRequest')).toBeLessThan(
+      toolSlice.indexOf('cache.match(cacheKey)'),
     );
   });
 });

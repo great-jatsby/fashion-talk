@@ -28,6 +28,7 @@ import {
   exportCutSheetMarkdown,
   GradedSize,
 } from '../engine/cutSheetEngine';
+import { copyTextSafe } from '../engine/nativeShare';
 import {
   buildCombinedTechFlatSvg,
   buildGarmentPatternDxf,
@@ -84,8 +85,7 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
 
   const handleCopyMarkdown = async () => {
     const md = exportCutSheetMarkdown(design, sheet, locale);
-    try {
-      await navigator.clipboard.writeText(md);
+    if (await copyTextSafe(md)) {
       setCopiedKey('md');
       setTimeout(() => setCopiedKey(null), 1800);
       onNotify(
@@ -95,15 +95,14 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
           zh: '制版生产工艺单（Markdown）已复制，可直接发给打版师。',
         }),
       );
-    } catch {
+    } else {
       onNotify('Copy failed');
     }
   };
 
   const handleCopyJson = async () => {
     const json = buildAgentSpecJson(design);
-    try {
-      await navigator.clipboard.writeText(json);
+    if (await copyTextSafe(json)) {
       setCopiedKey('json');
       setTimeout(() => setCopiedKey(null), 1800);
       onNotify(
@@ -113,15 +112,14 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
           zh: '结构化服装 DNA JSON 已复制，可直接发给你的个人 AI。',
         }),
       );
-    } catch {
+    } else {
       onNotify('Copy failed');
     }
   };
 
   const handleCopyRfq = async (room: VerifiedSampleRoom) => {
     const rfq = buildSampleRoomRfqBrief(design, sheet, room, targetMoq, locale);
-    try {
-      await navigator.clipboard.writeText(rfq);
+    if (await copyTextSafe(rfq)) {
       setCopiedKey(room.id);
       setTimeout(() => setCopiedKey(null), 1800);
       onNotify(
@@ -131,7 +129,7 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
           zh: `已生成并复制发往「${room.cityZh}」的小单打版询价单（含 XS–XL 推码尺寸与单耗）！`,
         }),
       );
-    } catch {
+    } else {
       onNotify('Copy failed');
     }
   };

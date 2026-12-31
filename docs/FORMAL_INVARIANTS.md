@@ -424,3 +424,23 @@ Before proving universal invariants over arbitrary inputs $\Sigma^*$, formal bou
   2. `copyTextSafe(t)` never throws across missing or rejecting `navigator.clipboard` / headless environments.
   3. `saveCardDraftSafe(d, n)` evicts inline `customCoverDataUrl` $> 140\text{ KB}$ automatically, retries cleanly without `customCoverDataUrl` on `QuotaExceededError`, and `loadCardDraftSafe` losslessly restores sanitized studio drafts while returning `null` on corrupted JSON.
 - **Proof**: Verified via static control-flow ordering assertions on `worker/index.ts`, async totality tests on `copyTextSafe`, and 60-run `fast-check` storage/quota fault-injection suites in `I-61`. $\blacksquare$
+
+### Invariant I-62 — WhatsApp Country-Code Prefix Right-Zero Monoid Law & Non-Greedy NANP Area-Code Preservation (`Bug B68` / `C55`)
+- **Statement**: Let $f_p(x) = \text{replaceWhatsAppCountryPrefix}(x, p)$ for $p \in \text{WHATSAPP\_COUNTRY\_PREFIXES}$ and $x \in \Sigma^*$.
+  1. **Right-Zero Monoid Action**: $\forall x \in \Sigma^*,\, \forall p_1, p_2:\, f_{p_2}(f_{p_1}(x)) = f_{p_2}(x)$ (in particular, $f_p$ is idempotent: $f_p(f_p(x)) = f_p(x)$).
+  2. **Non-Greedy Area-Code & Bare E.164 Fidelity**: For any 10-digit NANP national number $d_{10}$, $f_p(\texttt{"+1"} \Vert d_{10}) = f_p(\texttt{"1"} \Vert d_{10}) = p \Vert \texttt{" "} \Vert d_{10}$ (never swallowing the 3-digit area code), and `formatWhatsAppInputValue` restores leading `'+'` on bare persisted E.164 digits.
+- **Proof**: `KNOWN_ITU_CALLING_CODES` matches longest-first (`852` before `86`, `1` as 1-digit NANP) across explicit `+/00` leaders and length-verified bare E.164 numbers ($|d| - |cc| = 10$ for $+1/+7$, $8$ for $+65$, $[8,10]$ for 3-digit $cc$, $[9,11]$ for 2-digit $cc$), producing `$p + " " + rest$` where `rest` never starts with `+` or `00`. $\blacksquare$
+
+### Invariant I-63 — Studio-Branded Buyer `/fit` Order Loop Bijection, Tool-Route Precedence & Zero Preset/Prop Leak (`Bugs B65, B69, B70, B72, B73` / `C51, C56, C57, C58`)
+- **Statement**:
+  1. `sanitizeStoreFitSpec` is idempotent over extended studio attribution fields `(studioHandle, studioName, studioWhatsapp)`, strips `< >` and control characters, restricts `studioWhatsapp` to E.164 $[0\text{–}9]^{7..15}$, satisfies $\text{parseStoreFitSpecFromSearch}(\text{buildStoreFitShareUrl}(s).\text{search}) = s$, and `resolveFaultTolerantRoute('/fit', search)` (as well as `/?view=fit&...`) resolves strictly to `{ kind: 'store-fit', spec: s }` without being hijacked by `?studio=` (`Bug B73` / `C58`), while `buildDirectBuyerDmFitKit` maps `shirt|hoodie|vest -> top` and `jacket -> blazer` (`Bug B72`).
+  2. `sanitizeCardOfferings` splits inner `[,|;]+` delimiters uniformly across string and array inputs so $\text{sanitizeCardOfferings}(S.\text{join}(\texttt{","})) = S$ (`Bug B65`).
+  3. Zero occurrences of `STUDIO_PREVIEW_PRESETS` (`Bug B69` contact leak) or duplicate `initialMarketingPreviewOpen` exist anywhere in `src/`, and `openShareablePreviewCard` preserves subtractive card defaults (`setCardMarketingPreviewIntent(false)`, `Bug B70`).
+- **Proof**: Verified across 100-run generative `fast-check` round-trips and full-tree static source verification in `I-63` and `I-64`. $\blacksquare$
+
+### Invariant I-64 — Codebase-Wide Resilient Clipboard Totality, Edge Tool AI Dossiers & Exact QR Pixel Partition (`Bugs B67, B71`)
+- **Statement**:
+  1. Across all non-test `.ts`/`.tsx` modules in `src/`, `src/engine/nativeShare.ts` is the unique call site of `navigator.clipboard.writeText`, guaranteeing DOM `<textarea>` fallback in locked mobile WebViews (`Bug B71`).
+  2. For every `boxSize` $\in [108, 360]\text{ px}$ and QR version $v \in [1, 14]$, $x_c = \text{round}((c + m)\Delta)$ partitions the QR span into contiguous, gap-free integer intervals $[x_c, x_{c+1})$ with $x_{c+1} - x_c \ge 1$ (`Bug B67`).
+  3. In `worker/index.ts`, `serveToolOgHtml` (`/fit`, `/duel`, `/twin`, `/capsule`) evaluates `isAgentMarkdownRequest` strictly prior to `caches.default.match` and injects XSS-escaped semantic `#ft-agent-readable-guide` HTML on browser responses.
+- **Proof**: Enforced on every test run via recursive AST/text scan of `src/`, 120-run integer partition assertions, and 80-run XSS/content-negotiation tests in `I-64`. $\blacksquare$

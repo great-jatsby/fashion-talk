@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   Loader2,
+  MessageCircle,
   Scissors,
   Share2,
   X,
@@ -15,6 +16,10 @@ import {
 import { ENV_CONFIG } from '../config/creator';
 import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
+import {
+  buildBuyerToStudioFitOrderWhatsAppUrl,
+  buildWhatsAppShareFitVerdictUrl,
+} from '../engine/callingCardKit';
 import { cmToFeetInches, formatBuildLabel } from '../engine/fitPhysics';
 import { copyTextSafe, shareOrDownloadViralCardPng } from '../engine/nativeShare';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
@@ -48,6 +53,7 @@ interface StoreFitVerdictModalProps {
   initialSpec?: StoreFitSpec | null;
   initialRawChartText?: string | null;
   onInspectLook: (look: FashionDesign) => void;
+  onOpenStudioCard?: (handle: string) => void;
   onOpenFitPassport?: () => void;
   onOpenBestieDuel?: (spec: { heightACm: number; heightBCm: number; category: StoreFitCategory; garmentLengthCm: number }) => void;
   onNotify: (msg: string) => void;
@@ -98,6 +104,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
   initialSpec,
   initialRawChartText,
   onInspectLook,
+  onOpenStudioCard,
   onOpenFitPassport,
   onOpenBestieDuel,
   onNotify,
@@ -208,6 +215,9 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
           usualSize,
           hasStretch,
           label: initialSpec?.label,
+          studioHandle: initialSpec?.studioHandle,
+          studioName: initialSpec?.studioName,
+          studioWhatsapp: initialSpec?.studioWhatsapp,
         },
         catalogLooks,
         locale,
@@ -231,6 +241,9 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       usualSize,
       hasStretch,
       initialSpec?.label,
+      initialSpec?.studioHandle,
+      initialSpec?.studioName,
+      initialSpec?.studioWhatsapp,
       catalogLooks,
       locale,
       siteOrigin,
@@ -999,6 +1012,76 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
           )}
         </div>
 
+        {/* Studio-Branded Buyer Order & Calling Card Concierge Bar (When opened via /fit?studio=...) */}
+        {(initialSpec?.studioHandle || initialSpec?.studioWhatsapp) && (() => {
+          const partnerName =
+            initialSpec?.studioName ||
+            (initialSpec?.studioHandle ? `@${initialSpec.studioHandle}` : 'Studio');
+          const studioOrderWaUrl = buildBuyerToStudioFitOrderWhatsAppUrl({
+            studioWhatsapp: initialSpec?.studioWhatsapp,
+            studioName: partnerName,
+            category,
+            garmentLengthCm,
+            viewerHeightCm,
+            usualSize,
+            decision: verdict.decision,
+            tailorTicket: verdict.tailorTicket,
+            fitShareUrl: verdict.shareUrl,
+            locale,
+          });
+          return (
+            <div className="p-3.5 rounded-2xl ft-card border border-[#1E7E48]/30 flex flex-wrap items-center justify-between gap-3 animate-page-enter">
+              <div className="space-y-0.5 min-w-0">
+                <span className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[#1E7E48]">
+                  {pick(locale, {
+                    en: 'STUDIO FIT CONCIERGE · PRE-QUALIFIED SIZE HANDOFF',
+                    es: 'CONCIERGE DE TALLA DEL ESTUDIO',
+                    zh: '工作室直达测码单 · 一键带身高尺码咨询下单',
+                  })}
+                </span>
+                <p className="text-xs font-semibold truncate">
+                  {partnerName}
+                  {initialSpec?.studioHandle ? ` (@${initialSpec.studioHandle})` : ''}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {studioOrderWaUrl && (
+                  <a
+                    href={studioOrderWaUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3.5 py-2 rounded-full bg-[#1E7E48] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {pick(locale, {
+                        en: `Send My ${viewerHeightCm}cm Fit on WhatsApp ↗`,
+                        es: `Enviar Mi Talla (${viewerHeightCm}cm) por WhatsApp ↗`,
+                        zh: `带 ${viewerHeightCm}cm 实测结果发 WhatsApp ↗`,
+                      })}
+                    </span>
+                  </a>
+                )}
+                {initialSpec?.studioHandle && onOpenStudioCard && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenStudioCard(initialSpec.studioHandle!)}
+                    className="px-3.5 py-2 rounded-full ft-pill text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>
+                      {pick(locale, {
+                        en: `View @${initialSpec.studioHandle} Card →`,
+                        es: `Ver @${initialSpec.studioHandle} →`,
+                        zh: `查看 @${initialSpec.studioHandle} 名片 →`,
+                      })}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Better-Fitting Indie Studio Alternatives */}
         {verdict.betterIndieMatches.length > 0 && (
           <div className="space-y-2">
@@ -1070,6 +1153,29 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
         {/* Viral Group-Chat & 4:5 Visual Verdict PNG Share Footer */}
         <div className="pt-2 border-t border-[var(--whisper-line)] flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={buildWhatsAppShareFitVerdictUrl({
+                shareUrl: verdict.shareUrl,
+                headline: verdict.headline,
+                garmentLengthCm,
+                viewerHeightCm,
+                usualSize,
+                locale,
+              })}
+              target="_blank"
+              rel="noreferrer"
+              className="px-4 py-2.5 rounded-full bg-[#1E7E48] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>
+                {pick(locale, {
+                  en: 'Send to WhatsApp',
+                  es: 'Enviar a WhatsApp',
+                  zh: '发到 WhatsApp',
+                })}
+              </span>
+            </a>
+
             <button
               type="button"
               onClick={() => void handleCopyShareLink()}

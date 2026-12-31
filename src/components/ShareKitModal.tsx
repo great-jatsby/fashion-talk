@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Code2, Columns2, Copy, Download, Link2, Share2, Wand2, X } from 'lucide-react';
 import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
+import { copyTextSafe } from '../engine/nativeShare';
 import { FashionDesign, Locale } from '../types/fashion';
 
 interface ShareKitModalProps {
@@ -57,12 +58,9 @@ export const ShareKitModal: React.FC<ShareKitModalProps> = ({
   ].join('\n');
 
   const copyItem = async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyTextSafe(text)) {
       setCopiedId(id);
       window.setTimeout(() => setCopiedId(null), 1800);
-    } catch {
-      // ignore
     }
   };
 

@@ -178,10 +178,7 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
             className="flex items-center gap-1.5 sm:gap-2 text-left group cursor-pointer shrink-0 ft-press"
             aria-label="Fashion Talk Home"
           >
-            <BrandMark
-              variant="bare"
-              className="w-[22px] h-[22px] sm:w-[25px] sm:h-[25px] transition-transform duration-300 group-hover:scale-[1.06]"
-            />
+            <BrandMark className="w-[22px] h-[22px] sm:w-[25px] sm:h-[25px] transition-transform duration-300 group-hover:scale-[1.06]" />
             <span
               className={`${
                 activeSubSpace ? 'hidden min-[480px]:inline-flex' : 'inline-flex'

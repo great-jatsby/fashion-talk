@@ -17,6 +17,7 @@ import {
 } from '../engine/aiPlaybookBuilder';
 import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
+import { copyTextSafe } from '../engine/nativeShare';
 import { FashionDesign, Locale } from '../types/fashion';
 
 interface AiPlaybookModalProps {
@@ -91,12 +92,9 @@ export const AiPlaybookModal: React.FC<AiPlaybookModalProps> = ({
   if (!open) return null;
 
   const copyBlock = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyTextSafe(text)) {
       setCopiedKey(key);
       window.setTimeout(() => setCopiedKey(null), 2000);
-    } catch {
-      // ignore
     }
   };
 

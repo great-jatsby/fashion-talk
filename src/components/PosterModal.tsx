@@ -11,6 +11,7 @@ import {
 import { CREATOR_CONFIG } from '../config/creator';
 import { t } from '../data/i18n';
 import { renderEditorialPoster } from '../engine/posterRenderer';
+import { copyTextSafe } from '../engine/nativeShare';
 import { buildSocialCaption, buildTechPackMarkdown } from '../engine/shareCodec';
 import { FashionDesign, Locale, PosterFormat, PosterTheme } from '../types/fashion';
 
@@ -97,12 +98,9 @@ export const PosterModal: React.FC<PosterModalProps> = ({
   };
 
   const handleCopyText = async (key: 'md' | 'caption', text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyTextSafe(text)) {
       setCopiedKey(key);
       window.setTimeout(() => setCopiedKey(null), 1800);
-    } catch {
-      // ignore
     }
   };
 

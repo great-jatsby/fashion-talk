@@ -55,12 +55,10 @@ interface StudioMarketingPreviewPanelProps {
   profile: DesignerProfile;
   looks: FashionDesign[];
   locale: Locale;
-  sessionToken?: string | null;
   isPreviewDraft: boolean;
   previewDraft?: StudioCardPreviewDraft | null;
   initialChannel?: MarketingPreviewChannel;
   roiSummary?: StudioFitRoiSummary | null;
-  onUpdatePreviewDraft?: (next: StudioCardPreviewDraft) => void;
   onClaimHandle?: () => void;
   onDownloadStoryCard: () => void;
   onInspectLook: (look: FashionDesign) => void;

@@ -17,8 +17,8 @@ import { ENV_CONFIG } from '../config/creator';
 import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import {
+  createCleanZeroTypingStudioDraft,
   derivePreviewHandle,
-  STUDIO_PREVIEW_PRESETS,
   StudioCardPreviewDraft,
 } from '../engine/cardPreviewCodec';
 import {
@@ -194,12 +194,22 @@ export const FitPassportModal: React.FC<FitPassportModalProps> = ({
     const cleanName = displayName.trim() || 'Atelier Twin';
     const handle = derivePreviewHandle(cleanName, `studio_${passport.heightCm}`);
     const topSlug = passport.topMatches[0]?.design.slug || 'ft-001-rain-night-trench';
-    onCreateCallingCardFromTaste({
-      ...STUDIO_PREVIEW_PRESETS[0].draft,
-      handle,
+    const craftId =
+      aesthetic === 'eastern'
+        ? 'eastern-atelier'
+        : aesthetic === 'linen'
+          ? 'linen-slow'
+          : 'tailoring';
+    const cleanDraft = createCleanZeroTypingStudioDraft({
       displayName: cleanName,
-      specialty: `${passport.archetypeTitle} · ${passport.idealGsmRange[0]}–${passport.idealGsmRange[1]}gsm`,
+      craftId,
+      locale,
       featuredLookSlug: topSlug,
+    });
+    onCreateCallingCardFromTaste({
+      ...cleanDraft,
+      handle,
+      specialty: `${passport.archetypeTitle} · ${passport.idealGsmRange[0]}–${passport.idealGsmRange[1]}gsm`,
     });
   };
 

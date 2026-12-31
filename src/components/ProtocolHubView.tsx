@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ENV_CONFIG } from '../config/creator';
 import { pick } from '../data/i18n';
+import { copyTextSafe } from '../engine/nativeShare';
 import { AuthSessionState, FashionDesign, Locale } from '../types/fashion';
 
 interface ProtocolHubViewProps {
@@ -143,12 +144,9 @@ export const ProtocolHubView: React.FC<ProtocolHubViewProps> = ({
   };
 
   const copySnippet = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyTextSafe(text)) {
       setCopiedKey(key);
       window.setTimeout(() => setCopiedKey(null), 1800);
-    } catch {
-      // ignore
     }
   };
 

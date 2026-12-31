@@ -316,6 +316,124 @@ export function formatWhatsAppDisplay(raw?: string | null): string | null {
   return digits ? `+${digits}` : null;
 }
 
+/**
+ * Formats a persisted or URL-hydrated WhatsApp value for `<input type="tel">` display,
+ * ensuring valid bare E.164 digits (`"819012345678"`) retain their leading `'+'` across reloads.
+ */
+export function formatWhatsAppInputValue(raw?: string | null): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('+')) return trimmed;
+  const digits = sanitizeWhatsAppDigits(trimmed);
+  return digits ? `+${digits}` : trimmed;
+}
+
+// Longest-first ITU calling codes so +1 never greedily eats area code (+1415...) and bare E.164 reloads strip cleanly
+const KNOWN_ITU_CALLING_CODES: readonly string[] = [
+  '852',
+  '853',
+  '886',
+  '971',
+  '966',
+  '351',
+  '353',
+  '86',
+  '81',
+  '82',
+  '65',
+  '66',
+  '64',
+  '63',
+  '62',
+  '61',
+  '60',
+  '55',
+  '54',
+  '52',
+  '49',
+  '48',
+  '47',
+  '46',
+  '45',
+  '44',
+  '43',
+  '41',
+  '39',
+  '34',
+  '33',
+  '32',
+  '31',
+  '27',
+  '91',
+  '90',
+  '7',
+  '1',
+] as const;
+
+/**
+ * Deterministic, idempotent WhatsApp country-code switcher (`Bug B68` / `C55` fix):
+ * - Satisfies the right-zero monoid law `replace(replace(x, p1), p2) === replace(x, p2)` across all prefixes.
+ * - Never greedily swallows US/Canada 3-digit area codes on `+14155552671` (`^\+\d{1,3}` bug).
+ * - Cleanly strips bare E.164 country codes on reloaded digits (`819012345678` -> `+33 9012345678`, never `+33 819012345678`).
+ */
+export function replaceWhatsAppCountryPrefix(
+  rawInput: string | undefined | null,
+  nextPrefixRaw: string,
+): string {
+  const prefixDigits = nextPrefixRaw.replace(/\D+/g, '').slice(0, 3) || '1';
+  const nextPrefix = `+${prefixDigits}`;
+  let cur = (rawInput || '').trim();
+  if (!cur) return nextPrefix;
+
+  const hasExplicitIntlLeader = /^(?:\+|00)/.test(cur);
+  if (hasExplicitIntlLeader) {
+    let guard = 0;
+    while (guard < 4 && /^(?:\+|00)/.test(cur)) {
+      guard++;
+      const afterPlus = cur.replace(/^(?:\+|00)\s*/, '');
+      const matchedCode = KNOWN_ITU_CALLING_CODES.find((code) => afterPlus.startsWith(code));
+      if (matchedCode) {
+        cur = afterPlus.slice(matchedCode.length).replace(/^[\s-]+/, '');
+      } else if (/^\d{1,3}(?:[\s-]|$)/.test(afterPlus)) {
+        cur = afterPlus.replace(/^\d{1,3}[\s-]*/, '');
+      } else {
+        cur = afterPlus;
+        break;
+      }
+    }
+    cur = cur.replace(/^[+\s-]+/, '').trim();
+    return cur ? `${nextPrefix} ${cur}` : nextPrefix;
+  }
+
+  // Bare string without leading '+' / '00': check if it is an already-normalized E.164 international string
+  const compactDigits = cur.replace(/\D+/g, '');
+  if (compactDigits.length >= 10 && compactDigits.length <= 15 && !compactDigits.startsWith('0')) {
+    const matchedCode = KNOWN_ITU_CALLING_CODES.find((code) => {
+      if (!compactDigits.startsWith(code)) return false;
+      const subLen = compactDigits.length - code.length;
+      if (code.length === 1) return subLen === 10; // NANP (+1) & +7 have exact 10-digit national numbers
+      if (code.length === 3) return subLen >= 8 && subLen <= 10; // +852 / +886 / +971
+      if (code === '65') return subLen === 8; // Singapore (+65) 8-digit subscriber
+      return subLen >= 9 && subLen <= 11; // +81 / +86 / +33 / +34 / +39 / +44 / +49 / +52
+    });
+    if (matchedCode) {
+      // Strip the matched country code digits from the front of `cur` (allowing spaces/hyphens)
+      let consumed = 0;
+      let idx = 0;
+      while (idx < cur.length && consumed < matchedCode.length) {
+        if (/\d/.test(cur[idx])) consumed++;
+        idx++;
+      }
+      const rest = cur.slice(idx).replace(/^[+\s-]+/, '').trim();
+      return rest ? `${nextPrefix} ${rest}` : nextPrefix;
+    }
+  }
+
+  const cleanLocal = cur.replace(/^[+\s-]+/, '').trim();
+  return cleanLocal ? `${nextPrefix} ${cleanLocal}` : nextPrefix;
+}
+
 export type BuyerUsualSize = 'XS' | 'S' | 'M' | 'L' | 'XL';
 
 export const CARD_VISITOR_HEIGHT_CHIPS = [155, 160, 165, 170, 175, 180] as const;
@@ -533,6 +651,120 @@ export function buildExternalAiPromoLaunchUrls(prompt: string): {
     claude: `https://claude.ai/new?q=${q}`,
     perplexity: `https://www.perplexity.ai/search?q=${q}`,
   };
+}
+
+export type BuyerFitQuickCategory = 'coat' | 'trench' | 'dress' | 'blazer' | 'top';
+
+export const BUYER_FIT_QUICK_LENGTHS_CM: Record<BuyerFitQuickCategory, readonly number[]> = {
+  coat: [98, 110, 118, 126],
+  trench: [96, 108, 116, 124],
+  dress: [88, 106, 118, 130],
+  blazer: [66, 72, 76, 82],
+  top: [52, 58, 64, 70],
+};
+
+/**
+ * Builds a studio-branded `/fit` link (`https://fashiontalk.app/fit?cat=...&cm=...&studio=...&sn=...&wa=...`)
+ * so independent studios without a website can send buyers a 2-second height-fit check in WhatsApp / IG DM
+ * that leads straight back to their studio's WhatsApp order chat & Calling Card!
+ */
+export function buildStudioBuyerFitCheckLink(opts: {
+  category: BuyerFitQuickCategory;
+  garmentLengthCm: number;
+  studioHandle: string;
+  studioName: string;
+  studioWhatsapp?: string;
+  pieceLabel?: string;
+  siteOrigin?: string;
+}): string {
+  const cleanSite = (opts.siteOrigin || 'https://fashiontalk.app').replace(/\/+$/, '');
+  const cm = Math.min(155, Math.max(36, Math.round(opts.garmentLengthCm || 118)));
+  const handle =
+    opts.studioHandle
+      .trim()
+      .toLowerCase()
+      .replace(/^@+/, '')
+      .replace(/[^a-z0-9_-]+/g, '_')
+      .slice(0, 24) || 'my_atelier';
+  const sp = new URLSearchParams();
+  sp.set('cat', opts.category);
+  sp.set('cm', String(cm));
+  sp.set('studio', handle);
+  const cleanName = opts.studioName.replace(/[\x00-\x1F\x7F<>]+/g, ' ').trim().slice(0, 42);
+  if (cleanName) sp.set('sn', cleanName);
+  const waDigits = sanitizeWhatsAppDigits(opts.studioWhatsapp);
+  if (waDigits) sp.set('wa', waDigits);
+  const cleanLabel = (opts.pieceLabel || '').replace(/[\r\n<>]+/g, '').trim().slice(0, 28);
+  if (cleanLabel) sp.set('n', cleanLabel);
+  return `${cleanSite}/fit?${sp.toString()}`;
+}
+
+/**
+ * Builds a 1-tap WhatsApp share link (`https://wa.me/?text=...`) for any shopper or stylist
+ * sharing a `/fit` garment proportion verdict with a friend, partner, or tailor.
+ */
+export function buildWhatsAppShareFitVerdictUrl(opts: {
+  shareUrl: string;
+  headline: string;
+  garmentLengthCm: number;
+  viewerHeightCm: number;
+  usualSize?: string;
+  locale: Locale;
+}): string {
+  const sizeTag = opts.usualSize ? ` · ${opts.usualSize}` : '';
+  const msg = pick(opts.locale, {
+    en: `${opts.headline} (${opts.garmentLengthCm}cm on ${opts.viewerHeightCm}cm${sizeTag})\nTest your height fit in 3s → ${opts.shareUrl}`,
+    es: `${opts.headline} (${opts.garmentLengthCm}cm en ${opts.viewerHeightCm}cm${sizeTag})\nPrueba tu estatura en 3s → ${opts.shareUrl}`,
+    zh: `${opts.headline}（衣长 ${opts.garmentLengthCm}cm · 身高 ${opts.viewerHeightCm}cm${sizeTag}）\n点开 3 秒测你的上身落点 👉 ${opts.shareUrl}`,
+  });
+  return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
+
+/**
+ * Builds the pre-qualified Buyer -> Studio WhatsApp order/alteration link inside `/fit`
+ * whenever a shopper tests a Studio-Branded Fit Link (`studioWhatsapp` present).
+ */
+export function buildBuyerToStudioFitOrderWhatsAppUrl(opts: {
+  studioWhatsapp?: string;
+  studioName: string;
+  category: string;
+  garmentLengthCm: number;
+  viewerHeightCm: number;
+  usualSize?: string;
+  decision: 'buy' | 'tailor' | 'skip';
+  tailorTicket?: string | null;
+  fitShareUrl: string;
+  locale: Locale;
+}): string | null {
+  const digits = sanitizeWhatsAppDigits(opts.studioWhatsapp);
+  if (!digits) return null;
+  const sizePart = opts.usualSize
+    ? pick(opts.locale, {
+        en: `, usual size ${opts.usualSize}`,
+        es: `, talla habitual ${opts.usualSize}`,
+        zh: `、平时穿 ${opts.usualSize} 码`,
+      })
+    : '';
+  const verdictPart =
+    opts.decision === 'buy'
+      ? pick(opts.locale, {
+          en: 'Clean Golden Fit (no hemming needed)',
+          es: 'Ajuste limpio sin arreglo',
+          zh: '衣长落点刚好（无需改短）',
+        })
+      : opts.tailorTicket ||
+        pick(opts.locale, {
+          en: 'Custom length alteration requested',
+          es: 'Consulta de ajuste de largo',
+          zh: '想咨询定制改短衣长',
+        });
+
+  const msg = pick(opts.locale, {
+    en: `Hi ${opts.studioName}, I checked my fit on your ${opts.garmentLengthCm}cm ${opts.category} (${opts.fitShareUrl}): I'm ${opts.viewerHeightCm}cm${sizePart} → ${verdictPart}. Is this available to order?`,
+    es: `Hola ${opts.studioName}, probé el ajuste de tu ${opts.category} de ${opts.garmentLengthCm}cm (${opts.fitShareUrl}): mido ${opts.viewerHeightCm}cm${sizePart} → ${verdictPart}. ¿Está disponible?`,
+    zh: `你好 ${opts.studioName}，我刚测了你们这件 ${opts.garmentLengthCm}cm ${opts.category} 的上身比例（${opts.fitShareUrl}）：我身高 ${opts.viewerHeightCm}cm${sizePart} → ${verdictPart}，请问可以下单或定制吗？`,
+  });
+  return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
 }
 
 /**

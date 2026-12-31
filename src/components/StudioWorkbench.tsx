@@ -38,6 +38,7 @@ import {
 } from '../engine/fitPhysics';
 import { computeGarmentDiff } from '../engine/garmentDiff';
 import { prefetchChunk } from '../engine/instantPrefetch';
+import { copyTextSafe } from '../engine/nativeShare';
 import type { AnatomyZoneId, GarmentAnatomyPin } from '../engine/garmentHotspots';
 import type { CuratedOutfitFormula } from '../engine/outfitComposer';
 import type { QuickstartTab } from '../engine/routeResolver';
@@ -514,8 +515,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
       `Primary Color: ${displayedLook.dna.palette[0]?.nameEn || ''} (${displayedLook.dna.palette[0]?.hex || ''})`,
       `Fabric: ${displayedLook.dna.fabrics[0]?.nameEn || displayedLook.dna.primaryTexture} (${displayedLook.dna.fabrics[0]?.weightGsm || 220}gsm)`,
     ].join('\n');
-    try {
-      await navigator.clipboard.writeText(promptText);
+    if (await copyTextSafe(promptText)) {
       onNotify(
         pick(locale, {
           en: 'AI render prompt copied — generate in your AI and press ⌘V here to compare!',
@@ -523,8 +523,6 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
           zh: '生图提示词已复制——用你的 AI 生成后，直接按 ⌘V 粘贴回来对比！',
         }),
       );
-    } catch {
-      // ignore
     }
   };
 
@@ -1714,15 +1712,16 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                           : promptModelTab === 'gpt'
                             ? critiqueReport.aiRenderPrompts.chatgptNanoBanana
                             : critiqueReport.aiRenderPrompts.jimengDoubaoZh;
-                      void navigator.clipboard.writeText(txt).then(() =>
+                      void copyTextSafe(txt).then((ok) => {
+                        if (!ok) return;
                         onNotify(
                           pick(locale, {
                             en: 'Image prompt copied — paste into your AI & press ⌘V here to compare!',
                             es: 'Prompt copiado para tu IA.',
                             zh: '生图提示词已复制——在你的 AI 出图后可直接 ⌘V 粘贴回来对比！',
                           }),
-                        ),
-                      );
+                        );
+                      });
                     }}
                     className="px-3 py-1 rounded-full ft-btn-primary text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
                   >

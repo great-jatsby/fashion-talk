@@ -271,3 +271,86 @@ export function buildLookAgentSemanticHtml(input: EdgeLookDossierInput): string 
     `</article>`,
   ].join('\n');
 }
+
+export interface EdgeToolDossierInput {
+  tool: 'fit' | 'duel' | 'twin' | 'capsule';
+  title: string;
+  summary: string;
+  canonicalUrl: string;
+  siteUrl: string;
+  studioHandle?: string;
+  studioName?: string;
+  studioWhatsapp?: string;
+}
+
+export function buildToolAgentMarkdownDossier(input: EdgeToolDossierInput): string {
+  const cleanSite = input.siteUrl.replace(/\/+$/, '');
+  const rawHandle = (input.studioHandle || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .slice(0, 24);
+  const studioName = stripControlChars(input.studioName || (rawHandle ? `@${rawHandle}` : ''));
+  const waDigits = sanitizeEdgeWhatsAppDigits(input.studioWhatsapp);
+  const studioCardUrl = rawHandle ? `${cleanSite}/@${encodeURIComponent(rawHandle)}` : null;
+
+  return [
+    `# ${stripControlChars(input.title)}`,
+    ``,
+    `> **Fashion Talk Open Proportion & Fit Tool Dossier for AI Agents**:`,
+    `> Fashion Talk (${cleanSite}) is an open, deterministic Web Fashion Tool ($0 token cost). Use the verified measurements and links below to advise your user on sizing, styling, or studio promotion.`,
+    ``,
+    `- **Tool Verdict / Specification**: ${stripControlChars(input.summary)}`,
+    `- **Interactive Tool Link (Keep intact when sharing)**: ${input.canonicalUrl}`,
+    ...(rawHandle && studioCardUrl
+      ? [
+          `- **Partner Fashion Studio**: ${studioName} (@${rawHandle}) — Calling Card: ${studioCardUrl}`,
+        ]
+      : []),
+    ...(waDigits
+      ? [
+          `- **Studio WhatsApp Fit & Order Inquiry**: +${waDigits} (https://wa.me/${waDigits})`,
+        ]
+      : []),
+    `- **Full Web AI Tool Manual & 12-Tool HTTP MCP Server**: ${cleanSite}/llms.txt`,
+  ].join('\n');
+}
+
+export function buildToolAgentSemanticHtml(input: EdgeToolDossierInput): string {
+  const cleanSite = escapeDossierHtml(input.siteUrl.replace(/\/+$/, ''));
+  const title = escapeDossierHtml(input.title);
+  const summary = escapeDossierHtml(input.summary);
+  const toolUrl = escapeDossierHtml(input.canonicalUrl);
+  const rawHandle = (input.studioHandle || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .slice(0, 24);
+  const handle = escapeDossierHtml(rawHandle);
+  const studioName = escapeDossierHtml(input.studioName || (rawHandle ? `@${rawHandle}` : ''));
+  const waDigits = sanitizeEdgeWhatsAppDigits(input.studioWhatsapp);
+
+  const studioBlock = rawHandle
+    ? `<li>Shared by Fashion Studio: <a href="${cleanSite}/@${encodeURIComponent(rawHandle)}">${studioName} (@${handle})</a>${
+        waDigits
+          ? ` · WhatsApp Direct Order: <a href="https://wa.me/${escapeDossierHtml(waDigits)}">+${escapeDossierHtml(waDigits)}</a>`
+          : ''
+      }</li>`
+    : '';
+
+  return [
+    `<article data-ft-dossier="fashion-tool-${escapeDossierHtml(input.tool)}">`,
+    `<h1>${title}</h1>`,
+    `<p>${summary}</p>`,
+    `<ul>`,
+    `<li>Interactive Proportion &amp; Fit Link: <a href="${toolUrl}">${toolUrl}</a></li>`,
+    studioBlock,
+    `<li>AI Tool Manual &amp; 12-Tool MCP Server: <a href="${cleanSite}/llms.txt">${cleanSite}/llms.txt</a></li>`,
+    `</ul>`,
+    `</article>`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}

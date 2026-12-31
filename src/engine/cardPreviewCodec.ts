@@ -10,11 +10,15 @@ import {
   Locale,
 } from '../types/fashion';
 import {
+  buildStudioBuyerFitCheckLink,
+  BuyerFitQuickCategory,
+  formatWhatsAppInputValue,
   isValidCallingCardMotif,
   isValidCallingCardTheme,
   sanitizeCardOfferings,
   sanitizeWhatsAppDigits,
 } from './callingCardKit';
+import { base64UrlToUtf8, utf8ToBase64Url } from './base64Url';
 
 /**
  * Stateless Shareable Calling Card & Marketing Preview Codec ($0 DB / Storage Cost):
@@ -266,109 +270,15 @@ export function createCleanZeroTypingStudioDraft(opts?: {
   };
 }
 
-export interface StudioArchetypePreset {
-  id: string;
-  badgeEn: string;
-  badgeEs: string;
-  badgeZh: string;
-  draft: StudioCardPreviewDraft;
-}
-
-export const STUDIO_PREVIEW_PRESETS: StudioArchetypePreset[] = [
-  {
-    id: 'neo-eastern-silk',
-    badgeEn: 'Neo-Eastern Silk',
-    badgeEs: 'Seda Oriental',
-    badgeZh: '新东方真丝风衣',
-    draft: {
-      handle: 'atelier_sora',
-      displayName: 'Atelier Sora',
-      specialty: 'Hand-Dyed Mulberry Silk & Petite Outerwear',
-      location: 'Kyoto · Shanghai',
-      bio: 'Architectural Song-collar outerwear and sheer organza layers proportion-graded for 155–178cm frames.',
-      cardTheme: 'linen',
-      avatarHex: '#1F3A3D',
-      featuredLookSlug: 'ft-001-rain-night-trench',
-      instagram: 'atelier_sora',
-      website: 'https://fashiontalk.app',
-      availableForWork: true,
-    },
-  },
-  {
-    id: 'minimal-tailoring',
-    badgeEn: 'Minimal Tailoring',
-    badgeEs: 'Sastrería Minimal',
-    badgeZh: '极简建筑西装',
-    draft: {
-      handle: 'maison_kawa',
-      displayName: 'Maison Kawa',
-      specialty: 'Sculpted Double-Faced Wool & Sharp Tailoring',
-      location: 'Milan · Seoul',
-      bio: 'Zero-shoulder-droop tailored blazers and fluid trousers with transparent GSM specs and custom sleeve alterations.',
-      cardTheme: 'ivory',
-      avatarHex: '#4B5257',
-      featuredLookSlug: 'ft-002-sculpted-oat-blazer',
-      instagram: 'maison_kawa',
-      availableForWork: true,
-    },
-  },
-  {
-    id: 'draped-organza',
-    badgeEn: 'Couture Pleats',
-    badgeEs: 'Plisado Couture',
-    badgeZh: '高定折纸压褶',
-    draft: {
-      handle: 'studio_vermilion',
-      displayName: 'Studio Vermilion',
-      specialty: 'Origami Micro-Pleats & Evening Silhouettes',
-      location: 'Paris · Madrid',
-      bio: 'Sculptural bias-cut evening dresses engineered for effortless movement and bespoke hem calibration.',
-      cardTheme: 'noir',
-      avatarHex: '#8F2429',
-      featuredLookSlug: 'ft-004-refracted-crimson-dress',
-      instagram: 'studio_vermilion',
-      availableForWork: true,
-    },
-  },
-  {
-    id: 'slow-linen-knit',
-    badgeEn: 'Slow Linen & Knit',
-    badgeEs: 'Lino y Punto',
-    badgeZh: '慢时尚亚麻针织',
-    draft: {
-      handle: 'nordic_loom',
-      displayName: 'Nordic Loom Studio',
-      specialty: 'Washed Belgian Linen & Botanical Ribbed Knits',
-      location: 'Copenhagen · Tokyo',
-      bio: 'Small-batch 15-piece seasonal capsules crafted in breathable natural fibers with zero deadstock waste.',
-      cardTheme: 'linen',
-      avatarHex: '#555E4A',
-      featuredLookSlug: 'ft-006-moonlight-linen-shirt',
-      instagram: 'nordic_loom',
-      availableForWork: true,
-    },
-  },
-];
-
-function utf8ToBase64Url(str: string): string {
-  const bytes = new TextEncoder().encode(str);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
-function base64UrlToUtf8(b64: string): string {
-  const normalized = b64.replace(/-/g, '+').replace(/_/g, '/');
-  const pad = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
-  const binary = atob(normalized + pad);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new TextDecoder().decode(bytes);
-}
+const CLEAN_FALLBACK_IDENTITY = {
+  handle: 'my_atelier',
+  displayName: 'Your Studio',
+  specialty: 'Independent Fashion Studio & Height-Fit Lookbook',
+  location: 'Paris',
+  bio: 'Contemporary independent garments measured to the exact centimeter with 150–190cm height-fit guidance and bespoke length alterations.',
+  avatarHex: '#1F3A3D',
+  featuredLookSlug: 'ft-001-rain-night-trench',
+} as const;
 
 /**
  * Derives a clean, valid, non-reserved 3–24 char studio handle from any brand name or `@handle` input.
@@ -401,20 +311,20 @@ export function derivePreviewHandle(rawInput: string, fallback = 'my_atelier'): 
 }
 
 export function sanitizePreviewDraft(input: Partial<StudioCardPreviewDraft>): StudioCardPreviewDraft {
-  const preset = STUDIO_PREVIEW_PRESETS[0].draft;
-  const displayName = (input.displayName || '').trim().slice(0, 48) || preset.displayName;
-  const handle = derivePreviewHandle(input.handle || displayName, preset.handle);
+  const fallback = CLEAN_FALLBACK_IDENTITY;
+  const displayName = (input.displayName || '').trim().slice(0, 48) || fallback.displayName;
+  const handle = derivePreviewHandle(input.handle || displayName, fallback.handle);
   const rawCraft = input.craftId?.trim().toLowerCase();
   const matchedCraft = rawCraft
     ? STUDIO_CRAFT_CHIPS.find((c) => c.id === rawCraft)
     : undefined;
-  const specialty = (input.specialty || '').trim().slice(0, 72) || preset.specialty;
-  const location = (input.location || '').trim().slice(0, 48) || preset.location;
+  const specialty = (input.specialty || '').trim().slice(0, 72) || fallback.specialty;
+  const location = (input.location || '').trim().slice(0, 48) || fallback.location;
   const bio = (input.bio || '')
     .replace(/\r\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-    .slice(0, 600) || preset.bio;
+    .slice(0, 600) || fallback.bio;
   const cardTheme: CallingCardTheme = isValidCallingCardTheme(input.cardTheme)
     ? input.cardTheme
     : 'linen';
@@ -431,9 +341,9 @@ export function sanitizePreviewDraft(input: Partial<StudioCardPreviewDraft>): St
   const avatarHex =
     input.avatarHex && /^#[0-9A-Fa-f]{6}$/.test(input.avatarHex.trim())
       ? input.avatarHex.trim().toUpperCase()
-      : preset.avatarHex;
+      : fallback.avatarHex;
   const knownLook = SEED_GALLERY.find((l) => l.slug === input.featuredLookSlug);
-  const featuredLookSlug = knownLook?.slug || preset.featuredLookSlug;
+  const featuredLookSlug = knownLook?.slug || fallback.featuredLookSlug;
   const whatsapp = sanitizeWhatsAppDigits(input.whatsapp);
   const instagram = input.instagram?.trim().replace(/^@+/, '').slice(0, 36) || undefined;
   const website =
@@ -816,21 +726,55 @@ export function buildShopifyCustomLiquidSnippet(
 
 /**
  * Zero-Website Buyer DM & Link-in-Bio Fit-Check Kit (for studios selling via Instagram DM, WhatsApp, WeChat, or TikTok).
+ * Generates a studio-branded `/fit` link carrying `@handle`, Studio Name, and WhatsApp order handoff!
  */
 export function buildDirectBuyerDmFitKit(
-  profile: Pick<DesignerProfile, 'handle' | 'displayName'>,
+  profile: Pick<DesignerProfile, 'handle' | 'displayName' | 'whatsapp'>,
   lookSlug = 'ft-001-rain-night-trench',
   siteOrigin = 'https://fashiontalk.app',
   locale: Locale = 'en',
-): { fitUrl: string; dmMessage: string } {
-  const cleanSite = siteOrigin.replace(/\/+$/, '');
-  const fitUrl = `${cleanSite}/embed/look/${encodeURIComponent(lookSlug)}`;
-  const dmMessage = pick(locale, {
-    en: `Before ordering from ${profile.displayName}, tap here to preview exact hem drop & proportion fit on your height (150–190cm) in 3 seconds → ${fitUrl}`,
-    es: `Antes de pedir en ${profile.displayName}, verifica en 3 segundos cómo queda el largo en tu estatura (150–190cm) → ${fitUrl}`,
-    zh: `下单 ${profile.displayName} 前，点此输入你的身高（150–190cm），3 秒实测衣长落点与上身比例（支持定制改短）👉 ${fitUrl}`,
+  pieceOverride?: {
+    category?: BuyerFitQuickCategory;
+    garmentLengthCm?: number;
+  },
+): { fitUrl: string; dmMessage: string; whatsappBroadcastUrl: string } {
+  const matchedSeed = SEED_GALLERY.find((l) => l.slug === lookSlug);
+  const rawCat = pieceOverride?.category ?? (matchedSeed?.dna.category as string | undefined);
+  const category: BuyerFitQuickCategory =
+    rawCat === 'trench' || rawCat === 'dress' || rawCat === 'blazer' || rawCat === 'top'
+      ? rawCat
+      : rawCat === 'shirt' || rawCat === 'hoodie' || rawCat === 'vest'
+        ? 'top'
+        : rawCat === 'jacket'
+          ? 'blazer'
+          : 'coat';
+  const defaultCm =
+    category === 'blazer'
+      ? 72
+      : category === 'top'
+        ? 60
+        : category === 'dress'
+          ? 118
+          : 116;
+  const cm = pieceOverride?.garmentLengthCm ?? defaultCm;
+  const fitUrl = buildStudioBuyerFitCheckLink({
+    category,
+    garmentLengthCm: cm,
+    studioHandle: profile.handle,
+    studioName: profile.displayName,
+    studioWhatsapp: profile.whatsapp ? formatWhatsAppInputValue(profile.whatsapp) : undefined,
+    siteOrigin,
   });
-  return { fitUrl, dmMessage };
+  const dmMessage = pick(locale, {
+    en: `Before ordering our ${cm}cm ${category} from ${profile.displayName}, tap here to preview exact hem drop on your height (150–190cm) & message us your size in 1 click → ${fitUrl}`,
+    es: `Antes de pedir nuestro ${category} (${cm}cm) en ${profile.displayName}, comprueba cómo queda en tu estatura (150–190cm) en 3s → ${fitUrl}`,
+    zh: `下单 ${profile.displayName} 这件 ${cm}cm 款式前，点此点选你的身高（150–190cm），3 秒看清衣长落点并一键带尺码发 WhatsApp 给我们 👉 ${fitUrl}`,
+  });
+  return {
+    fitUrl,
+    dmMessage,
+    whatsappBroadcastUrl: `https://wa.me/?text=${encodeURIComponent(dmMessage)}`,
+  };
 }
 
 /**

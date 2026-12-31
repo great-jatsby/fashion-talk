@@ -10,6 +10,7 @@ import {
   formatBuildLabel,
   formatHeight,
 } from '../engine/fitPhysics';
+import { copyTextSafe } from '../engine/nativeShare';
 import { FashionDesign, Locale, UserFitProfile } from '../types/fashion';
 
 interface BespokeSpecModalProps {
@@ -76,12 +77,9 @@ export const BespokeSpecModal: React.FC<BespokeSpecModalProps> = ({
   };
 
   const handleCopySpec = async () => {
-    try {
-      await navigator.clipboard.writeText(specSummary);
+    if (await copyTextSafe(specSummary)) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // ignore
     }
   };
 

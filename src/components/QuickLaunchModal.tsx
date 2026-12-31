@@ -35,10 +35,14 @@ import {
   buildWhatsAppDirectChatUrl,
   buildWhatsAppShareCardUrl,
   buildXShareCardUrl,
+  BUYER_FIT_QUICK_LENGTHS_CM,
+  BuyerFitQuickCategory,
   CALLING_CARD_MOTIFS,
   CALLING_CARD_THEME_ORDER,
   CALLING_CARD_THEMES,
   formatWhatsAppDisplay,
+  formatWhatsAppInputValue,
+  replaceWhatsAppCountryPrefix,
   resolveOfferingLabel,
   sanitizeCardOfferings,
   STUDIO_HIGHLIGHT_BADGES,
@@ -160,6 +164,8 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
   const [showCustomCityInput, setShowCustomCityInput] = useState<boolean>(false);
   const [showBioEditor, setShowBioEditor] = useState<boolean>(false);
   const [showQrPass, setShowQrPass] = useState<boolean>(false);
+  const [buyerFitCat, setBuyerFitCat] = useState<BuyerFitQuickCategory>('dress');
+  const [buyerFitCm, setBuyerFitCm] = useState<number>(118);
   const [uploadingPhoto, setUploadingPhoto] = useState<boolean>(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -184,9 +190,15 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
       };
     }
     if (persistedInit?.draft) {
+      const hydrated = {
+        ...persistedInit.draft,
+        ...(persistedInit.draft.whatsapp
+          ? { whatsapp: formatWhatsAppInputValue(persistedInit.draft.whatsapp) }
+          : {}),
+      };
       return initialLookSlug
-        ? { ...persistedInit.draft, featuredLookSlug: initialLookSlug }
-        : persistedInit.draft;
+        ? { ...hydrated, featuredLookSlug: initialLookSlug }
+        : hydrated;
     }
     return createCleanZeroTypingStudioDraft({
       displayName: '',
@@ -322,12 +334,13 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
   const dmFitKit = useMemo(
     () =>
       buildDirectBuyerDmFitKit(
-        { handle: draft.handle, displayName: draft.displayName },
+        { handle: draft.handle, displayName: draft.displayName, whatsapp: draft.whatsapp },
         featuredLook.slug,
         origin,
         locale,
+        { category: buyerFitCat, garmentLengthCm: buyerFitCm },
       ),
-    [draft.handle, draft.displayName, featuredLook.slug, origin, locale],
+    [draft.handle, draft.displayName, draft.whatsapp, featuredLook.slug, origin, locale, buyerFitCat, buyerFitCm],
   );
 
   if (!open) return null;
@@ -442,14 +455,10 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
   };
 
   const applyWhatsAppPrefix = (prefix: string) => {
-    setDraft((prev) => {
-      const cur = (prev.whatsapp || '').trim();
-      const stripped = cur.replace(/^\+\d{1,3}\s*/, '');
-      return {
-        ...prev,
-        whatsapp: `${prefix} ${stripped}`.trim(),
-      };
-    });
+    setDraft((prev) => ({
+      ...prev,
+      whatsapp: replaceWhatsAppCountryPrefix(prev.whatsapp, prefix),
+    }));
   };
 
   const handleLocalCoverUpload = async (file?: File) => {
@@ -1324,6 +1333,69 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                       : pick(locale, { en: 'Copy Buyer WhatsApp/DM Fit Link', es: 'Copiar Enlace de Talla DM', zh: '复制发给买家的防退货测码链接' })}
                   </span>
                 </button>
+              </div>
+
+              {/* 2-Tap No-Website Buyer Fit-Check Link Generator (Studio-Branded /fit?studio=...) */}
+              <div className="p-3.5 rounded-2xl ft-wash space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold">
+                    {pick(locale, {
+                      en: '2-Tap Buyer Size-Check Link (Sell in WhatsApp / IG DM with Zero Returns):',
+                      es: 'Enlace de Talla para Compradores en 2 Toques (WhatsApp / IG DM):',
+                      zh: '免建站卖货神器：2 步生成发给买家的专属身高测码链接（测完直跳你的 WhatsApp）：',
+                    })}
+                  </span>
+                  <span className="font-mono-tech text-[10.5px] ft-muted truncate max-w-full">
+                    {dmFitKit.fitUrl}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {(
+                    [
+                      { id: 'coat' as const, en: 'Coat', es: 'Abrigo', zh: '大衣' },
+                      { id: 'dress' as const, en: 'Dress', es: 'Vestido', zh: '连衣裙' },
+                      { id: 'trench' as const, en: 'Trench', es: 'Gabardina', zh: '风衣' },
+                      { id: 'blazer' as const, en: 'Blazer', es: 'Blazer', zh: '西装' },
+                      { id: 'top' as const, en: 'Top', es: 'Top', zh: '上衣' },
+                    ] as const
+                  ).map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setBuyerFitCat(c.id);
+                        setBuyerFitCm(BUYER_FIT_QUICK_LENGTHS_CM[c.id][2]);
+                      }}
+                      className={`px-2.5 py-0.5 rounded-full cursor-pointer ${
+                        buyerFitCat === c.id ? 'ft-btn-primary font-medium' : 'ft-card ft-secondary'
+                      }`}
+                    >
+                      {pick(locale, { en: c.en, es: c.es, zh: c.zh })}
+                    </button>
+                  ))}
+                  <span className="opacity-30 mx-0.5">|</span>
+                  {BUYER_FIT_QUICK_LENGTHS_CM[buyerFitCat].map((cm) => (
+                    <button
+                      key={cm}
+                      type="button"
+                      onClick={() => setBuyerFitCm(cm)}
+                      className={`px-2 py-0.5 rounded-full font-mono-tech cursor-pointer ${
+                        buyerFitCm === cm ? 'ft-pill-active font-semibold' : 'ft-card ft-secondary'
+                      }`}
+                    >
+                      {cm}cm
+                    </button>
+                  ))}
+                  <a
+                    href={dmFitKit.whatsappBroadcastUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1 rounded-full bg-[#1E7E48] text-white font-semibold inline-flex items-center gap-1 ml-auto"
+                  >
+                    <MessageCircle className="w-3 h-3" />
+                    <span>{pick(locale, { en: 'Send Fit Link', es: 'Enviar WhatsApp', zh: '发 WhatsApp' })}</span>
+                  </a>
+                </div>
               </div>
               <div className="p-3.5 rounded-2xl ft-wash space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">

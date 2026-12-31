@@ -24,6 +24,7 @@ import { pick } from '../data/i18n';
 import { PROVIDER_PRESETS, testByokConnection } from '../engine/byokClient';
 import { buildCursorOneClickMcpDeepLink } from '../engine/cardPreviewCodec';
 import { createAgentTokenInConvex, revokeAgentTokenInConvex } from '../engine/convexBridge';
+import { copyTextSafe } from '../engine/nativeShare';
 import { AuthSessionState, BYOKConfig, Locale } from '../types/fashion';
 
 interface AgentDrawerProps {
@@ -160,12 +161,9 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
   };
 
   const copyText = async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyTextSafe(text)) {
       setCopiedKey(id);
       window.setTimeout(() => setCopiedKey(null), 2000);
-    } catch {
-      // ignore
     }
   };
 

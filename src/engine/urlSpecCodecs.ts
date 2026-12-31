@@ -7,6 +7,7 @@
  */
 
 import { BodyBuild } from '../types/fashion';
+import { base64UrlToUtf8 } from './base64Url';
 import type { ClimateCondition } from './climateStylist';
 
 export type PassportAesthetic = 'eastern' | 'tailoring' | 'architectural' | 'linen';
@@ -37,6 +38,9 @@ export interface StoreFitSpec {
   usualSize?: UsualSizeCode;
   hasStretch: boolean;
   label?: string;
+  studioHandle?: string;
+  studioName?: string;
+  studioWhatsapp?: string;
 }
 
 export interface CapsuleSpec {
@@ -244,6 +248,35 @@ export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
     .slice(0, 28)
     .trim();
 
+  const cleanStudioHandleRaw = (raw.studioHandle || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24)
+    .replace(/^_+|_+$/g, '');
+  const studioHandle = cleanStudioHandleRaw.length >= 2 ? cleanStudioHandleRaw : undefined;
+
+  const studioName =
+    (raw.studioName || '')
+      .replace(/[\x00-\x1F\x7F<>]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 42)
+      .trim() || undefined;
+
+  const waDigits = (raw.studioWhatsapp || '')
+    .trim()
+    .replace(/^https?:\/\/(?:api\.whatsapp\.com\/send\?phone=|wa\.me\/)/i, '')
+    .split(/[?&/#]/)[0]
+    .replace(/\D+/g, '')
+    .replace(/^00+/, '');
+  const studioWhatsapp =
+    waDigits.length >= 7 && waDigits.length <= 15 ? waDigits : undefined;
+
   return {
     category,
     garmentLengthCm,
@@ -260,6 +293,9 @@ export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
     ...(usualSize !== undefined ? { usualSize } : {}),
     hasStretch: Boolean(raw.hasStretch),
     label: cleanLabel || undefined,
+    ...(studioHandle ? { studioHandle } : {}),
+    ...(studioName ? { studioName } : {}),
+    ...(studioWhatsapp ? { studioWhatsapp } : {}),
   };
 }
 
@@ -285,6 +321,9 @@ export function buildStoreFitShareUrl(
   if (s.viewerHipCm !== undefined) sp.set('vh', String(s.viewerHipCm));
   if (s.usualSize !== undefined) sp.set('us', s.usualSize);
   if (s.label) sp.set('n', s.label);
+  if (s.studioHandle) sp.set('studio', s.studioHandle);
+  if (s.studioName) sp.set('sn', s.studioName);
+  if (s.studioWhatsapp) sp.set('wa', s.studioWhatsapp);
   return `${base}/fit?${sp.toString()}`;
 }
 
@@ -309,7 +348,10 @@ export function parseStoreFitSpecFromSearch(search: string): StoreFitSpec | null
     viewerHipCm: sp.get('vh') ? Number(sp.get('vh')) : undefined,
     usualSize: (sp.get('us') as UsualSizeCode | null) ?? undefined,
     hasStretch: sp.get('st') === '1',
-    label: sp.get('n') ?? undefined,
+    label: sp.get('n') ?? sp.get('title') ?? undefined,
+    studioHandle: sp.get('studio') ?? undefined,
+    studioName: sp.get('sn') ?? undefined,
+    studioWhatsapp: sp.get('wa') ?? undefined,
   });
 }
 
@@ -394,8 +436,7 @@ export function parseCapsuleSpecFromSearch(search: string): CapsuleSpec | null {
 
 // ---------------------------------------------------------------------------
 // 4. Zero-Dependency Calling Card Preview Token Handle Reader (`?c=<b64url>`)
-//    Avoids pulling `SEED_GALLERY` (35 KB) & `STUDIO_PREVIEW_PRESETS` (12 KB)
-//    into the critical first-paint router bundle.
+//    Avoids pulling `SEED_GALLERY` (35 KB) into the critical first-paint router bundle.
 // ---------------------------------------------------------------------------
 
 export function peekCardPreviewHandle(token?: string | null): string | null {
@@ -403,14 +444,7 @@ export function peekCardPreviewHandle(token?: string | null): string | null {
   const trimmed = token.trim();
   if (!trimmed || trimmed.length > 2400) return null;
   try {
-    const normalized = trimmed.replace(/-/g, '+').replace(/_/g, '/');
-    const pad = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
-    const binary = atob(normalized + pad);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    const raw = new TextDecoder().decode(bytes);
+    const raw = base64UrlToUtf8(trimmed);
     const parsed = JSON.parse(raw) as { v?: number; h?: string; n?: string } | null;
     if (!parsed || parsed.v !== 1 || typeof parsed.n !== 'string') return null;
     const candidate = (parsed.h || parsed.n || '')
@@ -423,7 +457,7 @@ export function peekCardPreviewHandle(token?: string | null): string | null {
       .replace(/^_+|_+$/g, '')
       .slice(0, 24)
       .replace(/^_+|_+$/g, '');
-    if (!candidate) return 'atelier_sora';
+    if (!candidate) return 'my_atelier';
     return candidate.length < 3 ? `${candidate}_atelier`.slice(0, 24) : candidate;
   } catch {
     return null;

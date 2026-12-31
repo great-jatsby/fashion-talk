@@ -4,6 +4,8 @@ import {
   buildLookAgentSemanticHtml,
   buildStudioAgentMarkdownDossier,
   buildStudioAgentSemanticHtml,
+  buildToolAgentMarkdownDossier,
+  buildToolAgentSemanticHtml,
   isAgentMarkdownRequest,
   sanitizeEdgeInstagramHandle,
   sanitizeEdgeOfferings,
@@ -1083,13 +1085,48 @@ export default {
       });
     }
 
-    // Sub-2ms Edge-Cached Public Tool HTML Rewriter (strips unneeded Explore hero preload & SWR-caches OG HTML)
+    // Sub-2ms Edge-Cached Public Tool HTML Rewriter + Cache-Safe AI Markdown/Semantic Dossiers
     const serveToolOgHtml = async (meta: {
+      tool: 'fit' | 'duel' | 'twin' | 'capsule';
       ogTitle: string;
       ogDesc: string;
       ogImg: string;
       ogUrl: string;
+      studioHandle?: string;
+      studioName?: string;
+      studioWhatsapp?: string;
     }): Promise<Response> => {
+      // Cache-Safety Invariant (I-61 / I-64): Evaluate Markdown negotiation BEFORE HTML cache lookup!
+      const wantsToolMd = isAgentMarkdownRequest(url, request.headers.get('Accept'));
+      if (wantsToolMd) {
+        const cleanSp = new URLSearchParams(url.searchParams);
+        cleanSp.delete('format');
+        cleanSp.delete('ai');
+        const cleanUrl = `${siteUrl}${url.pathname}${cleanSp.toString() ? `?${cleanSp.toString()}` : ''}`;
+        const mdBody = buildToolAgentMarkdownDossier({
+          tool: meta.tool,
+          title: meta.ogTitle,
+          summary: meta.ogDesc,
+          canonicalUrl: cleanUrl,
+          siteUrl,
+          studioHandle: meta.studioHandle,
+          studioName: meta.studioName,
+          studioWhatsapp: meta.studioWhatsapp,
+        });
+        return withSecurityHeaders(
+          new Response(mdBody, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/markdown; charset=utf-8',
+              'Cache-Control': 'public, max-age=120',
+              'Access-Control-Allow-Origin': '*',
+              Vary: 'Accept',
+            },
+          }),
+          appEnv,
+        );
+      }
+
       const cache = typeof caches !== 'undefined' ? caches.default : null;
       const cacheKey = cache && request.method === 'GET' ? new Request(request.url, { method: 'GET' }) : null;
       if (cache && cacheKey) {
@@ -1099,8 +1136,23 @@ export default {
       const indexRes = await env.ASSETS.fetch(
         new Request(new URL('/', url.origin), { method: 'GET', headers: request.headers }),
       );
+      const toolDossierHtml = buildToolAgentSemanticHtml({
+        tool: meta.tool,
+        title: meta.ogTitle,
+        summary: meta.ogDesc,
+        canonicalUrl: meta.ogUrl,
+        siteUrl,
+        studioHandle: meta.studioHandle,
+        studioName: meta.studioName,
+        studioWhatsapp: meta.studioWhatsapp,
+      });
       const rewritten = new HTMLRewriter()
         .on('link[rel="preload"][as="image"]', { element(el) { el.remove(); } })
+        .on('#ft-agent-readable-guide', {
+          element(el) {
+            el.setInnerContent(toolDossierHtml, { html: true });
+          },
+        })
         .on('title', { element(el) { el.setInnerContent(meta.ogTitle); } })
         .on('meta[property="og:title"]', { element(el) { el.setAttribute('content', escapeAttr(meta.ogTitle)); } })
         .on('meta[property="og:description"]', { element(el) { el.setAttribute('content', escapeAttr(meta.ogDesc)); } })
@@ -1120,6 +1172,7 @@ export default {
 
       const headers = new Headers(rewritten.headers);
       headers.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
+      headers.set('Vary', 'Accept');
       const cacheable = new Response(rewritten.body, {
         status: rewritten.status,
         statusText: rewritten.statusText,
@@ -1153,6 +1206,7 @@ export default {
       const rawC = Number(url.searchParams.get('c') || '14');
       const tempC = Math.min(36, Math.max(-5, Number.isFinite(rawC) ? Math.round(rawC) : 14));
       return serveToolOgHtml({
+        tool: 'capsule',
         ogTitle: `${h}cm · ${cityLabel} ${tempC}°C 3-Piece Height-Verified Capsule · FASHION TALK`,
         ogDesc: `No-drag verified 3-piece indie wardrobe layered for ${tempC}°C in ${cityLabel} on a ${h}cm frame ($0 AI tokens).`,
         ogImg: `${siteUrl}/api/og/capsule.svg${url.search}`,
@@ -1175,6 +1229,7 @@ export default {
       const cm = Math.min(155, Math.max(36, Number.isFinite(rawCm) ? Math.round(rawCm) : 118));
       const diff = Math.abs(Math.round(hA * 0.815 - cm) - Math.round(hB * 0.815 - cm));
       return serveToolOgHtml({
+        tool: 'duel',
         ogTitle: `${hA}cm vs ${hB}cm in a ${cm}cm ${cat.toUpperCase()} (${diff}cm Hem Shift) · FASHION TALK`,
         ogDesc: `Compare how the exact same ${cm}cm ${cat} lands on ${hA}cm vs ${hB}cm frames — tap to plug in your own height in 3 seconds ($0 AI tokens).`,
         ogImg: `${siteUrl}/api/og/duel.svg${url.search}`,
@@ -1195,11 +1250,19 @@ export default {
       const h = Math.min(205, Math.max(145, Number.isFinite(rawH) ? Math.round(rawH) : 162));
       const buyerSpan = h * 0.815;
       const clearance = Math.round(buyerSpan - cm);
+      const studioHandle = (url.searchParams.get('studio') || '').trim().slice(0, 24) || undefined;
+      const studioName = (url.searchParams.get('sn') || '').trim().slice(0, 42) || undefined;
+      const studioWa = sanitizeEdgeWhatsAppDigits(url.searchParams.get('wa'));
+      const studioPrefix = studioName ? `${studioName} · ` : studioHandle ? `@${studioHandle} · ` : '';
       return serveToolOgHtml({
-        ogTitle: `${cm}cm ${cat.toUpperCase()} on ${h}cm Height (${clearance >= 0 ? `${clearance}cm above floor` : `Drags ${Math.abs(clearance)}cm`}) · FASHION TALK`,
-        ogDesc: `Paste any store size-chart line or test how this ${cm}cm ${cat} lands on your exact height in 3 seconds ($0 AI tokens).`,
+        tool: 'fit',
+        ogTitle: `${studioPrefix}${cm}cm ${cat.toUpperCase()} on ${h}cm Height (${clearance >= 0 ? `${clearance}cm above floor` : `Drags ${Math.abs(clearance)}cm`}) · FASHION TALK`,
+        ogDesc: `Test how this ${cm}cm ${cat}${studioName ? ` by ${studioName}` : ''} lands on your exact height (150–190cm) in 3 seconds ($0 AI tokens).`,
         ogImg: `${siteUrl}/api/og/fit.svg${url.search}`,
         ogUrl: `${siteUrl}${url.pathname}${url.search}`,
+        studioHandle,
+        studioName,
+        studioWhatsapp: studioWa,
       });
     }
 
@@ -1218,6 +1281,7 @@ export default {
       const maxiCeil = Math.max(midiMax + 12, Math.floor(span * 0.92));
       const name = (url.searchParams.get('n') || '').trim().slice(0, 20);
       return serveToolOgHtml({
+        tool: 'twin',
         ogTitle: name
           ? `${name} (${h} cm) · Golden Coat Length Passport · FASHION TALK`
           : `${h} cm Golden Garment Length Passport · FASHION TALK`,

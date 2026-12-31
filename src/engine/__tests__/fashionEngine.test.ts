@@ -1240,7 +1240,7 @@ describe('Visual Director & Zero-Backend Share Codecs', () => {
       'https://staging.fashiontalk.app',
       'zh',
     );
-    expect(dmKit.fitUrl).toBe('https://staging.fashiontalk.app/embed/look/ft-006-moonlight-linen-shirt');
+    expect(dmKit.fitUrl).toContain('https://staging.fashiontalk.app/fit?cat=top&cm=60&studio=cloud_loom');
     expect(dmKit.dmMessage).toContain('云织工坊 Cloud Loom');
 
     const launchPost = buildStudioMarketingLaunchPost(profile, previewUrl, 'en');

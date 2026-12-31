@@ -17,6 +17,7 @@ import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import { removeGarmentBackgroundClientSide } from '../engine/garmentCutout';
 import { optimizeStudioPhotoFile } from '../engine/imageOptimizer';
+import { copyTextSafe } from '../engine/nativeShare';
 import {
   buildVirtualTryOnPromptPack,
   computeTryOnOverlayGeometry,
@@ -509,7 +510,8 @@ export const VirtualTryOnModal: React.FC<VirtualTryOnModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard.writeText(promptPack).then(() => {
+                      void copyTextSafe(promptPack).then((ok) => {
+                        if (!ok) return;
                         setCopiedPrompt(true);
                         setTimeout(() => setCopiedPrompt(false), 1800);
                         onNotify(

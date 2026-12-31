@@ -2,7 +2,6 @@ import React, { useId } from 'react';
 
 interface BrandMarkProps {
   className?: string;
-  variant?: 'bare' | 'badge';
 }
 
 /**

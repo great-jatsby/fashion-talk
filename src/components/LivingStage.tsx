@@ -1182,12 +1182,20 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                   type="button"
                   onClick={() => {
                     const targetHandle = omniboxIntent.handle;
+                    const prettyName = targetHandle
+                      .split(/[_-]+/)
+                      .filter(Boolean)
+                      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+                      .join(' ');
                     void import('../engine/cardPreviewCodec').then(
-                      ({ STUDIO_PREVIEW_PRESETS }) => {
+                      ({ createCleanZeroTypingStudioDraft }) => {
+                        const cleanDraft = createCleanZeroTypingStudioDraft({
+                          displayName: prettyName || `@${targetHandle}`,
+                          locale,
+                        });
                         onOpenPreviewCard({
-                          ...STUDIO_PREVIEW_PRESETS[0].draft,
+                          ...cleanDraft,
                           handle: targetHandle,
-                          displayName: `@${targetHandle}`,
                         });
                       },
                     );

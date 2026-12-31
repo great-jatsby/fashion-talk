@@ -26,6 +26,7 @@ import {
   resolveMicroBatchForDesign,
 } from '../engine/microBatchEngine';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
+import { copyTextSafe } from '../engine/nativeShare';
 import {
   BodyBuild,
   FashionDesign,
@@ -175,8 +176,7 @@ export const MicroBatchModal: React.FC<MicroBatchModalProps> = ({
   };
 
   const handleCopyCutOrder = async () => {
-    try {
-      await navigator.clipboard.writeText(resolved.factoryCutManifestText);
+    if (await copyTextSafe(resolved.factoryCutManifestText)) {
       setCopiedManifest(true);
       window.setTimeout(() => setCopiedManifest(false), 1800);
       onNotify(
@@ -186,8 +186,6 @@ export const MicroBatchModal: React.FC<MicroBatchModalProps> = ({
           zh: '零库存样衣房排料裁剪总单（含各身高衣长分档与总米数）已复制！',
         }),
       );
-    } catch {
-      // ignore
     }
   };
 

@@ -42,6 +42,8 @@ import {
   buildStudioVCard,
   buildWhatsAppDirectChatUrl,
   buildWhatsAppShareCardUrl,
+  BUYER_FIT_QUICK_LENGTHS_CM,
+  BuyerFitQuickCategory,
   BuyerUsualSize,
   CALLING_CARD_MOTIFS,
   CALLING_CARD_THEME_ORDER,
@@ -51,12 +53,14 @@ import {
   computeCardVisitorFitHint,
   extractStudioSignaturePalette,
   formatWhatsAppDisplay,
+  replaceWhatsAppCountryPrefix,
   resolveOfferingLabel,
   sanitizeCardOfferings,
   STUDIO_HIGHLIGHT_BADGES,
 } from '../engine/callingCardKit';
 import {
   buildCompactCardShareUrl,
+  buildDirectBuyerDmFitKit,
   composeZeroTypingStudioCopy,
   createCleanZeroTypingStudioDraft,
   derivePreviewHandle,
@@ -113,7 +117,6 @@ interface DesignerCardViewProps {
   initialEdit?: boolean;
   initialStoreKitOpen?: boolean;
   initialPreviewDraft?: StudioCardPreviewDraft | null;
-  initialMarketingPreviewOpen?: boolean;
   onBack: () => void;
   onInspectLook: (look: FashionDesign) => void;
   onRemixLook: (look: FashionDesign) => void;
@@ -158,7 +161,6 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   initialEdit = false,
   initialStoreKitOpen = false,
   initialPreviewDraft = null,
-  initialMarketingPreviewOpen = false,
   onBack,
   onInspectLook,
   onRemixLook,
@@ -197,6 +199,9 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   const [downloadingCard, setDownloadingCard] = useState(false);
   const [showQrPass, setShowQrPass] = useState(false);
   const [aiPromoKitOpen, setAiPromoKitOpen] = useState(false);
+  const [buyerFitLinkOpen, setBuyerFitLinkOpen] = useState(false);
+  const [buyerFitCat, setBuyerFitCat] = useState<BuyerFitQuickCategory>('coat');
+  const [buyerFitCm, setBuyerFitCm] = useState<number>(118);
   const [visitorHeightCm, setVisitorHeightCm] = useState<number | null>(null);
   const [visitorUsualSize, setVisitorUsualSize] = useState<BuyerUsualSize | null>(null);
 
@@ -259,7 +264,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     } else {
       setMarketingPreviewOpen(false);
     }
-  }, [initialPreviewDraft, initialMarketingPreviewOpen, initialStoreKitOpen, cleanHandle]);
+  }, [initialPreviewDraft, initialStoreKitOpen, cleanHandle]);
 
   useEffect(() => {
     let active = true;
@@ -710,6 +715,17 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   const aiPromoBrief = buildAiPromoteMyCardBrief(profile, directCardUrl, locale);
   const aiPromoLaunchers = buildExternalAiPromoLaunchUrls(aiPromoBrief);
   const aiMarkdownDossierUrl = buildCardMarkdownDossierUrl(directCardUrl);
+  const studioBuyerFitKit = buildDirectBuyerDmFitKit(
+    {
+      handle: profile.handle,
+      displayName: profile.displayName,
+      whatsapp: editing ? formWhatsapp : profile.whatsapp,
+    },
+    looks[0]?.slug || 'ft-001-rain-night-trench',
+    origin,
+    locale,
+    { category: buyerFitCat, garmentLengthCm: buyerFitCm },
+  );
   const vanityHost = `${profile.handle}.fashiontalk.app`;
   const totalLikes = looks.reduce((sum, l) => sum + l.likes, 0);
   const portraitUrl =
@@ -1709,6 +1725,28 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
 
                 <button
                   type="button"
+                  onClick={() => setBuyerFitLinkOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 hover:opacity-80 cursor-pointer font-medium"
+                  style={{ color: buyerFitLinkOpen ? theme.accent : theme.ink }}
+                >
+                  <Ruler className="w-3 h-3" style={{ color: theme.accent }} />
+                  <span>
+                    {pick(locale, {
+                      en: buyerFitLinkOpen
+                        ? 'Hide Buyer Size-Check Link ▴'
+                        : 'Send Buyer Size-Check Link ▾',
+                      es: buyerFitLinkOpen
+                        ? 'Ocultar Enlace Talla ▴'
+                        : 'Enviar Enlace Talla DM ▾',
+                      zh: buyerFitLinkOpen
+                        ? '收起买家测码直购链 ▴'
+                        : '发给买家的防退货测码链 ▾',
+                    })}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setAiPromoKitOpen((v) => !v)}
                   className="inline-flex items-center gap-1 hover:opacity-80 cursor-pointer font-medium"
                   style={{ color: aiPromoKitOpen ? theme.accent : theme.ink }}
@@ -1769,6 +1807,132 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                   </button>
                 )}
               </div>
+
+              {/* 2-Tap Studio-Branded Buyer Size-Check & Direct WhatsApp Order Link Generator */}
+              {buyerFitLinkOpen && (
+                <div
+                  className="p-3.5 rounded-2xl space-y-2.5 text-xs animate-page-enter"
+                  style={{ backgroundColor: theme.surface }}
+                >
+                  <p className="leading-relaxed" style={{ color: theme.muted }}>
+                    {pick(locale, {
+                      en: 'Tap garment type & length to send buyers a 3-second height-fit check link in WhatsApp or IG DM — buyers tap once to message you their exact height & size:',
+                      es: 'Elige prenda y largo en cm para enviar a tus clientes un test de altura en 3s que enlaza directo a tu WhatsApp:',
+                      zh: '无需网店：2 步点选品类与衣长，把专属测码链接发到微信、WhatsApp 或 IG 私信——客人测完可一键带身高尺码跳回你的 WhatsApp 下单：',
+                    })}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'coat' as const, en: 'Coat', es: 'Abrigo', zh: '大衣' },
+                        { id: 'dress' as const, en: 'Dress', es: 'Vestido', zh: '连衣裙' },
+                        { id: 'trench' as const, en: 'Trench', es: 'Gabardina', zh: '风衣' },
+                        { id: 'blazer' as const, en: 'Blazer', es: 'Blazer', zh: '西装' },
+                        { id: 'top' as const, en: 'Top', es: 'Top', zh: '上衣' },
+                      ] as const
+                    ).map((c) => {
+                      const active = buyerFitCat === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            setBuyerFitCat(c.id);
+                            setBuyerFitCm(BUYER_FIT_QUICK_LENGTHS_CM[c.id][2]);
+                          }}
+                          className="px-2.5 py-0.5 rounded-full text-[11px] font-medium cursor-pointer"
+                          style={{
+                            backgroundColor: active
+                              ? isDarkCard
+                                ? '#FAF9F6'
+                                : '#111111'
+                              : isDarkCard
+                                ? 'rgba(255,255,255,0.08)'
+                                : theme.bg,
+                            color: active
+                              ? isDarkCard
+                                ? '#111111'
+                                : '#FFFFFF'
+                              : theme.ink,
+                          }}
+                        >
+                          {pick(locale, { en: c.en, es: c.es, zh: c.zh })}
+                        </button>
+                      );
+                    })}
+                    <span className="opacity-30 mx-0.5">|</span>
+                    {BUYER_FIT_QUICK_LENGTHS_CM[buyerFitCat].map((cm) => {
+                      const active = buyerFitCm === cm;
+                      return (
+                        <button
+                          key={cm}
+                          type="button"
+                          onClick={() => setBuyerFitCm(cm)}
+                          className="px-2 py-0.5 rounded-full font-mono-tech text-[11px] cursor-pointer"
+                          style={{
+                            backgroundColor: active
+                              ? theme.accent
+                              : isDarkCard
+                                ? 'rgba(255,255,255,0.08)'
+                                : theme.bg,
+                            color: active ? '#FFFFFF' : theme.ink,
+                          }}
+                        >
+                          {cm}cm
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyWithFeedback('buyer-fit-dm', studioBuyerFitKit.dmMessage)
+                      }
+                      className="px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      style={{
+                        backgroundColor: isDarkCard ? '#FAF9F6' : '#111111',
+                        color: isDarkCard ? '#111111' : '#FFFFFF',
+                      }}
+                    >
+                      {copiedId === 'buyer-fit-dm' ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {copiedId === 'buyer-fit-dm'
+                          ? pick(locale, {
+                              en: 'Buyer Fit Link Copied!',
+                              es: '¡Enlace Copiado!',
+                              zh: '买家测码话术已复制！',
+                            })
+                          : pick(locale, {
+                              en: 'Copy Buyer Fit Message',
+                              es: 'Copiar Mensaje de Talla',
+                              zh: '复制买家测码话术',
+                            })}
+                      </span>
+                    </button>
+
+                    <a
+                      href={studioBuyerFitKit.whatsappBroadcastUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3.5 py-2 rounded-full bg-[#1E7E48] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>
+                        {pick(locale, {
+                          en: 'Send Fit Link on WhatsApp ↗',
+                          es: 'Enviar por WhatsApp ↗',
+                          zh: '发测码链到 WhatsApp ↗',
+                        })}
+                      </span>
+                    </a>
+                  </div>
+                </div>
+              )}
 
               {/* 1-Tap External AI Promotion Kit (Any AI Agent Reads This Card Link & Writes Multi-Platform Campaigns!) */}
               {aiPromoKitOpen && (
@@ -1993,10 +2157,9 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                   key={p.code}
                   type="button"
                   onClick={() => {
-                    const cur = (livePreviewDraft.whatsapp || '').replace(/^\+\d{1,3}\s*/, '');
                     handleUpdateLivePreviewDraft({
                       ...livePreviewDraft,
-                      whatsapp: `${p.code} ${cur}`.trim(),
+                      whatsapp: replaceWhatsAppCountryPrefix(livePreviewDraft.whatsapp, p.code),
                     });
                   }}
                   className="px-2 py-0.5 rounded-full bg-[#EFECE5] hover:bg-[#1E7E48]/15 text-[10.5px] font-mono-tech cursor-pointer"
@@ -2562,19 +2725,10 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
             profile={profile}
             looks={looks}
             locale={locale}
-            sessionToken={sessionToken}
             isPreviewDraft={isPreviewMode}
             previewDraft={livePreviewDraft}
             initialChannel={marketingInitialChannel}
             roiSummary={effectiveRoi}
-            onUpdatePreviewDraft={
-              isPreviewMode
-                ? handleUpdateLivePreviewDraft
-                : (next) => {
-                    setIsUnclaimedHandle(true);
-                    handleUpdateLivePreviewDraft(next);
-                  }
-            }
             onClaimHandle={onOpenAuthModal}
             onDownloadStoryCard={() => void handleDownloadCallingCard('portrait')}
             onInspectLook={onInspectLook}

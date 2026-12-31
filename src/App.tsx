@@ -33,6 +33,7 @@ import {
   resolveFaultTolerantRoute,
 } from './engine/routeResolver';
 import { schedulePostLcpIdlePrefetch } from './engine/instantPrefetch';
+import { copyTextSafe } from './engine/nativeShare';
 import { safeSaveDesignsToLocalStorage } from './engine/clientStorageGuard';
 import {
   readSwrDesigners,
@@ -854,7 +855,7 @@ export function App() {
     (draft: StudioCardPreviewDraft, announceCopied = false) => {
       runAtelierViewTransition(() => {
         setActiveCardPreviewDraft(draft);
-        setCardMarketingPreviewIntent(true);
+        setCardMarketingPreviewIntent(false);
         setCardEditIntent(false);
         setSelectedDesignerHandle(draft.handle);
         setView('designer-card');
@@ -1108,12 +1109,8 @@ export function App() {
   const handleCopyShareLink = async (design: FashionDesign) => {
     const { buildShareUrl } = await import('./engine/shareCodec');
     const url = buildShareUrl(design);
-    try {
-      await navigator.clipboard.writeText(url);
-      showToast(t(locale).linkCopied);
-    } catch {
-      showToast(t(locale).linkCopied);
-    }
+    await copyTextSafe(url);
+    showToast(t(locale).linkCopied);
   };
 
   const handleToggleLike = (design: FashionDesign) => {
@@ -1438,9 +1435,8 @@ export function App() {
               sessionToken={sessionToken}
               fallbackLooks={feedLooks}
               initialEdit={cardEditIntent}
-              initialStoreKitOpen={cardMarketingPreviewIntent && !activeCardPreviewDraft}
+              initialStoreKitOpen={cardMarketingPreviewIntent}
               initialPreviewDraft={activeCardPreviewDraft}
-              initialMarketingPreviewOpen={cardMarketingPreviewIntent}
               onBack={() => {
                 setCardEditIntent(false);
                 setActiveCardPreviewDraft(null);
@@ -1692,6 +1688,10 @@ export function App() {
             initialSpec={incomingStoreFitSpec}
             initialRawChartText={incomingStoreFitRawText}
             onInspectLook={(look) => openLookInStudio(look, false)}
+            onOpenStudioCard={(h) => {
+              setStoreFitOpen(false);
+              openDesignerCard(h);
+            }}
             onOpenFitPassport={() => setFitPassportOpen(true)}
             onOpenBestieDuel={(spec) => {
               setIncomingDuelSpec(spec);

@@ -22,6 +22,7 @@ import {
 } from '../data/sampleRooms';
 import { buildProductionCutSheet } from '../engine/cutSheetEngine';
 import { formatHeight } from '../engine/fitPhysics';
+import { copyTextSafe } from '../engine/nativeShare';
 import {
   rankRecommendedStudios,
   StudioDisciplineFilter,
@@ -169,12 +170,9 @@ export const DesignersDirectory: React.FC<DesignersDirectoryProps> = ({
     if (!baseDesign) return;
     const cutSheet = buildProductionCutSheet(baseDesign, locale);
     const rfq = buildSampleRoomRfqBrief(baseDesign, cutSheet, room, sampleMoq, locale);
-    try {
-      await navigator.clipboard.writeText(rfq);
+    if (await copyTextSafe(rfq)) {
       setCopiedRoomId(room.id);
       window.setTimeout(() => setCopiedRoomId(null), 1800);
-    } catch {
-      // ignore
     }
   };
 
