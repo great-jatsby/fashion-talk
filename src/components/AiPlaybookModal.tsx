@@ -18,6 +18,7 @@ import {
 import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import { copyTextSafe } from '../engine/nativeShare';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { FashionDesign, Locale } from '../types/fashion';
 
 interface AiPlaybookModalProps {
@@ -62,17 +63,14 @@ export const AiPlaybookModal: React.FC<AiPlaybookModalProps> = ({
   );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  useEscapeKey(open, onClose);
+
   useEffect(() => {
     if (!open) return;
     setHandleInput(
       (defaultStudioHandle || design.authorHandle || 'your_studio').replace(/^@+/, ''),
     );
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, defaultStudioHandle, design.authorHandle, onClose]);
+  }, [open, defaultStudioHandle, design.authorHandle]);
 
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://fashiontalk.app';

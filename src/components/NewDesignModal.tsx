@@ -14,6 +14,7 @@ import {
 import { pick } from '../data/i18n';
 import { removeGarmentBackgroundClientSide } from '../engine/garmentCutout';
 import { optimizeStudioPhotoFile, OptimizedStudioPhoto } from '../engine/imageOptimizer';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { ColorSwatch, GarmentCategory, Locale } from '../types/fashion';
 
 export interface PhotoCreationPayload {
@@ -140,11 +141,10 @@ export const NewDesignModal: React.FC<NewDesignModalProps> = ({
   const [scratchBrief, setScratchBrief] = useState('');
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  useEscapeKey(open, onClose);
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
     const onPaste = (e: ClipboardEvent) => {
       if (tab !== 'photo') return;
       const items = e.clipboardData?.items;
@@ -159,13 +159,11 @@ export const NewDesignModal: React.FC<NewDesignModalProps> = ({
         }
       }
     };
-    window.addEventListener('keydown', onKey);
     window.addEventListener('paste', onPaste);
     return () => {
-      window.removeEventListener('keydown', onKey);
       window.removeEventListener('paste', onPaste);
     };
-  }, [open, tab, onClose]);
+  }, [open, tab]);
 
   const processFile = async (file: File) => {
     setOptimizing(true);

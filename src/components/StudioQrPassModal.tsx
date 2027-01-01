@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Download, QrCode, X } from 'lucide-react';
 import { pick } from '../data/i18n';
 import { CALLING_CARD_THEMES } from '../engine/callingCardKit';
 import { copyTextSafe } from '../engine/nativeShare';
 import { buildQrSvgMarkup } from '../engine/qrMatrix';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { CallingCardTheme, Locale } from '../types/fashion';
 
 export interface StudioQrPassModalProps {
@@ -39,14 +40,7 @@ export const StudioQrPassModal: React.FC<StudioQrPassModalProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   const safeQrTarget = useMemo(() => {
     const trimmed = cardUrl.trim();

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
@@ -18,6 +18,7 @@ import { pick } from '../data/i18n';
 import { parseVoiceDesign } from '../engine/fashionNlu';
 import { removeGarmentBackgroundClientSide } from '../engine/garmentCutout';
 import { OptimizedStudioPhoto, optimizeStudioPhotoFile } from '../engine/imageOptimizer';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import {
   ColorSwatch,
   FashionDesign,
@@ -88,14 +89,7 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
   const backFileRef = useRef<HTMLInputElement | null>(null);
   const detailFileRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 

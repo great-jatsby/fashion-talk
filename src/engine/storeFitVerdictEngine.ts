@@ -8,7 +8,12 @@ import {
 } from './fitPhysics';
 import {
   buildStoreFitShareUrl,
+  CompactMultiSizeEntry,
+  decodeCompactSizeMatrix,
+  encodeCompactSizeMatrix,
+  formatSizeMatrixAsChartText,
   parseStoreFitSpecFromSearch,
+  sanitizeSizeMatrix,
   sanitizeStoreFitSpec,
   STORE_CATEGORY_DEFAULT_LENGTH,
   StoreFitCategory,
@@ -27,14 +32,25 @@ import {
 export {
   buildStoreFitShareUrl,
   computeSizeDriftNotice,
+  decodeCompactSizeMatrix,
+  encodeCompactSizeMatrix,
   estimateContoursFromUsualSize,
   extractBuyerUsualSizeFromText,
+  formatSizeMatrixAsChartText,
   parseStoreFitSpecFromSearch,
+  sanitizeSizeMatrix,
   sanitizeStoreFitSpec,
   STORE_CATEGORY_DEFAULT_LENGTH,
   USUAL_SIZE_TIERS,
 };
-export type { SizeDriftNotice, StoreFitCategory, StoreFitSpec, UsualSizeCode, UsualSizeTier };
+export type {
+  CompactMultiSizeEntry,
+  SizeDriftNotice,
+  StoreFitCategory,
+  StoreFitSpec,
+  UsualSizeCode,
+  UsualSizeTier,
+};
 
 export type StoreVerdictDecision = 'buy' | 'tailor' | 'skip';
 
@@ -1151,9 +1167,19 @@ export function parseMultiSizeStoreTable(rawText: string): MultiSizeChartRow[] {
   return rows.length >= 2 ? rows : [];
 }
 
+export interface MultiSizeTableContext {
+  categoryOverride?: StoreFitCategory;
+  modelHeightOverride?: number;
+  hasStretchOverride?: boolean;
+  studioHandle?: string;
+  studioName?: string;
+  studioWhatsapp?: string;
+}
+
 /**
  * Evaluates every row in a pasted multi-size chart against the buyer's exact height, frame & optional contours
- * (bust / waist / hip) and selects the #1 Winning Size (`argmax(optimalityScore)`, Invariants I-28, I-38 & I-43).
+ * (bust / waist / hip) and selects the #1 Winning Size (`argmax(optimalityScore)`, Invariants I-28, I-38, I-43 & I-66).
+ * Preserves studio attribution (`Bug B75a` / `C60a` fix) and embeds the full `sizeMatrix` into `verdict.shareUrl`.
  */
 export function evaluateMultiSizeStoreTable(
   rawText: string,
@@ -1171,9 +1197,11 @@ export function evaluateMultiSizeStoreTable(
   catalogLooks: FashionDesign[] = [],
   locale: Locale = 'en',
   origin = 'https://fashiontalk.app',
+  context?: MultiSizeTableContext,
 ): MultiSizeVerdictSummary | null {
   const rows = parseMultiSizeStoreTable(rawText);
   if (rows.length < 2) return null;
+  const canonicalMatrix = sanitizeSizeMatrix(rows);
 
   const baseMeta = parseStoreSizeChartText(rawText, {
     heightCm: viewer.heightCm,
@@ -1207,9 +1235,10 @@ export function evaluateMultiSizeStoreTable(
 
   const evaluated: EvaluatedMultiSizeRow[] = rows.map((row) => {
     const spec = sanitizeStoreFitSpec({
-      category: baseMeta.category,
-      hasStretch: baseMeta.hasStretch,
-      modelHeightCm: baseMeta.modelHeightCm,
+      category: context?.categoryOverride ?? baseMeta.category,
+      hasStretch:
+        context?.hasStretchOverride !== undefined ? context.hasStretchOverride : baseMeta.hasStretch,
+      modelHeightCm: context?.modelHeightOverride ?? baseMeta.modelHeightCm,
       viewerHeightCm: effectiveViewerHeightCm,
       viewerBuild: effectiveViewerBuild,
       garmentLengthCm: row.garmentLengthCm,
@@ -1222,6 +1251,10 @@ export function evaluateMultiSizeStoreTable(
       viewerHipCm: explicitViewerHipCm,
       usualSize: effectiveUsualSize,
       label: `Size ${row.sizeLabel}`,
+      studioHandle: context?.studioHandle,
+      studioName: context?.studioName,
+      studioWhatsapp: context?.studioWhatsapp,
+      sizeMatrix: canonicalMatrix,
     });
     const verdict = evaluateStoreGarmentVerdict(
       spec,

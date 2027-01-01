@@ -10,6 +10,7 @@ import {
   Locale,
 } from '../types/fashion';
 import {
+  buildGradedStudioSizeMatrix,
   buildStudioBuyerFitCheckLink,
   BuyerFitQuickCategory,
   formatWhatsAppInputValue,
@@ -267,6 +268,134 @@ export function createCleanZeroTypingStudioDraft(opts?: {
     avatarHex: composed.defaultHex,
     featuredLookSlug: opts?.featuredLookSlug || composed.defaultLookSlug,
     availableForWork: true,
+  };
+}
+
+export interface OneTapStudioExample {
+  id: string;
+  labelEn: string;
+  labelEs: string;
+  labelZh: string;
+  name: string;
+  city: string;
+  craftId: string;
+  theme: CallingCardTheme;
+  motif: CallingCardMotif;
+}
+
+export const ONE_TAP_STUDIO_EXAMPLES: readonly OneTapStudioExample[] = [
+  {
+    id: 'paris-silk',
+    labelEn: 'Paris Silk',
+    labelEs: 'Seda París',
+    labelZh: '巴黎真丝坊',
+    name: 'Atelier Luna',
+    city: 'Paris',
+    craftId: 'silk-bridal',
+    theme: 'sakura',
+    motif: 'ribbon',
+  },
+  {
+    id: 'tokyo-couture',
+    labelEn: 'Tokyo Couture',
+    labelEs: 'Couture Tokio',
+    labelZh: '东京新东方',
+    name: 'Maison Kawa',
+    city: 'Tokyo',
+    craftId: 'eastern-atelier',
+    theme: 'emerald',
+    motif: 'monogram',
+  },
+  {
+    id: 'milan-tailor',
+    labelEn: 'Milan Tailoring',
+    labelEs: 'Sastrería Milán',
+    labelZh: '米兰高定西装',
+    name: 'Studio Veloce',
+    city: 'Milan',
+    craftId: 'tailoring',
+    theme: 'noir',
+    motif: 'shears',
+  },
+] as const;
+
+/**
+ * Pure craft-style selector (`Bug B74b` fix): updates specialty, bio, theme, motif, offerings,
+ * featured look, AND `avatarHex: composed.defaultHex` (whenever no custom uploaded cover photo is active),
+ * preventing stale previous-craft hexes (`#B83B5E`) from leaking into compact share URLs or OG cards.
+ */
+export function applyStudioCraftSelection(
+  prev: StudioCardPreviewDraft,
+  chipId: string,
+  locale: Locale,
+  opts?: {
+    rawNameOverride?: string;
+    cityOverride?: string;
+    preserveCustomBio?: boolean;
+    initialLookSlug?: string;
+  },
+): StudioCardPreviewDraft {
+  const fallbackLabel = pick(locale, {
+    en: 'Your Studio',
+    es: 'Tu Estudio',
+    zh: '我的独立工作室',
+  });
+  const rawName =
+    opts?.rawNameOverride !== undefined ? opts.rawNameOverride.trim() : prev.displayName.trim();
+  const cityToUse =
+    opts?.cityOverride !== undefined ? opts.cityOverride.trim() || 'Paris' : prev.location;
+  const composed = composeZeroTypingStudioCopy(chipId, rawName, cityToUse, locale);
+  const displayName = rawName || fallbackLabel;
+  const handle =
+    opts?.rawNameOverride !== undefined
+      ? derivePreviewHandle(rawName, 'my_atelier')
+      : prev.handle || derivePreviewHandle(displayName, 'my_atelier');
+  return {
+    ...prev,
+    craftId: composed.craftId,
+    displayName,
+    handle,
+    location: cityToUse,
+    specialty: composed.specialty,
+    bio: opts?.preserveCustomBio ? prev.bio : composed.bio,
+    cardTheme: composed.defaultTheme,
+    cardMotif: composed.defaultMotif,
+    offerings: composed.defaultOfferings,
+    avatarHex: prev.customCoverDataUrl ? prev.avatarHex : composed.defaultHex,
+    featuredLookSlug: opts?.initialLookSlug || composed.defaultLookSlug,
+  };
+}
+
+/**
+ * Pure 1-tap studio example applicator (`Bug B74a` / `C59` fix): deterministically aligns
+ * `avatarHex` with `composed.defaultHex` and clears `customCoverDataUrl` so switching between
+ * `Paris Silk`, `Tokyo Couture`, and `Milan Tailoring` never leaks a stale `#B83B5E` hex.
+ */
+export function applyOneTapStudioExample(
+  prev: StudioCardPreviewDraft,
+  example: OneTapStudioExample,
+  locale: Locale,
+): StudioCardPreviewDraft {
+  const composed = composeZeroTypingStudioCopy(
+    example.craftId,
+    example.name,
+    example.city,
+    locale,
+  );
+  return {
+    ...prev,
+    craftId: composed.craftId,
+    displayName: example.name,
+    handle: derivePreviewHandle(example.name, 'my_atelier'),
+    location: example.city,
+    specialty: composed.specialty,
+    bio: composed.bio,
+    cardTheme: example.theme,
+    cardMotif: example.motif,
+    offerings: composed.defaultOfferings,
+    customCoverDataUrl: undefined,
+    avatarHex: composed.defaultHex,
+    featuredLookSlug: composed.defaultLookSlug,
   };
 }
 
@@ -736,6 +865,7 @@ export function buildDirectBuyerDmFitKit(
   pieceOverride?: {
     category?: BuyerFitQuickCategory;
     garmentLengthCm?: number;
+    includeSizeMatrix?: boolean;
   },
 ): { fitUrl: string; dmMessage: string; whatsappBroadcastUrl: string } {
   const matchedSeed = SEED_GALLERY.find((l) => l.slug === lookSlug);
@@ -757,18 +887,22 @@ export function buildDirectBuyerDmFitKit(
           ? 118
           : 116;
   const cm = pieceOverride?.garmentLengthCm ?? defaultCm;
+  const sizeMatrix = pieceOverride?.includeSizeMatrix
+    ? buildGradedStudioSizeMatrix(category, cm)
+    : undefined;
   const fitUrl = buildStudioBuyerFitCheckLink({
     category,
     garmentLengthCm: cm,
     studioHandle: profile.handle,
     studioName: profile.displayName,
     studioWhatsapp: profile.whatsapp ? formatWhatsAppInputValue(profile.whatsapp) : undefined,
+    sizeMatrix,
     siteOrigin,
   });
   const dmMessage = pick(locale, {
-    en: `Before ordering our ${cm}cm ${category} from ${profile.displayName}, tap here to preview exact hem drop on your height (150–190cm) & message us your size in 1 click → ${fitUrl}`,
-    es: `Antes de pedir nuestro ${category} (${cm}cm) en ${profile.displayName}, comprueba cómo queda en tu estatura (150–190cm) en 3s → ${fitUrl}`,
-    zh: `下单 ${profile.displayName} 这件 ${cm}cm 款式前，点此点选你的身高（150–190cm），3 秒看清衣长落点并一键带尺码发 WhatsApp 给我们 👉 ${fitUrl}`,
+    en: `Before ordering our ${cm}cm ${category}${sizeMatrix ? ' (XS–XL)' : ''} from ${profile.displayName}, tap here to preview exact hem drop & best size on your height (150–190cm) & message us in 1 click → ${fitUrl}`,
+    es: `Antes de pedir nuestro ${category} (${cm}cm${sizeMatrix ? ', XS–XL' : ''}) en ${profile.displayName}, comprueba tu talla ideal según tu estatura (150–190cm) en 3s → ${fitUrl}`,
+    zh: `下单 ${profile.displayName} 这件 ${cm}cm${sizeMatrix ? '（含 XS–XL 全码）' : ''}款式前，点此选择你的身高（150–190cm），3 秒自动算出最准尺码并一键发 WhatsApp 给我们 👉 ${fitUrl}`,
   });
   return {
     fitUrl,

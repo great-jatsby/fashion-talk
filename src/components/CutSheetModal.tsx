@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Building2,
@@ -28,11 +28,12 @@ import {
   exportCutSheetMarkdown,
   GradedSize,
 } from '../engine/cutSheetEngine';
-import { copyTextSafe } from '../engine/nativeShare';
+import { copyTextSafe, triggerBlobDownload } from '../engine/nativeShare';
 import {
   buildCombinedTechFlatSvg,
   buildGarmentPatternDxf,
 } from '../engine/dxfPatternExporter';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { formatHemBlockLabel } from '../engine/microBatchEngine';
 import { buildAgentSpecJson } from '../engine/shareCodec';
 import { FashionDesign, HemBlockCode, Locale } from '../types/fashion';
@@ -70,14 +71,7 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
     [design, targetMoq, locale],
   );
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 
@@ -144,15 +138,7 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
       hemBlock: cadHemBlock,
       seamAllowanceCm: 1.5,
     });
-    const blob = new Blob([summary.dxfContent], { type: 'application/dxf;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = summary.fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(summary.dxfContent, 'application/dxf;charset=utf-8', summary.fileName);
     onNotify(
       pick(locale, {
         en: `Downloaded 1:1 cm CAD Pattern (${summary.fileName}) for CLO3D / Gerber / Illustrator!`,
@@ -164,16 +150,8 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
 
   const handleDownloadVectorSvg = () => {
     const svg = buildCombinedTechFlatSvg(design);
-    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
     const slugBase = (design.slug || design.issueCode).toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${slugBase}-tech-flats.svg`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(svg, 'image/svg+xml;charset=utf-8', `${slugBase}-tech-flats.svg`);
     onNotify(
       pick(locale, {
         en: 'Vector Front + Back Tech Flats (.SVG) downloaded!',

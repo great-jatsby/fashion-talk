@@ -63,13 +63,29 @@ export function dataUrlToPngFile(dataUrl: string, filename: string): File | null
 }
 
 export function triggerPngDownload(dataUrl: string, filename: string): void {
-  if (!dataUrl || typeof document === 'undefined') return;
+  if (!dataUrl || typeof document === 'undefined' || !document.body) return;
   const a = document.createElement('a');
   a.href = dataUrl;
   a.download = filename;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+}
+
+/**
+ * Centralizes UTF-8 / binary Blob downloads (`.dxf`, `.svg`, `.vcf`, `.json`) with automatic
+ * deferred `URL.revokeObjectURL` cleanup so Safari/iOS WebKit finishes reading the blob URL cleanly.
+ */
+export function triggerBlobDownload(
+  content: BlobPart,
+  mimeType: string,
+  filename: string,
+): void {
+  if (typeof document === 'undefined' || !document.body || typeof URL === 'undefined') return;
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  triggerPngDownload(url, filename);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export interface ShareViralCardOptions {

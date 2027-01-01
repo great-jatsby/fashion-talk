@@ -22,6 +22,15 @@ export interface FitPassportSpec {
   displayName?: string;
 }
 
+export interface CompactMultiSizeEntry {
+  sizeLabel: string;
+  garmentLengthCm: number;
+  garmentBustCm?: number;
+  garmentWaistCm?: number;
+  garmentHipCm?: number;
+  shoulderCm?: number;
+}
+
 export interface StoreFitSpec {
   category: StoreFitCategory;
   garmentLengthCm: number;
@@ -41,6 +50,7 @@ export interface StoreFitSpec {
   studioHandle?: string;
   studioName?: string;
   studioWhatsapp?: string;
+  sizeMatrix?: CompactMultiSizeEntry[];
 }
 
 export interface CapsuleSpec {
@@ -141,8 +151,137 @@ export function parseFitPassportFromSearch(search: string): FitPassportSpec | nu
 }
 
 // ---------------------------------------------------------------------------
-// 2. Any-Store Fit Verdict (/fit) URL Codec
+// 2. Any-Store Fit Verdict (/fit) URL Codec & Compact Multi-Size Matrix (`sizes=`)
 // ---------------------------------------------------------------------------
+
+const VALID_COMPACT_SIZE_LABEL_RE =
+  /^(?:XXS|XS|S|M|L|XL|XXL|(?:EU|FR|IT)(?:3[2468]|4[02468])|(?:US|UK)(?:0|2|4|6|8|10|12|14|16))$/;
+
+function parseOptionalBoundedInt(
+  val: unknown,
+  min: number,
+  max: number,
+): number | undefined {
+  if (val === undefined || val === null || val === '') return undefined;
+  const n = typeof val === 'string' ? (val.trim() ? Number(val.trim()) : NaN) : Number(val);
+  if (!Number.isFinite(n)) return undefined;
+  const rounded = Math.round(n);
+  return rounded >= min && rounded <= max ? rounded : undefined;
+}
+
+/**
+ * Sanitizes a multi-size chart (`2..7` distinct canonical size rows) for compact URL transport.
+ * Returns `undefined` when fewer than 2 valid rows are present so single-size specs stay minimal.
+ */
+export function sanitizeSizeMatrix(
+  raw?: readonly Partial<CompactMultiSizeEntry>[] | null,
+): CompactMultiSizeEntry[] | undefined {
+  if (!Array.isArray(raw) || raw.length < 2) return undefined;
+  const seen = new Set<string>();
+  const out: CompactMultiSizeEntry[] = [];
+  for (const row of raw) {
+    if (!row || typeof row !== 'object') continue;
+    const sizeLabel = String(row.sizeLabel || '')
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, '');
+    if (!VALID_COMPACT_SIZE_LABEL_RE.test(sizeLabel) || seen.has(sizeLabel)) continue;
+    const rawLen = Number(row.garmentLengthCm);
+    if (!Number.isFinite(rawLen)) continue;
+    const garmentLengthCm = Math.min(155, Math.max(36, Math.round(rawLen)));
+    const garmentBustCm = parseOptionalBoundedInt(row.garmentBustCm, 70, 160);
+    const garmentWaistCm = parseOptionalBoundedInt(row.garmentWaistCm, 52, 150);
+    const garmentHipCm = parseOptionalBoundedInt(row.garmentHipCm, 72, 170);
+    const shoulderCm = parseOptionalBoundedInt(row.shoulderCm, 30, 68);
+    seen.add(sizeLabel);
+    out.push({
+      sizeLabel,
+      garmentLengthCm,
+      ...(garmentBustCm !== undefined ? { garmentBustCm } : {}),
+      ...(garmentWaistCm !== undefined ? { garmentWaistCm } : {}),
+      ...(garmentHipCm !== undefined ? { garmentHipCm } : {}),
+      ...(shoulderCm !== undefined ? { shoulderCm } : {}),
+    });
+    if (out.length >= 7) break;
+  }
+  return out.length >= 2 ? out : undefined;
+}
+
+/**
+ * Encodes `2..7` multi-size rows into compact, human- & AI-readable query syntax:
+ * `XS:104:86:::40,S:110:92:::42,M:116:98:::44,L:122:104:::46` (with trailing empty colons trimmed).
+ */
+export function encodeCompactSizeMatrix(
+  rows?: readonly Partial<CompactMultiSizeEntry>[] | null,
+): string {
+  const clean = sanitizeSizeMatrix(rows);
+  if (!clean) return '';
+  return clean
+    .map((r) => {
+      const cols = [
+        r.sizeLabel,
+        String(r.garmentLengthCm),
+        r.garmentBustCm !== undefined ? String(r.garmentBustCm) : '',
+        r.garmentWaistCm !== undefined ? String(r.garmentWaistCm) : '',
+        r.garmentHipCm !== undefined ? String(r.garmentHipCm) : '',
+        r.shoulderCm !== undefined ? String(r.shoulderCm) : '',
+      ];
+      while (cols.length > 2 && cols[cols.length - 1] === '') {
+        cols.pop();
+      }
+      return cols.join(':');
+    })
+    .join(',');
+}
+
+export function decodeCompactSizeMatrix(
+  encoded?: string | null,
+): CompactMultiSizeEntry[] | undefined {
+  if (!encoded) return undefined;
+  const trimmed = encoded.trim();
+  if (!trimmed || trimmed.length > 480) return undefined;
+  const candidates: Partial<CompactMultiSizeEntry>[] = [];
+  for (const seg of trimmed.split(',').slice(0, 10)) {
+    const parts = seg.trim().split(':');
+    if (parts.length < 2) continue;
+    const lenStr = (parts[1] || '').trim();
+    if (!lenStr) continue;
+    const parsedLen = Number(lenStr);
+    if (!Number.isFinite(parsedLen)) continue;
+    candidates.push({
+      sizeLabel: parts[0],
+      garmentLengthCm: parsedLen,
+      garmentBustCm: parseOptionalBoundedInt(parts[2], 70, 160),
+      garmentWaistCm: parseOptionalBoundedInt(parts[3], 52, 150),
+      garmentHipCm: parseOptionalBoundedInt(parts[4], 72, 170),
+      shoulderCm: parseOptionalBoundedInt(parts[5], 30, 68),
+    });
+  }
+  return sanitizeSizeMatrix(candidates);
+}
+
+/**
+ * Formats a `CompactMultiSizeEntry[]` back into canonical inline size-chart prose that is both
+ * effortless for shoppers to read/edit AND 100% bijective under `parseMultiSizeStoreTable`.
+ */
+export function formatSizeMatrixAsChartText(
+  rows?: readonly Partial<CompactMultiSizeEntry>[] | null,
+): string {
+  const clean = sanitizeSizeMatrix(rows);
+  if (!clean) return '';
+  return clean
+    .map((r) => {
+      const fields = [
+        r.garmentBustCm !== undefined ? `Bust ${r.garmentBustCm}cm` : '',
+        r.garmentWaistCm !== undefined ? `Waist ${r.garmentWaistCm}cm` : '',
+        r.garmentHipCm !== undefined ? `Hip ${r.garmentHipCm}cm` : '',
+        r.shoulderCm !== undefined ? `Shoulder ${r.shoulderCm}cm` : '',
+        `Back length ${r.garmentLengthCm}cm`,
+      ].filter(Boolean);
+      return `${r.sizeLabel}: ${fields.join(' ')}`;
+    })
+    .join(' / ');
+}
 
 export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
   const category: StoreFitCategory =
@@ -277,6 +416,8 @@ export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
   const studioWhatsapp =
     waDigits.length >= 7 && waDigits.length <= 15 ? waDigits : undefined;
 
+  const sizeMatrix = sanitizeSizeMatrix(raw.sizeMatrix);
+
   return {
     category,
     garmentLengthCm,
@@ -296,6 +437,7 @@ export function sanitizeStoreFitSpec(raw: Partial<StoreFitSpec>): StoreFitSpec {
     ...(studioHandle ? { studioHandle } : {}),
     ...(studioName ? { studioName } : {}),
     ...(studioWhatsapp ? { studioWhatsapp } : {}),
+    ...(sizeMatrix ? { sizeMatrix } : {}),
   };
 }
 
@@ -324,14 +466,20 @@ export function buildStoreFitShareUrl(
   if (s.studioHandle) sp.set('studio', s.studioHandle);
   if (s.studioName) sp.set('sn', s.studioName);
   if (s.studioWhatsapp) sp.set('wa', s.studioWhatsapp);
+  if (s.sizeMatrix && s.sizeMatrix.length >= 2) {
+    sp.set('sizes', encodeCompactSizeMatrix(s.sizeMatrix));
+  }
   return `${base}/fit?${sp.toString()}`;
 }
 
 export function parseStoreFitSpecFromSearch(search: string): StoreFitSpec | null {
   const sp = new URLSearchParams(search || '');
+  const sizeMatrix = decodeCompactSizeMatrix(sp.get('sizes'));
   const rawCm = sp.get('cm') ?? sp.get('len');
-  if (!rawCm) return null;
-  const parsedCm = Number(rawCm);
+  if (!rawCm && !sizeMatrix) return null;
+  const parsedCm = rawCm
+    ? Number(rawCm)
+    : sizeMatrix![Math.floor(sizeMatrix!.length / 2)].garmentLengthCm;
   if (!Number.isFinite(parsedCm)) return null;
   return sanitizeStoreFitSpec({
     category: (sp.get('cat') as StoreFitCategory | null) ?? undefined,
@@ -352,6 +500,7 @@ export function parseStoreFitSpecFromSearch(search: string): StoreFitSpec | null
     studioHandle: sp.get('studio') ?? undefined,
     studioName: sp.get('sn') ?? undefined,
     studioWhatsapp: sp.get('wa') ?? undefined,
+    sizeMatrix,
   });
 }
 

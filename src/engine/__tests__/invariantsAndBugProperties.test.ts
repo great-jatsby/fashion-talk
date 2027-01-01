@@ -47,6 +47,8 @@ import {
   UserFitProfile,
 } from '../../types/fashion';
 import {
+  applyOneTapStudioExample,
+  applyStudioCraftSelection,
   buildCompactCardShareUrl,
   buildDirectBuyerDmFitKit,
   buildShopifyCustomLiquidSnippet,
@@ -59,6 +61,7 @@ import {
   encodeCardPreviewToken,
   loadCardDraftSafe,
   MAX_PERSISTED_COVER_DATA_URL_CHARS,
+  ONE_TAP_STUDIO_EXAMPLES,
   resolvePreviewSampleLooks,
   sanitizePreviewDraft,
   saveCardDraftSafe,
@@ -71,6 +74,7 @@ import {
   buildBuyerToStudioFitOrderWhatsAppUrl,
   buildCardMarkdownDossierUrl,
   buildExternalAiPromoLaunchUrls,
+  buildGradedStudioSizeMatrix,
   buildStudioBuyerFitCheckLink,
   buildStudioShopifyScriptTag,
   buildStudioStoreEmbedCode,
@@ -186,23 +190,34 @@ import {
 } from '../shareCodec';
 import {
   buildStoreFitShareUrl,
+  CompactMultiSizeEntry,
   computeSizeDriftNotice,
+  decodeCompactSizeMatrix,
+  encodeCompactSizeMatrix,
   estimateContoursFromUsualSize,
   evaluateMultiSizeStoreTable,
   evaluateStoreGarmentVerdict,
   extractBuyerSelfHeightCm,
   extractBuyerUsualSizeFromText,
+  formatSizeMatrixAsChartText,
   parseMultiSizeStoreTable,
   parseStoreFitSpecFromSearch,
   parseStoreSizeChartText,
   resolveActiveMultiSizeSelection,
   resolveStoreFitInitialViewer,
+  sanitizeSizeMatrix,
   sanitizeStoreFitSpec,
   StoreFitCategory,
   StoreFitSpec,
   USUAL_SIZE_TIERS,
   UsualSizeTier,
 } from '../storeFitVerdictEngine';
+import {
+  buildGarmentCareAndListingKit,
+  buildGarmentCareLabel,
+  classifyFiberCareFamily,
+  normalizeFabricComposition,
+} from '../garmentListingKit';
 import { normalizeAnySizeTokenToTier } from '../usualSizeRosetta';
 import { peekCardPreviewHandle } from '../urlSpecCodecs';
 import { getVisualProvenance, rankRecommendedStudios } from '../studioRecommender';
@@ -4341,7 +4356,9 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
       'src/engine/dxfPatternExporter.ts',
       'src/engine/qrMatrix.ts',
       'src/engine/edgeDossier.ts',
+      'src/engine/garmentListingKit.ts',
       'src/components/StudioQrPassModal.tsx',
+      'src/components/ShareKitModal.tsx',
       'convex/billingRules.ts',
     ];
     for (const mod of forbiddenSyncModules) {
@@ -5463,5 +5480,370 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
     expect(toolSlice.indexOf('isAgentMarkdownRequest')).toBeLessThan(
       toolSlice.indexOf('cache.match(cacheKey)'),
     );
+  });
+
+  it('I-65 & Bugs B74a, B74b (C59a, C59b): Craft-Palette Hex Coherence, 1-Tap Studio Example Cover Reset & Zero Redundant &hex= URL Leak', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...ONE_TAP_STUDIO_EXAMPLES),
+        fc.constantFrom(...STUDIO_CRAFT_CHIPS),
+        fc.constantFrom('#B83B5E', '#FF00AA', '#123456', '#1F3A3D'),
+        fc.boolean(),
+        arbLocale,
+        (example, craftChip, staleHex, hadUploadedCover, loc) => {
+          const pollutedStart: StudioCardPreviewDraft = {
+            ...createCleanZeroTypingStudioDraft({ locale: loc }),
+            avatarHex: staleHex,
+            ...(hadUploadedCover
+              ? { customCoverDataUrl: 'data:image/png;base64,iVBORw0KGgo=' }
+              : {}),
+          };
+
+          // 1. Bug B74a (C59a): Clicking ANY 1-tap studio example (`Paris Silk`, `Tokyo Couture`, `Milan Tailoring`)
+          //    MUST reset `customCoverDataUrl` AND align `avatarHex === composed.defaultHex` so stale `#B83B5E` never leaks!
+          const afterExample = applyOneTapStudioExample(pollutedStart, example, loc);
+          const expectedExampleCopy = composeZeroTypingStudioCopy(
+            example.craftId,
+            example.name,
+            example.city,
+            loc,
+          );
+          expect(afterExample.customCoverDataUrl).toBeUndefined();
+          expect(afterExample.avatarHex).toBe(expectedExampleCopy.defaultHex);
+          expect(afterExample.cardTheme).toBe(example.theme);
+          expect(afterExample.cardMotif).toBe(example.motif);
+
+          const exampleUrl = new URL(
+            buildCompactCardShareUrl(afterExample, 'https://fashiontalk.app', loc),
+          );
+          // Zero redundant `&hex=`, `&sp=`, `&bio=`, or `&lk=` params when matching craft defaults!
+          expect(exampleUrl.searchParams.has('hex')).toBe(false);
+          expect(exampleUrl.searchParams.has('sp')).toBe(false);
+          expect(exampleUrl.searchParams.has('bio')).toBe(false);
+          expect(exampleUrl.searchParams.has('lk')).toBe(false);
+
+          // Round-trip back from plain URL recovers the exact craft palette hex
+          const reparsed = parsePlainCardUrlToDraft(
+            exampleUrl.search,
+            loc,
+            afterExample.handle,
+          )!;
+          expect(reparsed.avatarHex).toBe(expectedExampleCopy.defaultHex);
+
+          // 2. Bug B74b (C59b): Clicking ANY craft style chip in `QuickLaunchModal` or `DesignerCardView`
+          //    updates `avatarHex` to `craftChip.defaultHex` when no custom cover photo is uploaded,
+          //    and preserves custom photo palette hex when `customCoverDataUrl` IS present!
+          const afterCraft = applyStudioCraftSelection(pollutedStart, craftChip.id, loc);
+          if (hadUploadedCover) {
+            expect(afterCraft.avatarHex).toBe(staleHex);
+          } else {
+            expect(afterCraft.avatarHex).toBe(craftChip.defaultHex);
+            const craftUrl = new URL(
+              buildCompactCardShareUrl(afterCraft, 'https://fashiontalk.app', loc),
+            );
+            expect(craftUrl.searchParams.has('hex')).toBe(false);
+          }
+        },
+      ),
+      { numRuns: 120 },
+    );
+  });
+
+  it('I-66 & Bugs B75a, B75b (C60a, C60b): Multi-Size sizes= Matrix Codec Isomorphism, Cross-Height Friend Re-Grading, Studio Attribution Conservation & WhatsApp Punctuation Hygiene', () => {
+    const arbCanonicalSizeLabel = fc.constantFrom(
+      'XXS',
+      'XS',
+      'S',
+      'M',
+      'L',
+      'XL',
+      'XXL',
+      'EU34',
+      'EU36',
+      'EU38',
+      'EU40',
+      'US2',
+      'US4',
+      'US6',
+      'US8',
+      'UK8',
+      'UK10',
+    );
+
+    const arbSizeRow: fc.Arbitrary<CompactMultiSizeEntry> = fc.record({
+      sizeLabel: arbCanonicalSizeLabel,
+      garmentLengthCm: fc.integer({ min: 36, max: 155 }),
+      garmentBustCm: fc.option(fc.integer({ min: 70, max: 160 }), { nil: undefined }),
+      garmentWaistCm: fc.option(fc.integer({ min: 52, max: 150 }), { nil: undefined }),
+      garmentHipCm: fc.option(fc.integer({ min: 72, max: 170 }), { nil: undefined }),
+      shoulderCm: fc.option(fc.integer({ min: 30, max: 68 }), { nil: undefined }),
+    });
+
+    // 1. Exact Multi-Size Matrix Wire Bijection & Chart-Text Isomorphism
+    fc.assert(
+      fc.property(
+        fc.array(arbSizeRow, { minLength: 2, maxLength: 8 }),
+        fc.constantFrom<StoreFitCategory>('coat', 'trench', 'dress', 'blazer', 'top'),
+        fc.integer({ min: 145, max: 205 }),
+        (rawRows, cat, viewerH) => {
+          const clean = sanitizeSizeMatrix(rawRows);
+          if (!clean) return; // < 2 distinct labels generated
+
+          // Idempotence
+          expect(sanitizeSizeMatrix(clean)).toEqual(clean);
+
+          // Compact wire bijection: decode(encode(M)) === M
+          const wire = encodeCompactSizeMatrix(clean);
+          expect(wire.length).toBeGreaterThan(0);
+          expect(decodeCompactSizeMatrix(wire)).toEqual(clean);
+
+          // Chart-text isomorphism: parseMultiSizeStoreTable(formatSizeMatrixAsChartText(M)) === M
+          const chartText = formatSizeMatrixAsChartText(clean);
+          const reparsedRows = sanitizeSizeMatrix(parseMultiSizeStoreTable(chartText));
+          expect(reparsedRows).toEqual(clean);
+
+          // Full `/fit?...&sizes=...` URL bijection (with AND without explicit `cm=`)
+          const fullSpec = sanitizeStoreFitSpec({
+            category: cat,
+            garmentLengthCm: clean[0].garmentLengthCm,
+            viewerHeightCm: viewerH,
+            studioHandle: 'maison_kawa',
+            studioName: 'Maison Kawa',
+            studioWhatsapp: '+81 90 1234 5678',
+            sizeMatrix: clean,
+          });
+          const shareUrl = buildStoreFitShareUrl(fullSpec, 'https://fashiontalk.app');
+          const parsedUrl = new URL(shareUrl);
+          expect(parsedUrl.searchParams.get('sizes')).toBe(wire);
+          expect(parseStoreFitSpecFromSearch(parsedUrl.search)).toEqual(fullSpec);
+
+          // AI / shorthand `/fit?cat=coat&sizes=...` without `cm=` resolves cleanly!
+          const shorthandSpec = parseStoreFitSpecFromSearch(
+            `?cat=${cat}&sizes=${encodeURIComponent(wire)}`,
+          )!;
+          expect(shorthandSpec).not.toBeNull();
+          expect(shorthandSpec.sizeMatrix).toEqual(clean);
+          expect(
+            resolveFaultTolerantRoute('/fit', `?cat=${cat}&sizes=${encodeURIComponent(wire)}`)
+              .kind,
+          ).toBe('store-fit');
+        },
+      ),
+      { numRuns: 140 },
+    );
+
+    // 2. Bug B75a (C60a) & Cross-Height Friend Re-Grading Invariance on Studio-Branded Multi-Size Links
+    fc.assert(
+      fc.property(
+        fc.constantFrom<BuyerFitQuickCategory>('coat', 'trench', 'dress', 'blazer', 'top'),
+        fc.integer({ min: 62, max: 124 }),
+        fc.integer({ min: 148, max: 162 }),
+        fc.integer({ min: 174, max: 192 }),
+        arbLocale,
+        (cat, baseMediumCm, petiteH, tallH, loc) => {
+          const gradedMatrix = buildGradedStudioSizeMatrix(cat, baseMediumCm);
+          const chartProse = formatSizeMatrixAsChartText(gradedMatrix);
+
+          const petiteSummary = evaluateMultiSizeStoreTable(
+            chartProse,
+            { heightCm: petiteH, build: 'petite' },
+            SEED_GALLERY,
+            loc,
+            'https://fashiontalk.app',
+            {
+              categoryOverride: cat,
+              studioHandle: '@maison_kawa',
+              studioName: 'Maison Kawa',
+              studioWhatsapp: '+81 90 1234 5678',
+            },
+          )!;
+          expect(petiteSummary).not.toBeNull();
+
+          // Every evaluated row's `verdict.shareUrl` preserves BOTH studio attribution (`Bug B75a`) AND `sizes=`!
+          for (const row of petiteSummary.rows) {
+            const rowSpec = parseStoreFitSpecFromSearch(new URL(row.verdict.shareUrl).search)!;
+            expect(rowSpec.studioHandle).toBe('maison_kawa');
+            expect(rowSpec.studioName).toBe('Maison Kawa');
+            expect(rowSpec.studioWhatsapp).toBe('819012345678');
+            expect(rowSpec.sizeMatrix).toEqual(gradedMatrix);
+          }
+
+          // When Tall Friend opens Petite Friend's shared URL, re-grading the URL's `sizeMatrix` recommends a >= garment length!
+          const sharedSpec = parseStoreFitSpecFromSearch(
+            new URL(petiteSummary.winningRow.verdict.shareUrl).search,
+          )!;
+          const tallSummary = evaluateMultiSizeStoreTable(
+            formatSizeMatrixAsChartText(sharedSpec.sizeMatrix),
+            { heightCm: tallH, build: 'tall' },
+            SEED_GALLERY,
+            loc,
+            'https://fashiontalk.app',
+            { categoryOverride: sharedSpec.category },
+          )!;
+          expect(tallSummary.winningRow.garmentLengthCm).toBeGreaterThanOrEqual(
+            petiteSummary.winningRow.garmentLengthCm,
+          );
+        },
+      ),
+      { numRuns: 90 },
+    );
+
+    // 3. Bug B75b (C60b): Zero double punctuation (`..`, `。。`, `.。`, `。，`) in Buyer -> Studio WhatsApp Order URLs
+    fc.assert(
+      fc.property(
+        fc.constantFrom<'buy' | 'tailor' | 'skip'>('buy', 'tailor', 'skip'),
+        fc.option(
+          fc.constantFrom(
+            'Alteration Ticket: Shorten hem 6cm → 112cm (158cm (5\'2") golden proportion).',
+            'Nota de Sastre: Acortar 6cm → 112cm para 158cm.',
+            '裁缝改衣口令：下摆改短 6cm 至 112cm（158cm 黄金比例位）。',
+            'Shorten hem -5cm!!',
+          ),
+          { nil: null },
+        ),
+        fc.option(fc.constantFrom('XS', 'S', 'M', 'L'), { nil: undefined }),
+        arbLocale,
+        (decision, tailorTicket, recSize, loc) => {
+          const waUrl = buildBuyerToStudioFitOrderWhatsAppUrl({
+            studioWhatsapp: '+81 90 1234 5678',
+            studioName: 'Maison Kawa',
+            category: 'coat',
+            garmentLengthCm: 112,
+            viewerHeightCm: 158,
+            usualSize: 'S',
+            recommendedSizeLabel: recSize,
+            decision,
+            tailorTicket,
+            fitShareUrl: 'https://fashiontalk.app/fit?cat=coat&cm=112',
+            locale: loc,
+          })!;
+          expect(waUrl).not.toBeNull();
+          const msgWithoutUrl = decodeURIComponent(waUrl.split('?text=')[1]).replace(
+            /https?:\/\/\S+/g,
+            '<URL>',
+          );
+          expect(msgWithoutUrl.includes('..')).toBe(false);
+          expect(msgWithoutUrl.includes('。。')).toBe(false);
+          expect(msgWithoutUrl.includes('.。')).toBe(false);
+          expect(msgWithoutUrl.includes('。，')).toBe(false);
+          expect(msgWithoutUrl.includes('!.')).toBe(false);
+          if (recSize) {
+            expect(msgWithoutUrl).toContain(recSize);
+          }
+        },
+      ),
+      { numRuns: 90 },
+    );
+  });
+
+  it('I-67: Deterministic Garment Care & Marketplace Listing Kit Totality (100% Fiber Conservation) & Codebase Download/Escape Single-Owner Hygiene', () => {
+    const arbFabricList = fc.array(
+      fc.record({
+        name: fc.constantFrom('桑蚕丝', '双面羊毛呢', '水洗亚麻', '羊皮', '赤耳丹宁', '三层防风膜', '有机棉'),
+        nameEn: fc.constantFrom(
+          'Mulberry Silk',
+          'Double-Faced Virgin Wool',
+          'Washed Belgian Linen',
+          'Supple Lambskin Leather',
+          'Selvedge Indigo Denim',
+          '3L Waterproof Ripstop Membrane',
+          'Organic Cotton Poplin',
+        ),
+        texture: arbTexture,
+        weightGsm: fc.integer({ min: 40, max: 620 }),
+        percentage: fc.integer({ min: 0, max: 140 }),
+      }),
+      { minLength: 0, maxLength: 4 },
+    );
+
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...SEED_GALLERY),
+        arbFabricList,
+        arbLocale,
+        (baseLook, customFabrics, loc) => {
+          const look: FashionDesign = {
+            ...baseLook,
+            dna: {
+              ...baseLook.dna,
+              fabrics: customFabrics,
+            },
+          };
+
+          const normFabrics = normalizeFabricComposition(look, loc);
+          expect(normFabrics.length).toBeGreaterThanOrEqual(1);
+          const pctSum = normFabrics.reduce((acc, f) => acc + f.percentage, 0);
+          expect(pctSum).toBe(100);
+          for (const part of normFabrics) {
+            expect(part.percentage).toBeGreaterThanOrEqual(1);
+            expect(part.weightGsm).toBeGreaterThanOrEqual(20);
+          }
+
+          const family = classifyFiberCareFamily(look);
+          const care = buildGarmentCareLabel(look, loc);
+          expect(care.family).toBe(family);
+          expect(care.compositionLine).toContain('GSM');
+
+          // Fiber-safety invariants: wool & leather NEVER recommend 30°C machine water wash
+          if (family === 'wool' || family === 'leather') {
+            expect(care.careBadges.includes('30°C')).toBe(false);
+          }
+
+          const kit = buildGarmentCareAndListingKit(look, {
+            siteOrigin: 'https://fashiontalk.app',
+            locale: loc,
+            studioName: 'Maison Muse',
+            studioWhatsapp: '+33 6 12 34 56 78',
+          });
+          expect(kit.sizeMatrix.length).toBe(5);
+          for (let i = 0; i < kit.sizeMatrix.length; i++) {
+            const r = kit.sizeMatrix[i];
+            expect(r.garmentBustCm).toBeGreaterThanOrEqual(70); // Full chest (2x half-chest), never raw half-chest!
+            if (i > 0) {
+              expect(r.garmentLengthCm).toBeGreaterThanOrEqual(
+                kit.sizeMatrix[i - 1].garmentLengthCm,
+              );
+              expect(r.garmentBustCm!).toBeGreaterThanOrEqual(
+                kit.sizeMatrix[i - 1].garmentBustCm!,
+              );
+            }
+          }
+
+          const parsedFit = parseStoreFitSpecFromSearch(new URL(kit.buyerFitCheckUrl).search)!;
+          expect(parsedFit.sizeMatrix).toEqual(kit.sizeMatrix);
+          expect(kit.marketplaceListingCopy).toContain(kit.buyerFitCheckUrl);
+          expect(kit.marketplaceListingCopy).toContain(kit.lookUrl);
+          expect(kit.aiCampaignBrief).toContain(`${kit.lookUrl}?format=md`);
+        },
+      ),
+      { numRuns: 100 },
+    );
+
+    // Codebase-Wide Boilerplate Single-Owner Invariant:
+    // 1. `src/engine/nativeShare.ts` is the ONLY file in `src/` calling `document.createElement('a')`
+    // 2. `src/hooks/useEscapeKey.ts` is the ONLY file in `src/` testing `e.key === 'Escape'`
+    const repoRoot = path.resolve(__dirname, '../../..');
+    const walkProdTs = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (ent.name === '__tests__') continue;
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) out.push(...walkProdTs(full));
+        else if (/\.(ts|tsx)$/.test(ent.name)) out.push(full);
+      }
+      return out;
+    };
+    for (const file of walkProdTs(path.join(repoRoot, 'src'))) {
+      const rel = path.relative(repoRoot, file).replace(/\\/g, '/');
+      const txt = fs.readFileSync(file, 'utf8');
+      if (rel !== 'src/engine/nativeShare.ts') {
+        expect(txt.includes("createElement('a')")).toBe(false);
+        expect(txt.includes('createElement("a")')).toBe(false);
+      }
+      if (rel !== 'src/hooks/useEscapeKey.ts') {
+        expect(txt.includes("e.key === 'Escape'")).toBe(false);
+        expect(txt.includes('e.key === "Escape"')).toBe(false);
+      }
+    }
   });
 });

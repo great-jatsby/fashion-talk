@@ -1254,10 +1254,28 @@ export default {
       const studioName = (url.searchParams.get('sn') || '').trim().slice(0, 42) || undefined;
       const studioWa = sanitizeEdgeWhatsAppDigits(url.searchParams.get('wa'));
       const studioPrefix = studioName ? `${studioName} · ` : studioHandle ? `@${studioHandle} · ` : '';
+      const rawSizes = (url.searchParams.get('sizes') || '').trim();
+      const sizeEntries = rawSizes
+        ? rawSizes
+            .split(',')
+            .slice(0, 7)
+            .map((seg) => {
+              const [lbl, len, bust] = seg.trim().split(':');
+              const cleanLbl = (lbl || '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 8);
+              const nLen = Number(len);
+              if (!cleanLbl || !Number.isFinite(nLen) || nLen < 36 || nLen > 155) return '';
+              const nBust = bust ? Number(bust) : NaN;
+              const bustTag = Number.isFinite(nBust) && nBust >= 70 && nBust <= 160 ? `, Bust ${Math.round(nBust)}cm` : '';
+              return `${cleanLbl} (${Math.round(nLen)}cm${bustTag})`;
+            })
+            .filter(Boolean)
+        : [];
+      const sizesDescSuffix =
+        sizeEntries.length >= 2 ? ` Graded Sizes: ${sizeEntries.join(' · ')}.` : '';
       return serveToolOgHtml({
         tool: 'fit',
         ogTitle: `${studioPrefix}${cm}cm ${cat.toUpperCase()} on ${h}cm Height (${clearance >= 0 ? `${clearance}cm above floor` : `Drags ${Math.abs(clearance)}cm`}) · FASHION TALK`,
-        ogDesc: `Test how this ${cm}cm ${cat}${studioName ? ` by ${studioName}` : ''} lands on your exact height (150–190cm) in 3 seconds ($0 AI tokens).`,
+        ogDesc: `Test how this ${cm}cm ${cat}${studioName ? ` by ${studioName}` : ''} lands on your exact height (150–190cm) in 3 seconds ($0 AI tokens).${sizesDescSuffix}`,
         ogImg: `${siteUrl}/api/og/fit.svg${url.search}`,
         ogUrl: `${siteUrl}${url.pathname}${url.search}`,
         studioHandle,

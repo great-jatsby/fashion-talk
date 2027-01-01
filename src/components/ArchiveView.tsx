@@ -27,6 +27,7 @@ import {
   recommendClimateCapsule,
 } from '../engine/climateStylist';
 import { analyzeCapsuleCohesion } from '../engine/outfitComposer';
+import { triggerPngDownload } from '../engine/nativeShare';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { FashionDesign, Locale } from '../types/fashion';
 import { GarmentImage } from './GarmentImage';
@@ -154,12 +155,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
         authorHandle || '@atelier_guest',
         locale,
       );
-      const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = `fashion-talk-capsule-${capsuleLooks.length}-looks.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      triggerPngDownload(dataUrl, `fashion-talk-capsule-${capsuleLooks.length}-looks.png`);
     } finally {
       setExportingCapsule(false);
     }

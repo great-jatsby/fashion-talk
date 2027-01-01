@@ -48,6 +48,8 @@ import {
   STUDIO_HIGHLIGHT_BADGES,
 } from '../engine/callingCardKit';
 import {
+  applyOneTapStudioExample,
+  applyStudioCraftSelection,
   buildCompactCardShareUrl,
   buildCursorOneClickMcpDeepLink,
   buildDirectBuyerDmFitKit,
@@ -58,15 +60,17 @@ import {
   derivePreviewHandle,
   draftToDesignerProfile,
   loadCardDraftSafe,
+  ONE_TAP_STUDIO_EXAMPLES,
   saveCardDraftSafe,
   STUDIO_CITY_CHIPS,
   STUDIO_CRAFT_CHIPS,
   StudioCardPreviewDraft,
   WHATSAPP_COUNTRY_PREFIXES,
 } from '../engine/cardPreviewCodec';
-import { copyTextSafe } from '../engine/nativeShare';
+import { copyTextSafe, triggerBlobDownload } from '../engine/nativeShare';
 import type { QuickstartTab } from '../engine/routeResolver';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import {
   AuthSessionState,
   CallingCardMotif,
@@ -95,52 +99,6 @@ interface QuickLaunchModalProps {
 
 const MOTIF_IDS: readonly CallingCardMotif[] = ['ribbon', 'shears', 'sparkle', 'monogram'];
 
-const ONE_TAP_EXAMPLES: ReadonlyArray<{
-  id: string;
-  labelEn: string;
-  labelEs: string;
-  labelZh: string;
-  name: string;
-  city: string;
-  craftId: string;
-  theme: CallingCardTheme;
-  motif: CallingCardMotif;
-}> = [
-  {
-    id: 'paris-silk',
-    labelEn: 'Paris Silk',
-    labelEs: 'Seda París',
-    labelZh: '巴黎真丝坊',
-    name: 'Atelier Luna',
-    city: 'Paris',
-    craftId: 'silk-bridal',
-    theme: 'sakura',
-    motif: 'ribbon',
-  },
-  {
-    id: 'tokyo-couture',
-    labelEn: 'Tokyo Couture',
-    labelEs: 'Couture Tokio',
-    labelZh: '东京新东方',
-    name: 'Maison Kawa',
-    city: 'Tokyo',
-    craftId: 'eastern-atelier',
-    theme: 'emerald',
-    motif: 'monogram',
-  },
-  {
-    id: 'milan-tailor',
-    labelEn: 'Milan Tailoring',
-    labelEs: 'Sastrería Milán',
-    labelZh: '米兰高定西装',
-    name: 'Studio Veloce',
-    city: 'Milan',
-    craftId: 'tailoring',
-    theme: 'noir',
-    motif: 'shears',
-  },
-];
-
 export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
   open,
   initialTab = 'preview',
@@ -166,6 +124,7 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
   const [showQrPass, setShowQrPass] = useState<boolean>(false);
   const [buyerFitCat, setBuyerFitCat] = useState<BuyerFitQuickCategory>('dress');
   const [buyerFitCm, setBuyerFitCm] = useState<number>(118);
+  const [buyerFitMultiSize, setBuyerFitMultiSize] = useState<boolean>(true);
   const [uploadingPhoto, setUploadingPhoto] = useState<boolean>(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -227,14 +186,7 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
     }
   }, [initialLookSlug]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   const origin =
     typeof window !== 'undefined' && window.location.origin.startsWith('http')
@@ -338,9 +290,23 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
         featuredLook.slug,
         origin,
         locale,
-        { category: buyerFitCat, garmentLengthCm: buyerFitCm },
+        {
+          category: buyerFitCat,
+          garmentLengthCm: buyerFitCm,
+          includeSizeMatrix: buyerFitMultiSize,
+        },
       ),
-    [draft.handle, draft.displayName, draft.whatsapp, featuredLook.slug, origin, locale, buyerFitCat, buyerFitCm],
+    [
+      draft.handle,
+      draft.displayName,
+      draft.whatsapp,
+      featuredLook.slug,
+      origin,
+      locale,
+      buyerFitCat,
+      buyerFitCm,
+      buyerFitMultiSize,
+    ],
   );
 
   if (!open) return null;
@@ -396,30 +362,14 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
 
   const applyCraftChip = (chipId: string, nextNameOverride?: string, nextCityOverride?: string) => {
     setSelectedCraftId(chipId);
-    setDraft((prev) => {
-      const rawName = nextNameOverride !== undefined ? nextNameOverride : nameInput.trim();
-      const cityToUse = nextCityOverride !== undefined ? nextCityOverride : prev.location;
-      const composed = composeZeroTypingStudioCopy(chipId, rawName, cityToUse, locale);
-      const fallbackLabel = pick(locale, {
-        en: 'Your Studio',
-        es: 'Tu Estudio',
-        zh: '我的独立工作室',
-      });
-      return {
-        ...prev,
-        craftId: composed.craftId,
-        displayName: rawName || fallbackLabel,
-        handle: derivePreviewHandle(rawName, 'my_atelier'),
-        location: cityToUse,
-        specialty: composed.specialty,
-        bio: showBioEditor ? prev.bio : composed.bio,
-        cardTheme: composed.defaultTheme,
-        cardMotif: composed.defaultMotif,
-        offerings: composed.defaultOfferings,
-        avatarHex: prev.customCoverDataUrl ? prev.avatarHex : composed.defaultHex,
-        featuredLookSlug: initialLookSlug || composed.defaultLookSlug,
-      };
-    });
+    setDraft((prev) =>
+      applyStudioCraftSelection(prev, chipId, locale, {
+        rawNameOverride: nextNameOverride !== undefined ? nextNameOverride : nameInput.trim(),
+        cityOverride: nextCityOverride,
+        preserveCustomBio: showBioEditor,
+        initialLookSlug,
+      }),
+    );
   };
 
   const applyCityChip = (city: string) => {
@@ -496,15 +446,11 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
   };
 
   const handleDownloadClaudeJson = () => {
-    const blob = new Blob([claudeDesktopJson], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'claude_desktop_config.json';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    triggerBlobDownload(
+      claudeDesktopJson,
+      'application/json;charset=utf-8',
+      'claude_desktop_config.json',
+    );
   };
 
   const coverPreviewSrc = draft.customCoverDataUrl || featuredVisual.imageUrl;
@@ -638,32 +584,14 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                     zh: '免打字试填示例：',
                   })}
                 </span>
-                {ONE_TAP_EXAMPLES.map((ex) => (
+                {ONE_TAP_STUDIO_EXAMPLES.map((ex) => (
                   <button
                     key={ex.id}
                     type="button"
                     onClick={() => {
                       setNameInput(ex.name);
                       setSelectedCraftId(ex.craftId);
-                      const composed = composeZeroTypingStudioCopy(
-                        ex.craftId,
-                        ex.name,
-                        ex.city,
-                        locale,
-                      );
-                      setDraft((prev) => ({
-                        ...prev,
-                        craftId: ex.craftId,
-                        displayName: ex.name,
-                        handle: derivePreviewHandle(ex.name, 'my_atelier'),
-                        location: ex.city,
-                        specialty: composed.specialty,
-                        bio: composed.bio,
-                        cardTheme: ex.theme,
-                        cardMotif: ex.motif,
-                        offerings: composed.defaultOfferings,
-                        featuredLookSlug: composed.defaultLookSlug,
-                      }));
+                      setDraft((prev) => applyOneTapStudioExample(prev, ex, locale));
                     }}
                     className="px-2.5 py-0.5 rounded-full ft-wash hover:bg-[var(--ink)]/10 font-medium cursor-pointer"
                   >
@@ -1386,6 +1314,19 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                       {cm}cm
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => setBuyerFitMultiSize((v) => !v)}
+                    className={`px-2.5 py-0.5 rounded-full cursor-pointer ${
+                      buyerFitMultiSize ? 'ft-pill-active font-semibold' : 'ft-card ft-secondary'
+                    }`}
+                  >
+                    {pick(locale, {
+                      en: buyerFitMultiSize ? 'XS–XL Table ✓' : 'Single cm',
+                      es: buyerFitMultiSize ? 'Tabla XS–XL ✓' : '1 Largo',
+                      zh: buyerFitMultiSize ? '含 XS–XL 全码 ✓' : '仅单衣长',
+                    })}
+                  </button>
                   <a
                     href={dmFitKit.whatsappBroadcastUrl}
                     target="_blank"

@@ -27,6 +27,7 @@ import { PassportAesthetic } from '../engine/fitPassportEngine';
 import { cmToFeetInches, formatBuildLabel } from '../engine/fitPhysics';
 import { copyTextSafe, shareOrDownloadViralCardPng } from '../engine/nativeShare';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { BodyBuild, FashionDesign, Locale, UserFitProfile } from '../types/fashion';
 import { GarmentImage } from './GarmentImage';
 
@@ -100,14 +101,7 @@ export const CapsuleWardrobeModal: React.FC<CapsuleWardrobeModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialSpec]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   const origin =
     typeof window !== 'undefined' && window.location.origin.startsWith('http')

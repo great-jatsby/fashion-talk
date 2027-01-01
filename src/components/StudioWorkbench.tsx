@@ -38,7 +38,7 @@ import {
 } from '../engine/fitPhysics';
 import { computeGarmentDiff } from '../engine/garmentDiff';
 import { prefetchChunk } from '../engine/instantPrefetch';
-import { copyTextSafe } from '../engine/nativeShare';
+import { copyTextSafe, triggerPngDownload } from '../engine/nativeShare';
 import type { AnatomyZoneId, GarmentAnatomyPin } from '../engine/garmentHotspots';
 import type { CuratedOutfitFormula } from '../engine/outfitComposer';
 import type { QuickstartTab } from '../engine/routeResolver';
@@ -489,12 +489,10 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
         verNum,
         locale,
       );
-      const a = document.createElement('a');
-      a.href = pngUrl;
-      a.download = `${displayedLook.slug || displayedLook.id}-v1-to-v${verNum}.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      triggerPngDownload(
+        pngUrl,
+        `${displayedLook.slug || displayedLook.id}-v1-to-v${verNum}.png`,
+      );
       onNotify(
         pick(locale, {
           en: `Before → After card (v1 → v${verNum}) saved!`,

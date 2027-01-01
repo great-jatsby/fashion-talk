@@ -59,6 +59,7 @@ import {
   STUDIO_HIGHLIGHT_BADGES,
 } from '../engine/callingCardKit';
 import {
+  applyStudioCraftSelection,
   buildCompactCardShareUrl,
   buildDirectBuyerDmFitKit,
   composeZeroTypingStudioCopy,
@@ -79,7 +80,7 @@ import {
   updateDesignerProfileInConvex,
 } from '../engine/convexBridge';
 import { formatBuildLabel } from '../engine/fitPhysics';
-import { copyTextSafe } from '../engine/nativeShare';
+import { copyTextSafe, triggerBlobDownload, triggerPngDownload } from '../engine/nativeShare';
 import type { CallingCardFormat } from '../engine/posterRenderer';
 import { sanitizeExternalHref } from '../engine/routeResolver';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
@@ -202,6 +203,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   const [buyerFitLinkOpen, setBuyerFitLinkOpen] = useState(false);
   const [buyerFitCat, setBuyerFitCat] = useState<BuyerFitQuickCategory>('coat');
   const [buyerFitCm, setBuyerFitCm] = useState<number>(118);
+  const [buyerFitMultiSize, setBuyerFitMultiSize] = useState<boolean>(true);
   const [visitorHeightCm, setVisitorHeightCm] = useState<number | null>(null);
   const [visitorUsualSize, setVisitorUsualSize] = useState<BuyerUsualSize | null>(null);
 
@@ -647,12 +649,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
         theme: activeTheme,
         cardUrl: exportCardUrl,
       });
-      const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = `${profile.handle}-calling-card-${fmt}.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      triggerPngDownload(dataUrl, `${profile.handle}-calling-card-${fmt}.png`);
     } finally {
       setDownloadingCard(false);
     }
@@ -663,15 +660,7 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     const origin =
       typeof window !== 'undefined' ? window.location.origin : ENV_CONFIG.siteUrl;
     const vcf = buildStudioVCard(profile, origin, locale);
-    const blob = new Blob([vcf], { type: 'text/vcard;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${profile.handle}-studio.vcf`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    triggerBlobDownload(vcf, 'text/vcard;charset=utf-8', `${profile.handle}-studio.vcf`);
   };
 
   if (loading || !profile) {
@@ -724,7 +713,11 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     looks[0]?.slug || 'ft-001-rain-night-trench',
     origin,
     locale,
-    { category: buyerFitCat, garmentLengthCm: buyerFitCm },
+    {
+      category: buyerFitCat,
+      garmentLengthCm: buyerFitCm,
+      includeSizeMatrix: buyerFitMultiSize,
+    },
   );
   const vanityHost = `${profile.handle}.fashiontalk.app`;
   const totalLikes = looks.reduce((sum, l) => sum + l.likes, 0);
@@ -1882,6 +1875,25 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                         </button>
                       );
                     })}
+                    <button
+                      type="button"
+                      onClick={() => setBuyerFitMultiSize((v) => !v)}
+                      className="px-2.5 py-0.5 rounded-full text-[11px] font-medium cursor-pointer"
+                      style={{
+                        backgroundColor: buyerFitMultiSize
+                          ? theme.accent
+                          : isDarkCard
+                            ? 'rgba(255,255,255,0.08)'
+                            : theme.bg,
+                        color: buyerFitMultiSize ? '#FFFFFF' : theme.ink,
+                      }}
+                    >
+                      {pick(locale, {
+                        en: buyerFitMultiSize ? 'XS–XL Table ✓' : 'Single cm',
+                        es: buyerFitMultiSize ? 'Tabla XS–XL ✓' : '1 Largo',
+                        zh: buyerFitMultiSize ? '含 XS–XL 全码 ✓' : '仅单衣长',
+                      })}
+                    </button>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
                     <button
@@ -2178,22 +2190,9 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                     key={chip.id}
                     type="button"
                     onClick={() => {
-                      const composed = composeZeroTypingStudioCopy(
-                        chip.id,
-                        livePreviewDraft.displayName,
-                        livePreviewDraft.location,
-                        locale,
+                      handleUpdateLivePreviewDraft(
+                        applyStudioCraftSelection(livePreviewDraft, chip.id, locale),
                       );
-                      handleUpdateLivePreviewDraft({
-                        ...livePreviewDraft,
-                        craftId: chip.id,
-                        specialty: composed.specialty,
-                        bio: composed.bio,
-                        cardTheme: composed.defaultTheme,
-                        cardMotif: composed.defaultMotif,
-                        offerings: composed.defaultOfferings,
-                        featuredLookSlug: composed.defaultLookSlug,
-                      });
                     }}
                     className={`px-3 py-1 rounded-full text-[11px] cursor-pointer ${
                       active ? 'bg-[#111111] text-white font-medium' : 'bg-[#EFECE5] text-[#3A3630]'

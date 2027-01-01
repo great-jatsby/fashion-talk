@@ -24,6 +24,7 @@ import {
   fetchCommerceStatusFromConvex,
 } from '../engine/convexBridge';
 import { AuthSessionState, CommerceReadinessStatus, Locale } from '../types/fashion';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 export type SupportModalFocus = 'patron' | 'studio_pro' | 'sponsor';
 
@@ -62,14 +63,7 @@ export const SupportProjectModal: React.FC<SupportProjectModalProps> = ({
   const proCardRef = useRef<HTMLDivElement | null>(null);
   const sponsorCardRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   useEffect(() => {
     if (!open) return;

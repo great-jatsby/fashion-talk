@@ -23,10 +23,12 @@ import {
 import { cmToFeetInches, formatBuildLabel } from '../engine/fitPhysics';
 import { copyTextSafe, shareOrDownloadViralCardPng } from '../engine/nativeShare';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import {
   evaluateMultiSizeStoreTable,
   evaluateStoreGarmentVerdict,
   extractBuyerSelfHeightCm,
+  formatSizeMatrixAsChartText,
   parseMultiSizeStoreTable,
   parseStoreSizeChartText,
   resolveActiveMultiSizeSelection,
@@ -142,7 +144,11 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
   const [viewerHipCm, setViewerHipCm] = useState<number | undefined>(initialSpec?.viewerHipCm);
   const [usualSize, setUsualSize] = useState<UsualSizeTier | undefined>(initialSpec?.usualSize);
   const [hasStretch, setHasStretch] = useState<boolean>(initialSpec?.hasStretch ?? false);
-  const [pasteText, setPasteText] = useState(initialRawChartText ?? '');
+  const [pasteText, setPasteText] = useState(
+    () =>
+      initialRawChartText ??
+      (initialSpec?.sizeMatrix ? formatSizeMatrixAsChartText(initialSpec.sizeMatrix) : ''),
+  );
   const [manualPinnedSizeLabel, setManualPinnedSizeLabel] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedTicket, setCopiedTicket] = useState(false);
@@ -152,6 +158,12 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
     if (!open) return;
     if (initialRawChartText !== undefined && initialRawChartText !== null) {
       setPasteText(initialRawChartText);
+      setManualPinnedSizeLabel(null);
+    } else if (initialSpec?.sizeMatrix && initialSpec.sizeMatrix.length >= 2) {
+      setPasteText(formatSizeMatrixAsChartText(initialSpec.sizeMatrix));
+      setManualPinnedSizeLabel(null);
+    } else if (initialSpec) {
+      setPasteText('');
       setManualPinnedSizeLabel(null);
     }
     if (initialSpec) {
@@ -182,19 +194,62 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialSpec, initialRawChartText]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   const siteOrigin =
     typeof window !== 'undefined' && window.location.origin.startsWith('http')
       ? window.location.origin
       : ENV_CONFIG.siteUrl;
+
+  const multiSizeSummary = useMemo(
+    () =>
+      pasteText.trim()
+        ? evaluateMultiSizeStoreTable(
+            pasteText,
+            {
+              heightCm: viewerHeightCm,
+              build: viewerBuild,
+              unit: fitProfile.unit,
+              bustCm: viewerBustCm,
+              waistCm: viewerWaistCm,
+              hipCm: viewerHipCm,
+              usualSize,
+              usualSizeOverridesText: true,
+              heightOverridesText: true,
+            },
+            catalogLooks,
+            locale,
+            siteOrigin,
+            {
+              categoryOverride: category,
+              modelHeightOverride: modelHeightCm,
+              hasStretchOverride: hasStretch,
+              studioHandle: initialSpec?.studioHandle,
+              studioName: initialSpec?.studioName,
+              studioWhatsapp: initialSpec?.studioWhatsapp,
+            },
+          )
+        : null,
+    [
+      pasteText,
+      viewerHeightCm,
+      viewerBuild,
+      viewerBustCm,
+      viewerWaistCm,
+      viewerHipCm,
+      usualSize,
+      fitProfile.unit,
+      catalogLooks,
+      locale,
+      siteOrigin,
+      category,
+      modelHeightCm,
+      hasStretch,
+      initialSpec?.studioHandle,
+      initialSpec?.studioName,
+      initialSpec?.studioWhatsapp,
+    ],
+  );
 
   const verdict = useMemo(
     () =>
@@ -218,6 +273,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
           studioHandle: initialSpec?.studioHandle,
           studioName: initialSpec?.studioName,
           studioWhatsapp: initialSpec?.studioWhatsapp,
+          sizeMatrix: multiSizeSummary ? multiSizeSummary.rows : undefined,
         },
         catalogLooks,
         locale,
@@ -244,42 +300,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       initialSpec?.studioHandle,
       initialSpec?.studioName,
       initialSpec?.studioWhatsapp,
-      catalogLooks,
-      locale,
-      siteOrigin,
-    ],
-  );
-
-  const multiSizeSummary = useMemo(
-    () =>
-      pasteText.trim()
-        ? evaluateMultiSizeStoreTable(
-            pasteText,
-            {
-              heightCm: viewerHeightCm,
-              build: viewerBuild,
-              unit: fitProfile.unit,
-              bustCm: viewerBustCm,
-              waistCm: viewerWaistCm,
-              hipCm: viewerHipCm,
-              usualSize,
-              usualSizeOverridesText: true,
-              heightOverridesText: true,
-            },
-            catalogLooks,
-            locale,
-            siteOrigin,
-          )
-        : null,
-    [
-      pasteText,
-      viewerHeightCm,
-      viewerBuild,
-      viewerBustCm,
-      viewerWaistCm,
-      viewerHipCm,
-      usualSize,
-      fitProfile.unit,
+      multiSizeSummary,
       catalogLooks,
       locale,
       siteOrigin,
@@ -354,6 +375,14 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
         catalogLooks,
         locale,
         siteOrigin,
+        {
+          categoryOverride: parsed.category ?? category,
+          modelHeightOverride: parsed.modelHeightCm ?? modelHeightCm,
+          hasStretchOverride: parsed.hasStretch ?? hasStretch,
+          studioHandle: initialSpec?.studioHandle,
+          studioName: initialSpec?.studioName,
+          studioWhatsapp: initialSpec?.studioWhatsapp,
+        },
       );
       if (summary) {
         setGarmentLengthCm(summary.winningRow.garmentLengthCm);
@@ -1024,6 +1053,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
             garmentLengthCm,
             viewerHeightCm,
             usualSize,
+            recommendedSizeLabel: activeMultiSelection?.activeRow.sizeLabel,
             decision: verdict.decision,
             tailorTicket: verdict.tailorTicket,
             fitShareUrl: verdict.shareUrl,

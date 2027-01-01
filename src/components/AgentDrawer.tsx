@@ -24,7 +24,8 @@ import { pick } from '../data/i18n';
 import { PROVIDER_PRESETS, testByokConnection } from '../engine/byokClient';
 import { buildCursorOneClickMcpDeepLink } from '../engine/cardPreviewCodec';
 import { createAgentTokenInConvex, revokeAgentTokenInConvex } from '../engine/convexBridge';
-import { copyTextSafe } from '../engine/nativeShare';
+import { copyTextSafe, triggerBlobDownload } from '../engine/nativeShare';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { AuthSessionState, BYOKConfig, Locale } from '../types/fashion';
 
 interface AgentDrawerProps {
@@ -76,14 +77,7 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
     setByokDraft(config);
   }, [config]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 
@@ -149,15 +143,11 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
   const cursorDeepLink = buildCursorOneClickMcpDeepLink(liveMcpEndpoint, freshRawToken);
 
   const handleDownloadClaudeConfig = () => {
-    const blob = new Blob([claudeConfigSnippet], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'claude_desktop_config.json';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    triggerBlobDownload(
+      claudeConfigSnippet,
+      'application/json;charset=utf-8',
+      'claude_desktop_config.json',
+    );
   };
 
   const copyText = async (id: string, text: string) => {

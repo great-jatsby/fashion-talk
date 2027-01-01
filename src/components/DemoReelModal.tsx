@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { MEDIA_CONFIG } from '../config/creator';
 import { pick } from '../data/i18n';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { Locale } from '../types/fashion';
 
 export type DemoHookAction = 'inspect' | 'instant-remix' | 'petite-fit' | 'studio-card';
@@ -116,14 +117,7 @@ export const DemoReelModal: React.FC<DemoReelModalProps> = ({
   const [activeChapter, setActiveChapter] = useState<DemoHookAction>('inspect');
   const [videoUnavailable, setVideoUnavailable] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 

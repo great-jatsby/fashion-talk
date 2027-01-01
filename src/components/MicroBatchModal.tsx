@@ -27,6 +27,7 @@ import {
 } from '../engine/microBatchEngine';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { copyTextSafe } from '../engine/nativeShare';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import {
   BodyBuild,
   FashionDesign,
@@ -79,22 +80,16 @@ export const MicroBatchModal: React.FC<MicroBatchModalProps> = ({
 
   const designSlug = design.slug || design.id;
 
+  useEscapeKey(open, onClose);
+
   useEffect(() => {
     if (!open) return;
     setReservedDone(false);
-    const unsub = subscribeMicroBatchForDesign(designSlug, (state) => {
+    return subscribeMicroBatchForDesign(designSlug, (state) => {
       setLiveDrop(state.drop);
       setLivePledges(state.pledges);
     });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      unsub();
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [open, designSlug, onClose]);
+  }, [open, designSlug]);
 
   const combinedPledges = useMemo(() => {
     if (livePledges.length > 0) return livePledges;

@@ -7,6 +7,11 @@ import {
   FashionDesign,
   Locale,
 } from '../types/fashion';
+import {
+  CompactMultiSizeEntry,
+  encodeCompactSizeMatrix,
+  sanitizeSizeMatrix,
+} from './urlSpecCodecs';
 
 export interface CallingCardThemeSpec {
   id: CallingCardTheme;
@@ -664,6 +669,40 @@ export const BUYER_FIT_QUICK_LENGTHS_CM: Record<BuyerFitQuickCategory, readonly 
 };
 
 /**
+ * Generates a proportional 5-size (`XS..XL`) graded studio size matrix around a studio's chosen
+ * Medium (`M`) sample length so zero-website studios can send buyers a full interactive `XS–XL` fit link in 1 tap.
+ */
+export function buildGradedStudioSizeMatrix(
+  category: BuyerFitQuickCategory,
+  baseMediumLengthCm: number,
+): CompactMultiSizeEntry[] {
+  const mLen = Math.min(155, Math.max(36, Math.round(baseMediumLengthCm || 118)));
+  const lenStep = category === 'top' || category === 'blazer' ? 2 : 3;
+  const baseBustM =
+    category === 'coat' || category === 'trench'
+      ? 104
+      : category === 'blazer'
+        ? 98
+        : category === 'dress'
+          ? 92
+          : 96;
+  const baseShoulderM = category === 'coat' || category === 'trench' ? 43 : 40;
+  const tiers: Array<{ label: string; stepMult: number }> = [
+    { label: 'XS', stepMult: -2 },
+    { label: 'S', stepMult: -1 },
+    { label: 'M', stepMult: 0 },
+    { label: 'L', stepMult: 1 },
+    { label: 'XL', stepMult: 2 },
+  ];
+  return tiers.map((t) => ({
+    sizeLabel: t.label,
+    garmentLengthCm: Math.min(155, Math.max(36, mLen + t.stepMult * lenStep)),
+    garmentBustCm: Math.min(160, Math.max(70, baseBustM + t.stepMult * 5)),
+    shoulderCm: Math.min(68, Math.max(30, baseShoulderM + Math.round(t.stepMult * 1.5))),
+  }));
+}
+
+/**
  * Builds a studio-branded `/fit` link (`https://fashiontalk.app/fit?cat=...&cm=...&studio=...&sn=...&wa=...`)
  * so independent studios without a website can send buyers a 2-second height-fit check in WhatsApp / IG DM
  * that leads straight back to their studio's WhatsApp order chat & Calling Card!
@@ -675,6 +714,7 @@ export function buildStudioBuyerFitCheckLink(opts: {
   studioName: string;
   studioWhatsapp?: string;
   pieceLabel?: string;
+  sizeMatrix?: readonly Partial<CompactMultiSizeEntry>[];
   siteOrigin?: string;
 }): string {
   const cleanSite = (opts.siteOrigin || 'https://fashiontalk.app').replace(/\/+$/, '');
@@ -696,6 +736,10 @@ export function buildStudioBuyerFitCheckLink(opts: {
   if (waDigits) sp.set('wa', waDigits);
   const cleanLabel = (opts.pieceLabel || '').replace(/[\r\n<>]+/g, '').trim().slice(0, 28);
   if (cleanLabel) sp.set('n', cleanLabel);
+  const cleanMatrix = sanitizeSizeMatrix(opts.sizeMatrix);
+  if (cleanMatrix) {
+    sp.set('sizes', encodeCompactSizeMatrix(cleanMatrix));
+  }
   return `${cleanSite}/fit?${sp.toString()}`;
 }
 
@@ -731,6 +775,7 @@ export function buildBuyerToStudioFitOrderWhatsAppUrl(opts: {
   garmentLengthCm: number;
   viewerHeightCm: number;
   usualSize?: string;
+  recommendedSizeLabel?: string;
   decision: 'buy' | 'tailor' | 'skip';
   tailorTicket?: string | null;
   fitShareUrl: string;
@@ -738,6 +783,13 @@ export function buildBuyerToStudioFitOrderWhatsAppUrl(opts: {
 }): string | null {
   const digits = sanitizeWhatsAppDigits(opts.studioWhatsapp);
   if (!digits) return null;
+  const recSizeBadge = opts.recommendedSizeLabel
+    ? pick(opts.locale, {
+        en: ` [Size ${opts.recommendedSizeLabel}]`,
+        es: ` [Talla ${opts.recommendedSizeLabel}]`,
+        zh: `【推荐 ${opts.recommendedSizeLabel} 码】`,
+      })
+    : '';
   const sizePart = opts.usualSize
     ? pick(opts.locale, {
         en: `, usual size ${opts.usualSize}`,
@@ -745,7 +797,7 @@ export function buildBuyerToStudioFitOrderWhatsAppUrl(opts: {
         zh: `、平时穿 ${opts.usualSize} 码`,
       })
     : '';
-  const verdictPart =
+  const rawVerdictPart =
     opts.decision === 'buy'
       ? pick(opts.locale, {
           en: 'Clean Golden Fit (no hemming needed)',
@@ -758,11 +810,12 @@ export function buildBuyerToStudioFitOrderWhatsAppUrl(opts: {
           es: 'Consulta de ajuste de largo',
           zh: '想咨询定制改短衣长',
         });
+  const verdictPart = rawVerdictPart.trim().replace(/[.。!！;；,，]+$/u, '');
 
   const msg = pick(opts.locale, {
-    en: `Hi ${opts.studioName}, I checked my fit on your ${opts.garmentLengthCm}cm ${opts.category} (${opts.fitShareUrl}): I'm ${opts.viewerHeightCm}cm${sizePart} → ${verdictPart}. Is this available to order?`,
-    es: `Hola ${opts.studioName}, probé el ajuste de tu ${opts.category} de ${opts.garmentLengthCm}cm (${opts.fitShareUrl}): mido ${opts.viewerHeightCm}cm${sizePart} → ${verdictPart}. ¿Está disponible?`,
-    zh: `你好 ${opts.studioName}，我刚测了你们这件 ${opts.garmentLengthCm}cm ${opts.category} 的上身比例（${opts.fitShareUrl}）：我身高 ${opts.viewerHeightCm}cm${sizePart} → ${verdictPart}，请问可以下单或定制吗？`,
+    en: `Hi ${opts.studioName}, I checked my fit on your ${opts.garmentLengthCm}cm ${opts.category}${recSizeBadge} (${opts.fitShareUrl}): I'm ${opts.viewerHeightCm}cm${sizePart} → ${verdictPart}. Is this available to order?`,
+    es: `Hola ${opts.studioName}, probé el ajuste de tu ${opts.category} de ${opts.garmentLengthCm}cm${recSizeBadge} (${opts.fitShareUrl}): mido ${opts.viewerHeightCm}cm${sizePart} → ${verdictPart}. ¿Está disponible?`,
+    zh: `你好 ${opts.studioName}，我刚测了你们这件 ${opts.garmentLengthCm}cm ${opts.category}${recSizeBadge} 的上身比例（${opts.fitShareUrl}）：我身高 ${opts.viewerHeightCm}cm${sizePart} → ${verdictPart}，请问可以下单或定制吗？`,
   });
   return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
 }

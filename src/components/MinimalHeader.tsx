@@ -10,6 +10,7 @@ import {
 import { IS_STAGING } from '../config/creator';
 import { pick } from '../data/i18n';
 import { prefetchChunk } from '../engine/instantPrefetch';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { AuthSessionState, Locale, StudioBackdrop } from '../types/fashion';
 import { CoatHangerIcon, WovenLabelIcon } from './AtelierIcons';
 import { BrandMark } from './BrandMark';
@@ -93,6 +94,8 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
     return () => window.removeEventListener('ft:spatial-transition', onSpatial);
   }, []);
 
+  useEscapeKey(menuOpen, () => setMenuOpen(false));
+
   useEffect(() => {
     if (!menuOpen) return;
     const onPointer = (e: MouseEvent) => {
@@ -100,14 +103,9 @@ export const MinimalHeader: React.FC<MinimalHeaderProps> = ({
         setMenuOpen(false);
       }
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
-    };
     window.addEventListener('mousedown', onPointer);
-    window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('mousedown', onPointer);
-      window.removeEventListener('keydown', onKey);
     };
   }, [menuOpen]);
 

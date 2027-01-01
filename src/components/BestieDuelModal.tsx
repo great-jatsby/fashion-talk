@@ -19,6 +19,7 @@ import { cmToFeetInches } from '../engine/fitPhysics';
 import { copyTextSafe, shareOrDownloadViralCardPng } from '../engine/nativeShare';
 import { STORE_CATEGORY_DEFAULT_LENGTH, StoreFitCategory } from '../engine/urlSpecCodecs';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { FashionDesign, Locale, UserFitProfile } from '../types/fashion';
 import { TailorRuleIcon } from './AtelierIcons';
 import { GarmentImage } from './GarmentImage';
@@ -89,14 +90,7 @@ export const BestieDuelModal: React.FC<BestieDuelModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialSpec]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   const siteOrigin =
     typeof window !== 'undefined' && window.location.origin.startsWith('http')

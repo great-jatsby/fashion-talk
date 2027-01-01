@@ -11,8 +11,9 @@ import {
 import { CREATOR_CONFIG } from '../config/creator';
 import { t } from '../data/i18n';
 import { renderEditorialPoster } from '../engine/posterRenderer';
-import { copyTextSafe } from '../engine/nativeShare';
+import { copyTextSafe, triggerPngDownload } from '../engine/nativeShare';
 import { buildSocialCaption, buildTechPackMarkdown } from '../engine/shareCodec';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { FashionDesign, Locale, PosterFormat, PosterTheme } from '../types/fashion';
 
 interface PosterModalProps {
@@ -85,16 +86,16 @@ export const PosterModal: React.FC<PosterModalProps> = ({
     };
   }, [design, format, theme, handle, issueStamp, showWatermark, locale]);
 
+  useEscapeKey(Boolean(design), onClose);
+
   if (!design) return null;
 
   const handleDownload = () => {
     if (!previewUrl) return;
-    const a = document.createElement('a');
-    a.href = previewUrl;
-    a.download = `fashion-talk-${design.issueCode.toLowerCase()}-${theme}-${format}.png`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    triggerPngDownload(
+      previewUrl,
+      `fashion-talk-${design.issueCode.toLowerCase()}-${theme}-${format}.png`,
+    );
   };
 
   const handleCopyText = async (key: 'md' | 'caption', text: string) => {
