@@ -596,19 +596,27 @@ export function buildAiPromoteMyCardBrief(
   >,
   cardUrl: string,
   locale: Locale = 'en',
+  rackItems?: readonly StudioRackItem[],
 ): string {
   const mdUrl = buildCardMarkdownDossierUrl(cardUrl);
   const waDigits = sanitizeWhatsAppDigits(profile.whatsapp);
   const highlights = (sanitizeCardOfferings(profile.offerings) ?? [])
     .map((tag) => resolveOfferingLabel(tag, locale))
     .join(' · ');
+  const cleanRack = sanitizeStudioRackItems(rackItems) ?? [];
+  const rackSummary =
+    cleanRack.length > 0
+      ? cleanRack
+          .map((r) => `${r.title} (${r.lengthCm}cm ${r.category}${r.priceTag ? `, ${r.priceTag}` : ''})`)
+          .join(' · ')
+      : '';
 
   return pick(locale, {
     en: [
       `Please read my fashion studio digital calling card link: ${cardUrl}`,
       `(AI-readable press dossier: ${mdUrl})`,
       ``,
-      `Studio summary: ${profile.displayName} (@${profile.handle}) in ${profile.location} — ${profile.specialty}.${highlights ? ` Highlights: ${highlights}.` : ''}${waDigits ? ` WhatsApp: +${waDigits}.` : ''}`,
+      `Studio summary: ${profile.displayName} (@${profile.handle}) in ${profile.location} — ${profile.specialty}.${highlights ? ` Highlights: ${highlights}.` : ''}${waDigits ? ` WhatsApp: +${waDigits}.` : ''}${rackSummary ? ` Featured pieces: ${rackSummary}.` : ''}`,
       ``,
       `Write 3 ready-to-post promotional texts for me (keep my exact link ${cardUrl} in every post so clients can tap to view our lookbook & check 150–190cm height fit):`,
       `1. A warm WhatsApp client broadcast & Status message`,
@@ -619,7 +627,7 @@ export function buildAiPromoteMyCardBrief(
       `Lee el enlace de la tarjeta digital de mi estudio de moda: ${cardUrl}`,
       `(Dossier legible para IA: ${mdUrl})`,
       ``,
-      `Resumen: ${profile.displayName} (@${profile.handle}) en ${profile.location} — ${profile.specialty}.${highlights ? ` Destacados: ${highlights}.` : ''}${waDigits ? ` WhatsApp: +${waDigits}.` : ''}`,
+      `Resumen: ${profile.displayName} (@${profile.handle}) en ${profile.location} — ${profile.specialty}.${highlights ? ` Destacados: ${highlights}.` : ''}${waDigits ? ` WhatsApp: +${waDigits}.` : ''}${rackSummary ? ` Piezas destacadas: ${rackSummary}.` : ''}`,
       ``,
       `Escríbeme 3 textos promocionales listos para publicar (incluye siempre mi enlace exacto ${cardUrl} para que mis clientes vean el lookbook y su ajuste de altura 150–190cm):`,
       `1. Mensaje cercano para WhatsApp y Estado`,
@@ -630,7 +638,7 @@ export function buildAiPromoteMyCardBrief(
       `请读取我的独立时尚工作室数字名片链接：${cardUrl}`,
       `（AI 专用宣发档案直读地址：${mdUrl}）`,
       ``,
-      `工作室信息：${profile.displayName}（@${profile.handle}，${profile.location}）—— 主打${profile.specialty}。${highlights ? `核心服务：${highlights}。` : ''}${waDigits ? `WhatsApp：+${waDigits}。` : ''}`,
+      `工作室信息：${profile.displayName}（@${profile.handle}，${profile.location}）—— 主打${profile.specialty}。${highlights ? `核心服务：${highlights}。` : ''}${waDigits ? `WhatsApp：+${waDigits}。` : ''}${rackSummary ? `主推单品与尺码报价：${rackSummary}。` : ''}`,
       ``,
       `请帮我直接写出 3 套可一键复制发布的多平台宣发文案（每条文案末尾请完整保留我的名片链接 ${cardUrl}，方便客人点开看作品并按 150–190cm 身高自测衣长）：`,
       `1. 发给老客与朋友圈 / WhatsApp Status 的上新私信文案`,
@@ -667,6 +675,236 @@ export const BUYER_FIT_QUICK_LENGTHS_CM: Record<BuyerFitQuickCategory, readonly 
   blazer: [66, 72, 76, 82],
   top: [52, 58, 64, 70],
 };
+
+const VALID_BUYER_FIT_CATS = new Set<BuyerFitQuickCategory>([
+  'coat',
+  'trench',
+  'dress',
+  'blazer',
+  'top',
+]);
+
+export interface StudioRackItem {
+  title: string;
+  category: BuyerFitQuickCategory;
+  lengthCm: number;
+  priceTag?: string;
+}
+
+export const STUDIO_CRAFT_RACK_PRESETS: Record<string, readonly StudioRackItem[]> = {
+  tailoring: [
+    { title: 'Double-Faced Wool Overcoat', category: 'coat', lengthCm: 116, priceTag: '$340' },
+    { title: 'Sculpted Shoulder Blazer', category: 'blazer', lengthCm: 72, priceTag: '$260' },
+    { title: 'Tailored Storm Trench', category: 'trench', lengthCm: 112, priceTag: 'Custom' },
+  ],
+  'silk-bridal': [
+    { title: 'Bias Mulberry Silk Slip', category: 'dress', lengthCm: 118, priceTag: '$220' },
+    { title: 'Sheer Organza Wrap Blouse', category: 'top', lengthCm: 58, priceTag: '$145' },
+    { title: 'Draped Column Evening Gown', category: 'dress', lengthCm: 132, priceTag: 'Bespoke' },
+  ],
+  'linen-slow': [
+    { title: 'Washed Belgian Linen Shirt', category: 'top', lengthCm: 64, priceTag: '$125' },
+    { title: 'Botanical Dye Midi Dress', category: 'dress', lengthCm: 114, priceTag: '$185' },
+    { title: 'Unlined Linen Duster Coat', category: 'coat', lengthCm: 108, priceTag: '$210' },
+  ],
+  'eastern-atelier': [
+    { title: 'Song Stand-Collar Trench', category: 'trench', lengthCm: 114, priceTag: '$290' },
+    { title: 'Artisan Frog-Knot Silk Top', category: 'top', lengthCm: 60, priceTag: '$165' },
+    { title: 'Draped Jacquard Midi Dress', category: 'dress', lengthCm: 116, priceTag: 'Custom' },
+  ],
+  'vintage-curated': [
+    { title: 'Archive 90s Wool Maxi Coat', category: 'coat', lengthCm: 124, priceTag: '$195' },
+    { title: 'Supple Leather Boxy Blazer', category: 'blazer', lengthCm: 68, priceTag: '$175' },
+    { title: 'Bias Archive Silk Midi Slip', category: 'dress', lengthCm: 110, priceTag: '1-of-1' },
+  ],
+};
+
+function sanitizeRackTextToken(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[~|<>]+/g, ' ')
+    .replace(/[\x00-\x1F\x7F]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen)
+    .trim();
+}
+
+/**
+ * Sanitizes a studio's zero-signup Mini-Catalog / Line-Sheet Rack (`1..4` pieces).
+ * Strips HTML, control bytes, and wire delimiters (`~`, `|`) so URL round-trip is 100% bijective.
+ */
+export function sanitizeStudioRackItems(
+  raw?: readonly Partial<StudioRackItem>[] | null,
+): StudioRackItem[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const seen = new Set<string>();
+  const out: StudioRackItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const title = sanitizeRackTextToken(item.title, 40);
+    if (!title) continue;
+    const rawCat = String(item.category || 'coat').trim().toLowerCase() as BuyerFitQuickCategory;
+    const category: BuyerFitQuickCategory = VALID_BUYER_FIT_CATS.has(rawCat) ? rawCat : 'coat';
+    const numLen = Number(item.lengthCm);
+    if (!Number.isFinite(numLen)) continue;
+    const lengthCm = Math.min(155, Math.max(36, Math.round(numLen)));
+    const priceTag = sanitizeRackTextToken(item.priceTag, 18) || undefined;
+    const dedupeKey = `${title.toLowerCase()}::${category}::${lengthCm}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    out.push({
+      title,
+      category,
+      lengthCm,
+      ...(priceTag ? { priceTag } : {}),
+    });
+    if (out.length >= 4) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+export function encodeStudioRackItems(
+  items?: readonly Partial<StudioRackItem>[] | null,
+): string {
+  const clean = sanitizeStudioRackItems(items);
+  if (!clean) return '';
+  return clean
+    .map((r) =>
+      r.priceTag
+        ? `${r.title}~${r.category}~${r.lengthCm}~${r.priceTag}`
+        : `${r.title}~${r.category}~${r.lengthCm}`,
+    )
+    .join('|');
+}
+
+export function decodeStudioRackItems(
+  encoded?: string | null,
+): StudioRackItem[] | undefined {
+  if (!encoded) return undefined;
+  const trimmed = encoded.trim();
+  if (!trimmed || trimmed.length > 640) return undefined;
+  const candidates: Partial<StudioRackItem>[] = [];
+  for (const seg of trimmed.split('|').slice(0, 6)) {
+    const parts = seg.split('~');
+    if (parts.length < 3) continue;
+    const lenStr = (parts[2] || '').trim();
+    if (!lenStr) continue;
+    const parsedLen = Number(lenStr);
+    if (!Number.isFinite(parsedLen)) continue;
+    candidates.push({
+      title: parts[0],
+      category: (parts[1] || '').trim().toLowerCase() as BuyerFitQuickCategory,
+      lengthCm: parsedLen,
+      priceTag: parts[3],
+    });
+  }
+  return sanitizeStudioRackItems(candidates);
+}
+
+export function evaluateRackItemOnVisitorHeight(
+  item: StudioRackItem,
+  visitorHeightCm: number | null | undefined,
+  locale: Locale = 'en',
+): {
+  status: 'buy' | 'tailor' | 'heels';
+  effectiveHeightCm: number;
+  clearanceCm: number;
+  badgeText: string;
+} {
+  const effectiveHeightCm =
+    typeof visitorHeightCm === 'number' && Number.isFinite(visitorHeightCm)
+      ? Math.min(205, Math.max(145, Math.round(visitorHeightCm)))
+      : 165;
+  const span = effectiveHeightCm * 0.815;
+  const ratio = item.lengthCm / span;
+  const clearanceCm = Math.round(span - item.lengthCm);
+  const goldenRatio =
+    item.category === 'blazer' ? 0.51 : item.category === 'top' ? 0.42 : 0.74;
+  const goldenCm = Math.round(span * goldenRatio);
+
+  if (ratio >= 0.96) {
+    return {
+      status: 'heels',
+      effectiveHeightCm,
+      clearanceCm,
+      badgeText: pick(locale, {
+        en: `On ${effectiveHeightCm}cm: Drags ${Math.abs(clearanceCm)}cm · Request Petite Hem`,
+        es: `En ${effectiveHeightCm}cm: Arrastra ${Math.abs(clearanceCm)}cm · Pedir Ajuste`,
+        zh: `${effectiveHeightCm}cm 上身：平底拖地 ${Math.abs(clearanceCm)}cm · 建议定制改短`,
+      }),
+    };
+  }
+  if (ratio >= 0.88) {
+    const delta = Math.max(4, item.lengthCm - goldenCm);
+    return {
+      status: 'tailor',
+      effectiveHeightCm,
+      clearanceCm,
+      badgeText: pick(locale, {
+        en: `On ${effectiveHeightCm}cm: Ankle-Grazing (+${clearanceCm}cm) · Hem -${delta}cm for Midi`,
+        es: `En ${effectiveHeightCm}cm: Al Tobillo (+${clearanceCm}cm) · -${delta}cm para Midi`,
+        zh: `${effectiveHeightCm}cm 上身：及踝长款（离地 ${clearanceCm}cm · 改短 ${delta}cm 即黄金中长）`,
+      }),
+    };
+  }
+  return {
+    status: 'buy',
+    effectiveHeightCm,
+    clearanceCm,
+    badgeText: pick(locale, {
+      en: `★ Clean Fit on ${effectiveHeightCm}cm (+${clearanceCm}cm floor clearance)`,
+      es: `★ Caída Limpia en ${effectiveHeightCm}cm (+${clearanceCm}cm al suelo)`,
+      zh: `★ ${effectiveHeightCm}cm 黄金落点（离地 ${clearanceCm}cm 不拖地）`,
+    }),
+  };
+}
+
+export function buildRackItemFitCheckUrl(
+  item: StudioRackItem,
+  studio: { handle: string; displayName: string; whatsapp?: string },
+  siteOrigin = 'https://fashiontalk.app',
+): string {
+  return buildStudioBuyerFitCheckLink({
+    category: item.category,
+    garmentLengthCm: item.lengthCm,
+    studioHandle: studio.handle,
+    studioName: studio.displayName,
+    studioWhatsapp: studio.whatsapp,
+    pieceLabel: item.title,
+    sizeMatrix: buildGradedStudioSizeMatrix(item.category, item.lengthCm),
+    siteOrigin,
+  });
+}
+
+export function buildRackItemWhatsAppOrderUrl(
+  item: StudioRackItem,
+  studio: { displayName: string; whatsapp?: string },
+  cardUrl: string,
+  locale: Locale = 'en',
+  buyerFit?: BuyerFitInquiryContext,
+): string | null {
+  const digits = sanitizeWhatsAppDigits(studio.whatsapp);
+  if (!digits) return null;
+  const priceSuffix = item.priceTag ? ` (${item.priceTag})` : '';
+  const fitHint = buyerFit
+    ? computeCardVisitorFitHint(buyerFit.buyerHeightCm, buyerFit.buyerUsualSize, locale)
+    : null;
+  const fitLine = fitHint
+    ? pick(locale, {
+        en: ` My fit profile is ${fitHint.compactWhatsappTag}.`,
+        es: ` Mi perfil es ${fitHint.compactWhatsappTag}.`,
+        zh: ` 我的身形是 ${fitHint.compactWhatsappTag}。`,
+      })
+    : '';
+  const msg = pick(locale, {
+    en: `Hi ${studio.displayName}, I'd love to inquire about "${item.title}" — ${item.lengthCm}cm ${item.category}${priceSuffix} from your studio card (${cardUrl}).${fitLine} Could you confirm size availability?`,
+    es: `Hola ${studio.displayName}, me interesa "${item.title}" — ${item.category} de ${item.lengthCm}cm${priceSuffix} en tu tarjeta (${cardUrl}).${fitLine} ¿Está disponible?`,
+    zh: `你好 ${studio.displayName}，我在你们的数字名片（${cardUrl}）看到了「${item.title}」（${item.lengthCm}cm${priceSuffix}）。${fitLine}想咨询现货尺码或定制周期。`,
+  });
+  return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+}
 
 /**
  * Generates a proportional 5-size (`XS..XL`) graded studio size matrix around a studio's chosen

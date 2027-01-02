@@ -131,11 +131,23 @@ export function normalizeAnySizeTokenToTier(rawToken: string): UsualSizeTier | n
     return null;
   }
 
+  // Japanese JIS L 4005 (`JP 5` = XS, `JP 7` = S, `JP 9` = M, `JP 11` = L, `JP 13`/`JP 15` = XL)
+  const jpMatch = clean.match(/^JP(\d{1,2})$/);
+  if (jpMatch) {
+    const n = Number(jpMatch[1]);
+    if (n <= 5) return 'XS';
+    if (n === 7) return 'S';
+    if (n === 9) return 'M';
+    if (n === 11) return 'L';
+    if (n >= 13 && n <= 19) return 'XL';
+    return null;
+  }
+
   return null;
 }
 
 const ROSETTA_TOKEN_BODY =
-  '(?:1[5-8]\\d\\s*\\/\\s*\\d{2,3}[A-C]?|(?:US|UK)\\s*(?:0|2|4|6|8|10|12|14|16)|(?:EU|FR|IT)\\s*(?:3[2468]|4[02468])|XXS|XS|S|M|L|XL|XXL)';
+  '(?:1[5-8]\\d\\s*\\/\\s*\\d{2,3}[A-C]?|(?:US|UK)\\s*(?:20|18|16|14|12|10|8|6|4|2|0)|(?:EU|FR)\\s*(?:3[2468]|4[02468])|IT\\s*(?:3[68]|4[02468]|5[02])|JP\\s*(?:15|13|11|9|7|5)|XXS|XS|XXL|XL|S|M|L)(?![0-9A-Za-z])';
 
 /**
  * Extracts a buyer's self-reported usual street size from natural queries ("usually S", "I wear US 4",
@@ -148,7 +160,7 @@ export function extractBuyerUsualSizeFromText(rawText: string): UsualSizeTier | 
 
   // Scrub third-person store model-wear clauses first (without crossing ASCII or CJK sentence stops `.` / `。`)
   const scrubbed = norm.replace(
-    /(?:model|modelo|模特)[^.。;；\n/|]{0,56}?(?:wears?|wearing|in\s+size|is\s+in|lleva|usa|试穿|身穿|穿)\s*(?:a\s+|la\s+)?(?:size|talla|尺码|码)?\s*(?:1[5-8]\d\s*\/\s*\d{2,3}[a-z]?|(?:xxs|xs|s|m|l|xl|xxl)|(?:(?:eu|fr|it|us|uk)\s*\d{1,2}))\s*码?(?:\s*[.。;；])?/gi,
+    /(?:model|modelo|模特)[^.。;；\n/|]{0,56}?(?:wears?|wearing|in\s+size|is\s+in|lleva|usa|试穿|身穿|穿)\s*(?:a\s+|la\s+)?(?:size|talla|尺码|码)?\s*(?:1[5-8]\d\s*\/\s*\d{2,3}[a-z]?|(?:xxs|xs|s|m|l|xl|xxl)|(?:(?:eu|fr|it|us|uk|jp)\s*\d{1,2}))\s*码?(?:\s*[.。;；])?/gi,
     ' ',
   );
 

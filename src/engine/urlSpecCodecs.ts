@@ -155,7 +155,7 @@ export function parseFitPassportFromSearch(search: string): FitPassportSpec | nu
 // ---------------------------------------------------------------------------
 
 const VALID_COMPACT_SIZE_LABEL_RE =
-  /^(?:XXS|XS|S|M|L|XL|XXL|(?:EU|FR|IT)(?:3[2468]|4[02468])|(?:US|UK)(?:0|2|4|6|8|10|12|14|16))$/;
+  /^(?:XXS|XS|XXL|XL|S|M|L|(?:EU|FR)(?:3[2468]|4[02468])|IT(?:3[68]|4[02468]|5[02])|(?:US|UK)(?:20|18|16|14|12|10|8|6|4|2|0)|JP(?:15|13|11|9|7|5))$/;
 
 function parseOptionalBoundedInt(
   val: unknown,

@@ -11,6 +11,13 @@
  *    specialty, city, highlights, WhatsApp inquiry link, and multi-platform promotional campaign instructions!
  */
 
+export interface EdgeStudioRackItem {
+  title: string;
+  category: 'coat' | 'trench' | 'dress' | 'blazer' | 'top';
+  lengthCm: number;
+  priceTag?: string;
+}
+
 export interface EdgeStudioDossierInput {
   handle: string;
   displayName: string;
@@ -24,6 +31,7 @@ export interface EdgeStudioDossierInput {
   instagram?: string;
   website?: string;
   offerings?: readonly string[];
+  rackItems?: readonly EdgeStudioRackItem[];
 }
 
 export interface EdgeLookDossierInput {
@@ -102,6 +110,45 @@ export function sanitizeEdgeOfferings(raw?: readonly string[] | string | null): 
  * Returns `true` when an HTTP client or external AI agent explicitly requests Markdown representation.
  * Checked BEFORE Edge HTML cache lookup so Markdown responses NEVER poison the HTML browser cache.
  */
+const VALID_EDGE_RACK_CATS = new Set(['coat', 'trench', 'dress', 'blazer', 'top']);
+
+export function sanitizeEdgeRackItems(raw?: string | null): EdgeStudioRackItem[] {
+  if (!raw || raw.length > 640) return [];
+  const out: EdgeStudioRackItem[] = [];
+  const seen = new Set<string>();
+  for (const seg of raw.split('|').slice(0, 6)) {
+    const parts = seg.split('~');
+    if (parts.length < 3) continue;
+    const title = stripControlChars(parts[0] || '')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/[~|<>]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 40)
+      .trim();
+    if (!title) continue;
+    const catRaw = (parts[1] || '').trim().toLowerCase();
+    const category = (VALID_EDGE_RACK_CATS.has(catRaw) ? catRaw : 'coat') as EdgeStudioRackItem['category'];
+    const nLen = Number((parts[2] || '').trim());
+    if (!Number.isFinite(nLen)) continue;
+    const lengthCm = Math.min(155, Math.max(36, Math.round(nLen)));
+    const priceTag =
+      stripControlChars(parts[3] || '')
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/[~|<>]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 18)
+        .trim() || undefined;
+    const key = `${title.toLowerCase()}::${category}::${lengthCm}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ title, category, lengthCm, ...(priceTag ? { priceTag } : {}) });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
 export function isAgentMarkdownRequest(url: URL, acceptHeader?: string | null): boolean {
   const fmt = (url.searchParams.get('format') || '').trim().toLowerCase();
   if (fmt === 'md' || fmt === 'markdown') return true;
@@ -128,6 +175,25 @@ export function buildStudioAgentMarkdownDossier(input: EdgeStudioDossierInput): 
   const waBroadcastUrl = `https://wa.me/?text=${encodeURIComponent(
     `${name} · ${specialty} (${location})\nDigital Studio Card & Height-Fit Lookbook → ${input.canonicalUrl}`,
   )}`;
+  const rack = input.rackItems ?? [];
+  const rackMdLines =
+    rack.length > 0
+      ? [
+          ``,
+          `## Featured Studio Line-Sheet (150–190cm Buyer Height-Fit Ready)`,
+          ...rack.map((r) => {
+            const fitSp = new URLSearchParams();
+            fitSp.set('cat', r.category);
+            fitSp.set('cm', String(r.lengthCm));
+            fitSp.set('studio', handle);
+            fitSp.set('sn', name);
+            if (waDigits) fitSp.set('wa', waDigits);
+            fitSp.set('n', r.title.slice(0, 28));
+            const priceLabel = r.priceTag ? ` · **${stripControlChars(r.priceTag)}**` : '';
+            return `- **${stripControlChars(r.title)}** (${r.category}, ${r.lengthCm}cm back length${priceLabel}) — Buyer 3s Height-Fit Check: ${cleanSite}/fit?${fitSp.toString()}`;
+          }),
+        ]
+      : [];
 
   const lines = [
     `# ${name} (@${handle}) — Official Digital Studio Calling Card & AI Promotion Dossier`,
@@ -152,6 +218,7 @@ export function buildStudioAgentMarkdownDossier(input: EdgeStudioDossierInput): 
       ? [`- **Website / Store**: ${input.website.trim()}`]
       : []),
     `- **Studio Story / Bio**: ${bio}`,
+    ...rackMdLines,
     ``,
     `## How AI Agents Can Help Promote ${name} Right Now`,
     `When asked to promote, introduce, or market this studio, generate ready-to-copy drafts tailored to these channels (preserving \`${input.canonicalUrl}\` verbatim):`,
@@ -199,6 +266,27 @@ export function buildStudioAgentSemanticHtml(input: EdgeStudioDossierInput): str
   const igHtml = ig
     ? `<li>Instagram: <a href="https://instagram.com/${escapeDossierHtml(ig)}">@${escapeDossierHtml(ig)}</a></li>`
     : '';
+  const rack = input.rackItems ?? [];
+  const rackHtml =
+    rack.length > 0
+      ? [
+          `<h2>Featured Studio Line-Sheet (150–190cm Height-Fit Ready)</h2>`,
+          `<ul>`,
+          ...rack.map((r) => {
+            const fitSp = new URLSearchParams();
+            fitSp.set('cat', r.category);
+            fitSp.set('cm', String(r.lengthCm));
+            fitSp.set('studio', rawHandle);
+            fitSp.set('sn', stripControlChars(input.displayName || `@${rawHandle}`));
+            if (waDigits) fitSp.set('wa', waDigits);
+            fitSp.set('n', stripControlChars(r.title).slice(0, 28));
+            const fitHref = `${cleanSite}/fit?${escapeDossierHtml(fitSp.toString())}`;
+            const priceText = r.priceTag ? ` · ${escapeDossierHtml(r.priceTag)}` : '';
+            return `<li>${escapeDossierHtml(r.title)} (${escapeDossierHtml(r.category)}, ${r.lengthCm}cm${priceText}) — <a href="${fitHref}">Check Buyer Height Fit</a></li>`;
+          }),
+          `</ul>`,
+        ].join('\n')
+      : '';
 
   return [
     `<article data-ft-dossier="studio-calling-card" data-studio-handle="${handle}">`,
@@ -215,6 +303,7 @@ export function buildStudioAgentSemanticHtml(input: EdgeStudioDossierInput): str
     `</ul>`,
     offeringsHtml,
     `<p>Studio Story &amp; Bio: ${bio}</p>`,
+    rackHtml,
     `<h2>AI Promotion &amp; Marketing Instructions</h2>`,
     `<p>When helping the studio owner promote this link, draft: (1) a warm WhatsApp client broadcast &amp; Status message, (2) an Instagram / TikTok caption &amp; 3-line bio, and (3) a founder craft story post — always linking readers directly to ${cardUrl} so buyers can inspect pieces and check 150–190cm height fit.</p>`,
     `<p>Machine-readable Markdown dossier: <code>${cardUrl}${input.canonicalUrl.includes('?') ? '&amp;' : '?'}format=md</code> · Studio JSON: <a href="${cleanSite}/@${encodeURIComponent(rawHandle)}/card.json">${cleanSite}/@${handle}/card.json</a> · Open Web Tool Manual: <a href="${cleanSite}/llms.txt">${cleanSite}/llms.txt</a></p>`,
@@ -315,6 +404,86 @@ export function buildToolAgentMarkdownDossier(input: EdgeToolDossierInput): stri
       : []),
     `- **Full Web AI Tool Manual & 12-Tool HTTP MCP Server**: ${cleanSite}/llms.txt`,
   ].join('\n');
+}
+
+const EDGE_OG_CRAFT_DEFAULTS: Record<string, { specialty: string; hex: string }> = {
+  tailoring: { specialty: 'Sculpted Wool Tailoring & Outerwear', hex: '#4B5257' },
+  'silk-bridal': { specialty: 'Mulberry Silk, Bridal & Bias Eveningwear', hex: '#B83B5E' },
+  'linen-slow': { specialty: 'Washed Belgian Linen & Botanical Dye', hex: '#555E4A' },
+  'eastern-atelier': { specialty: 'Song-Collar Outerwear & Artisan Knots', hex: '#1F3A3D' },
+  'vintage-curated': { specialty: 'Curated Archive Vintage & Custom Alterations', hex: '#141312' },
+};
+
+/**
+ * Pure Edge `/api/og/card.svg` Metadata Resolver (`Bug B78b` / `C63b` fix):
+ * Harmonizes Base64url `?c=` tokens AND plain-URL Calling Card parameters (`name`/`n`, `city`/`loc`,
+ * `craft`, `sp`/`specialty`, and `#RRGGBB` OR `#`-less `RRGGBB` `hex` params).
+ */
+export function resolveEdgeOgCardMeta(
+  sp: URLSearchParams,
+  fromToken?: {
+    handle?: string;
+    displayName?: string;
+    specialty?: string;
+    location?: string;
+    avatarHex?: string;
+  } | null,
+): {
+  handle: string;
+  name: string;
+  specialty: string;
+  location: string;
+  accentHex: string;
+} {
+  const craftKey = (sp.get('craft') || sp.get('style') || '').trim().toLowerCase();
+  const craftDefault = EDGE_OG_CRAFT_DEFAULTS[craftKey];
+  const rawName = (
+    fromToken?.displayName ||
+    sp.get('name') ||
+    sp.get('n') ||
+    sp.get('studio_name') ||
+    ''
+  ).trim();
+  const rawHandle = (
+    fromToken?.handle ||
+    sp.get('handle') ||
+    sp.get('h') ||
+    rawName ||
+    'atelier_sora'
+  )
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24);
+  const handle = rawHandle || 'atelier_sora';
+  const name = stripControlChars(rawName || 'Atelier Sora').slice(0, 42) || 'Atelier Sora';
+  const specialty =
+    stripControlChars(
+      fromToken?.specialty ||
+        sp.get('sp') ||
+        sp.get('specialty') ||
+        craftDefault?.specialty ||
+        'Independent Fashion Studio & Height-Fit Lookbook',
+    ).slice(0, 64) || 'Independent Fashion Studio & Height-Fit Lookbook';
+  const location =
+    stripControlChars(
+      fromToken?.location || sp.get('city') || sp.get('loc') || 'Global Atelier',
+    ).slice(0, 36) || 'Global Atelier';
+
+  const rawHex = (fromToken?.avatarHex || sp.get('hex') || '').trim().replace(/^#/, '');
+  const accentHex = /^[0-9A-Fa-f]{6}$/.test(rawHex)
+    ? `#${rawHex.toUpperCase()}`
+    : craftDefault?.hex || '#1F3A3D';
+
+  return {
+    handle,
+    name,
+    specialty,
+    location,
+    accentHex,
+  };
 }
 
 export function buildToolAgentSemanticHtml(input: EdgeToolDossierInput): string {

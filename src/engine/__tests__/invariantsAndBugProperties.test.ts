@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { DesignerCardView } from '../../components/DesignerCardView';
+import { LivingStage } from '../../components/LivingStage';
+import { StoreFitVerdictModal } from '../../components/StoreFitVerdictModal';
 import {
   classifyStaticAssetResponse,
   isTypedStaticAssetPath,
@@ -75,6 +80,8 @@ import {
   buildCardMarkdownDossierUrl,
   buildExternalAiPromoLaunchUrls,
   buildGradedStudioSizeMatrix,
+  buildRackItemFitCheckUrl,
+  buildRackItemWhatsAppOrderUrl,
   buildStudioBuyerFitCheckLink,
   buildStudioShopifyScriptTag,
   buildStudioStoreEmbedCode,
@@ -87,11 +94,17 @@ import {
   CALLING_CARD_THEME_ORDER,
   CARD_VISITOR_SIZE_CHIPS,
   computeCardVisitorFitHint,
+  decodeStudioRackItems,
+  encodeStudioRackItems,
+  evaluateRackItemOnVisitorHeight,
   formatWhatsAppInputValue,
   replaceWhatsAppCountryPrefix,
   sanitizeCardOfferings,
+  sanitizeStudioRackItems,
   sanitizeWhatsAppDigits,
+  STUDIO_CRAFT_RACK_PRESETS,
   STUDIO_HIGHLIGHT_BADGES,
+  StudioRackItem,
 } from '../callingCardKit';
 import {
   buildLookAgentMarkdownDossier,
@@ -101,7 +114,13 @@ import {
   buildToolAgentMarkdownDossier,
   buildToolAgentSemanticHtml,
   isAgentMarkdownRequest,
+  resolveEdgeOgCardMeta,
+  sanitizeEdgeRackItems,
 } from '../edgeDossier';
+import {
+  buildGlobalSizeAndLengthPassport,
+  GLOBAL_SIZE_ROSETTA_TABLE,
+} from '../internationalSizeRosetta';
 import { copyTextSafe } from '../nativeShare';
 import { buildQrSvgMarkup, encodeQrMatrix } from '../qrMatrix';
 import {
@@ -5844,6 +5863,456 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
         expect(txt.includes("e.key === 'Escape'")).toBe(false);
         expect(txt.includes('e.key === "Escape"')).toBe(false);
       }
+    }
+  });
+
+  it('I-68 & Bugs B76, B77, B78a, B78b (C61, C62, C63a, C63b): Preview Hydration Race Guard, Omnibox Parameterized Card URL Preservation, Multi-Size Omnibox Matrix & Edge OG Bare-Hex Resolution', () => {
+    // 1. Bug B76 (C61): Referential unification of `buildPlainCardUrl === buildCompactCardShareUrl` + App initial preview hydration guard
+    expect(buildPlainCardUrl).toBe(buildCompactCardShareUrl);
+    const repoRoot = path.resolve(__dirname, '../../..');
+    const appSrc = fs.readFileSync(path.join(repoRoot, 'src/App.tsx'), 'utf8');
+    expect(appSrc).toContain('isHydratingCardPreview');
+    expect(appSrc).toContain(
+      "view === 'designer-card' && selectedDesignerHandle && !isHydratingCardPreview",
+    );
+
+    const defaultProfile: UserFitProfile = {
+      heightCm: 164,
+      build: 'balanced',
+      fitPref: 'relaxed',
+      unit: 'cm',
+    };
+
+    // 2. Bug B77 (C62) & Bug B78b (C63b): Omnibox recognition of parameterized Calling Card URLs + Edge `/api/og/card.svg` plain-query & bare-hex resolver
+    fc.assert(
+      fc.property(
+        fc.string({ minLength: 2, maxLength: 32 }).map((s) => s.replace(/[^\w\s-]/g, '').trim() || 'Maison Kawa'),
+        fc.constantFrom('Paris', 'Tokyo', 'Milan', 'Shanghai', 'Mexico City'),
+        fc.constantFrom(...STUDIO_CRAFT_CHIPS),
+        fc.constantFrom('B83B5E', '#1F3A3D', '4B5257', '#8E2329'),
+        fc.constantFrom(
+          'https://fashiontalk.app',
+          'https://staging.fashiontalk.app',
+        ),
+        (studioName, city, craft, hexToken, siteOrigin) => {
+          const normHex = `#${hexToken.replace(/^#/, '').toUpperCase()}`;
+          const draft = sanitizePreviewDraft({
+            displayName: studioName,
+            location: city,
+            craftId: craft.id,
+            cardTheme: craft.defaultTheme,
+            cardMotif: craft.defaultMotif,
+            avatarHex: normHex,
+            whatsapp: '+81 90 1234 5678',
+            rackItems: [...STUDIO_CRAFT_RACK_PRESETS[craft.id]],
+          });
+
+          const compactUrl = buildCompactCardShareUrl(draft, siteOrigin, 'en');
+          const parsedUrl = new URL(compactUrl);
+
+          // Omnibox MUST classify full HTTPS URL, staging URL, and relative `/@handle?card=1&...` as `studio-handle` WITH `plainCardSearch` preserved!
+          for (const candidateInput of [compactUrl, `${parsedUrl.pathname}${parsedUrl.search}`]) {
+            const intent = classifyOmniboxInput(candidateInput, defaultProfile);
+            expect(intent.kind).toBe('studio-handle');
+            if (intent.kind === 'studio-handle') {
+              expect(intent.handle).toBe(draft.handle);
+              expect(intent.plainCardSearch).toBe(parsedUrl.search);
+              const restored = parsePlainCardUrlToDraft(
+                intent.plainCardSearch!,
+                'en',
+                intent.handle,
+              )!;
+              expect(restored).toEqual(draft);
+            }
+          }
+
+          // Legacy `/preview/@handle?c=<b64>` URLs also classify as `studio-handle` with `previewToken` preserved
+          const tok = encodeCardPreviewToken(draft);
+          const previewIntent = classifyOmniboxInput(
+            `${siteOrigin}/preview/@${draft.handle}?c=${tok}`,
+            defaultProfile,
+          );
+          expect(previewIntent.kind).toBe('studio-handle');
+          if (previewIntent.kind === 'studio-handle') {
+            expect(previewIntent.previewToken).toBe(tok);
+          }
+
+          // Bug B78b (C63b): `/api/og/card.svg` plain-URL query resolver handles `name=`, `city=`, `craft=`, AND `#`-less `hex=RRGGBB`!
+          const ogSp = new URLSearchParams(parsedUrl.search);
+          ogSp.set('hex', hexToken); // test both `#RRGGBB` and bare `RRGGBB`
+          const ogMeta = resolveEdgeOgCardMeta(ogSp, null);
+          expect(ogMeta.name).toBe(draft.displayName.slice(0, 42));
+          expect(ogMeta.location).toBe(city);
+          expect(ogMeta.accentHex).toBe(normHex);
+
+          // When `hex` is omitted on a craft URL, `resolveEdgeOgCardMeta` adopts `craft.defaultHex` & `craft.specialtyEn`
+          const craftOnlySp = new URLSearchParams(
+            `?card=1&name=${encodeURIComponent(studioName)}&city=${encodeURIComponent(city)}&craft=${craft.id}`,
+          );
+          const craftOgMeta = resolveEdgeOgCardMeta(craftOnlySp, null);
+          expect(craftOgMeta.accentHex).toBe(craft.defaultHex);
+          expect(craftOgMeta.specialty).toBe(craft.specialtyEn.slice(0, 64));
+        },
+      ),
+      { numRuns: 120 },
+    );
+
+    // 3. Bug B78a (C63a): Pasting a multi-size chart into Omnibox MUST populate `spec.sizeMatrix`!
+    const multiOmnibox = classifyOmniboxInput(
+      'Wool Coat — XS: Bust 86cm Back length 104cm / S: Bust 92cm Back length 110cm / M: Bust 98cm Back length 116cm',
+      defaultProfile,
+    );
+    expect(multiOmnibox.kind).toBe('store-size-chart');
+    if (multiOmnibox.kind === 'store-size-chart') {
+      expect(multiOmnibox.spec.sizeMatrix?.length).toBe(3);
+    }
+  });
+
+  it('I-69: Zero-Signup Studio Mini-Catalog Rack (items=) Wire Bijection, XSS/Delimiter Immunity, Monotonic Height Evaluation & Edge AI Dossier Completeness', () => {
+    const arbRawRackItem: fc.Arbitrary<Partial<StudioRackItem>> = fc.record({
+      title: fc.oneof(
+        fc.constant('<script>alert(1)</script>Bias~Silk|Slip'),
+        fc.constant('宋锦立领风衣~手工盘扣'),
+        fc.string({ minLength: 1, maxLength: 55 }),
+      ),
+      category: fc.constantFrom<BuyerFitQuickCategory>('coat', 'trench', 'dress', 'blazer', 'top'),
+      lengthCm: fc.integer({ min: 20, max: 180 }),
+      priceTag: fc.option(
+        fc.oneof(
+          fc.constant('$220~|<b>VIP</b>'),
+          fc.constant('¥1,680'),
+          fc.constant('Made-to-Order'),
+          fc.string({ maxLength: 26 }),
+        ),
+        { nil: undefined },
+      ),
+    });
+
+    fc.assert(
+      fc.property(
+        fc.array(arbRawRackItem, { minLength: 1, maxLength: 6 }),
+        fc.integer({ min: 145, max: 175 }),
+        fc.integer({ min: 0, max: 25 }),
+        arbLocale,
+        (rawItems, h1, deltaH, loc) => {
+          const clean = sanitizeStudioRackItems(rawItems);
+          if (!clean) return;
+
+          expect(clean.length).toBeGreaterThanOrEqual(1);
+          expect(clean.length).toBeLessThanOrEqual(4);
+          expect(sanitizeStudioRackItems(clean)).toEqual(clean);
+
+          for (const item of clean) {
+            expect(item.title.includes('<')).toBe(false);
+            expect(item.title.includes('>')).toBe(false);
+            expect(item.title.includes('~')).toBe(false);
+            expect(item.title.includes('|')).toBe(false);
+            expect(item.lengthCm).toBeGreaterThanOrEqual(36);
+            expect(item.lengthCm).toBeLessThanOrEqual(155);
+            if (item.priceTag) {
+              expect(item.priceTag.includes('~')).toBe(false);
+              expect(item.priceTag.includes('|')).toBe(false);
+              expect(item.priceTag.includes('<')).toBe(false);
+            }
+
+            // Monotonic visitor height floor clearance: h1 <= h2 ==> clearance(h1) <= clearance(h2)
+            const h2 = Math.min(205, h1 + deltaH);
+            const ev1 = evaluateRackItemOnVisitorHeight(item, h1, loc);
+            const ev2 = evaluateRackItemOnVisitorHeight(item, h2, loc);
+            expect(ev2.clearanceCm).toBeGreaterThanOrEqual(ev1.clearanceCm);
+
+            // Per-item `/fit` link & WhatsApp order link totality
+            const fitUrl = buildRackItemFitCheckUrl(item, {
+              handle: 'maison_kawa',
+              displayName: 'Maison Kawa',
+              whatsapp: '+81 90 1234 5678',
+            });
+            const parsedFit = parseStoreFitSpecFromSearch(new URL(fitUrl).search)!;
+            expect(parsedFit.garmentLengthCm).toBe(item.lengthCm);
+            expect(parsedFit.studioHandle).toBe('maison_kawa');
+            expect(parsedFit.sizeMatrix?.length).toBe(5);
+
+            const waOrder = buildRackItemWhatsAppOrderUrl(
+              item,
+              { displayName: 'Maison Kawa', whatsapp: '+81 90 1234 5678' },
+              'https://fashiontalk.app/@maison_kawa',
+              loc,
+              { buyerHeightCm: h1, buyerUsualSize: 'S' },
+            )!;
+            expect(waOrder.startsWith('https://wa.me/819012345678?text=')).toBe(true);
+            expect(decodeURIComponent(waOrder)).toContain(item.title);
+          }
+
+          // Exact wire bijection & Edge parser parity
+          const wire = encodeStudioRackItems(clean);
+          expect(decodeStudioRackItems(wire)).toEqual(clean);
+          expect(sanitizeEdgeRackItems(wire)).toEqual(clean);
+
+          // Full round-trip across Plain URL, Base64url Token, localStorage Draft, AND Edge AI Dossiers
+          const draft = sanitizePreviewDraft({
+            displayName: 'Maison Kawa',
+            location: 'Tokyo',
+            craftId: 'eastern-atelier',
+            whatsapp: '+81 90 1234 5678',
+            rackItems: clean,
+          });
+          const cardUrl = buildCompactCardShareUrl(draft, 'https://fashiontalk.app', 'en');
+          expect(
+            parsePlainCardUrlToDraft(new URL(cardUrl).search, 'en', draft.handle)?.rackItems,
+          ).toEqual(clean);
+          expect(decodeCardPreviewToken(encodeCardPreviewToken(draft))?.rackItems).toEqual(clean);
+
+          const htmlDossier = buildStudioAgentSemanticHtml({
+            handle: draft.handle,
+            displayName: draft.displayName,
+            specialty: draft.specialty,
+            location: draft.location,
+            bio: draft.bio,
+            canonicalUrl: cardUrl,
+            siteUrl: 'https://fashiontalk.app',
+            whatsapp: draft.whatsapp,
+            rackItems: clean,
+          });
+          expect(htmlDossier.toLowerCase()).not.toContain('<script');
+          expect(htmlDossier).toContain('Featured Studio Line-Sheet');
+
+          const mdDossier = buildStudioAgentMarkdownDossier({
+            handle: draft.handle,
+            displayName: draft.displayName,
+            specialty: draft.specialty,
+            location: draft.location,
+            bio: draft.bio,
+            canonicalUrl: cardUrl,
+            siteUrl: 'https://fashiontalk.app',
+            whatsapp: draft.whatsapp,
+            rackItems: clean,
+          });
+          for (const item of clean) {
+            expect(mdDossier).toContain(item.title);
+            expect(mdDossier).toContain(`${item.lengthCm}cm`);
+          }
+        },
+      ),
+      { numRuns: 120 },
+    );
+  });
+
+  it('I-70 & Bug B79 (C64): 7-Region Global Size Rosetta Equivalence, Full IT 36..52 / UK 4..20 / JP 5..15 Lexical Coverage & Monotonic Golden Length Windows', () => {
+    // 1. Bug B79 (C64): Italian luxury sizing offset (`IT 40 === S` while `EU 40 === L`), `IT 50/52`, `UK 18/20`, and Japanese JIS `JP 5..15`
+    const expectedPairs: Array<[string, UsualSizeTier]> = [
+      ['IT 38', 'XS'],
+      ['IT 40', 'S'],
+      ['EU 40', 'L'],
+      ['FR 36', 'S'],
+      ['IT 42', 'M'],
+      ['IT 46', 'L'],
+      ['IT 48', 'XL'],
+      ['IT 50', 'XL'],
+      ['IT 52', 'XL'],
+      ['UK 6', 'XS'],
+      ['UK 8', 'S'],
+      ['UK 10', 'M'],
+      ['UK 14', 'L'],
+      ['UK 18', 'XL'],
+      ['UK 20', 'XL'],
+      ['US 0', 'XS'],
+      ['US 4', 'S'],
+      ['US 6', 'M'],
+      ['US 10', 'L'],
+      ['US 14', 'XL'],
+      ['US 18', 'XL'],
+      ['155/80A', 'XS'],
+      ['160/84A', 'S'],
+      ['165/88A', 'M'],
+      ['170/92A', 'L'],
+      ['175/96A', 'XL'],
+      ['JP 5', 'XS'],
+      ['JP 7', 'S'],
+      ['JP 9', 'M'],
+      ['JP 11', 'L'],
+      ['JP 13', 'XL'],
+      ['JP 15', 'XL'],
+    ];
+
+    for (const [token, expectedTier] of expectedPairs) {
+      expect(normalizeAnySizeTokenToTier(token)).toBe(expectedTier);
+      expect(extractBuyerUsualSizeFromText(`I usually wear ${token}, coat 114cm`)).toBe(
+        expectedTier,
+      );
+      expect(extractBuyerUsualSizeFromText(`本人平时穿 ${token}，大衣 114cm`)).toBe(expectedTier);
+    }
+
+    // Multi-size tables using `IT 48 / IT 50` or `JP 7 / JP 9 / JP 11` parse & round-trip through `sizes=` wire codec cleanly!
+    const jpRows = parseMultiSizeStoreTable(
+      'JP 7: Bust 86cm Back length 106cm / JP 9: Bust 92cm Back length 112cm / JP 11: Bust 98cm Back length 118cm',
+    );
+    expect(jpRows.map((r) => r.sizeLabel)).toEqual(['JP7', 'JP9', 'JP11']);
+    expect(decodeCompactSizeMatrix(encodeCompactSizeMatrix(jpRows))).toEqual(jpRows);
+
+    const itRows = parseMultiSizeStoreTable(
+      'IT 46: Bust 98cm Back length 114cm / IT 48: Bust 103cm Back length 117cm / IT 50: Bust 108cm Back length 120cm',
+    );
+    expect(itRows.map((r) => r.sizeLabel)).toEqual(['IT46', 'IT48', 'IT50']);
+    expect(decodeCompactSizeMatrix(encodeCompactSizeMatrix(itRows))).toEqual(itRows);
+
+    // 2. Monotonic Height & Tier Invariants on `buildGlobalSizeAndLengthPassport`
+    for (const tier of USUAL_SIZE_TIERS) {
+      const row = GLOBAL_SIZE_ROSETTA_TABLE[tier];
+      expect(row.tier).toBe(tier);
+    }
+
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 145, max: 185 }),
+        fc.integer({ min: 0, max: 20 }),
+        fc.constantFrom<BodyBuild>('petite', 'balanced', 'broad', 'curvy', 'tall'),
+        arbLocale,
+        (h1, dh, build, loc) => {
+          const h2 = Math.min(205, h1 + dh);
+          const pXS = buildGlobalSizeAndLengthPassport('XS', h1, build, loc);
+          const pS = buildGlobalSizeAndLengthPassport('S', h1, build, loc);
+          const pM = buildGlobalSizeAndLengthPassport('M', h1, build, loc);
+          const pL = buildGlobalSizeAndLengthPassport('L', h1, build, loc);
+          const pXL = buildGlobalSizeAndLengthPassport('XL', h1, build, loc);
+
+          // Strict contour monotonicity across XS < S < M < L < XL
+          expect(pXS.contoursCm.bustCm).toBeLessThan(pS.contoursCm.bustCm);
+          expect(pS.contoursCm.bustCm).toBeLessThan(pM.contoursCm.bustCm);
+          expect(pM.contoursCm.bustCm).toBeLessThan(pL.contoursCm.bustCm);
+          expect(pL.contoursCm.bustCm).toBeLessThan(pXL.contoursCm.bustCm);
+
+          // Strict ordering of category length windows at any fixed height
+          expect(pS.topSweetCm[1]).toBeLessThan(pS.blazerSweetCm[0]);
+          expect(pS.blazerSweetCm[1]).toBeLessThan(pS.midiSweetCm[0]);
+          expect(pS.midiSweetCm[1]).toBeLessThan(pS.noDragMaxiCeilingCm);
+
+          // Monotonic golden length scaling across h1 <= h2
+          const pTall = buildGlobalSizeAndLengthPassport('S', h2, build, loc);
+          expect(pTall.topSweetCm[0]).toBeGreaterThanOrEqual(pS.topSweetCm[0]);
+          expect(pTall.blazerSweetCm[0]).toBeGreaterThanOrEqual(pS.blazerSweetCm[0]);
+          expect(pTall.midiSweetCm[0]).toBeGreaterThanOrEqual(pS.midiSweetCm[0]);
+          expect(pTall.noDragMaxiCeilingCm).toBeGreaterThanOrEqual(pS.noDragMaxiCeilingCm);
+          expect(pS.shareableCheatSheet).toContain(`${h1}cm`);
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  it('I-71: React Component Render Totality Across EN/ES/ZH (LivingStage, DesignerCardView Line-Sheet Rack & StoreFitVerdictModal Multi-Size Matrix)', () => {
+    const baseFitProfile: UserFitProfile = {
+      heightCm: 160,
+      build: 'petite',
+      fitPref: 'relaxed',
+      unit: 'cm',
+    };
+    const noop = () => undefined;
+    const asyncNoop = async () => undefined;
+
+    for (const loc of ['en', 'es', 'zh'] as const) {
+      // 1. LivingStage Explore homepage renders cleanly across all 3 locales with 7-Region Size & cm Guide button
+      const stageHtml = renderToStaticMarkup(
+        React.createElement(LivingStage, {
+          feedLooks: SEED_GALLERY.slice(0, 4),
+          activeDraft: null,
+          sourceBeforeRemix: null,
+          isGenerating: false,
+          config: {
+            provider: 'local',
+            apiKey: '',
+            baseUrl: '',
+            chatModel: '',
+            imageModel: '',
+            enableImageGen: false,
+            customAgentUrl: '',
+            customAgentHeaders: '',
+            authorHandle: '@guest',
+          },
+          fitProfile: baseFitProfile,
+          likedIds: new Set<string>(),
+          locale: loc,
+          onUpdateFitProfile: noop,
+          onSpeakEdit: asyncNoop,
+          onCreateFromPhoto: asyncNoop,
+          onSelectDraftVersion: noop,
+          onExitDraftToFeed: noop,
+          onAttachImageToActive: noop,
+          onToggleLike: noop,
+          onOpenPoster: noop,
+          onRequestPublish: noop,
+          onRequestBespoke: noop,
+          onCopyShareLink: noop,
+          onOpenAgentDrawer: noop,
+          onOpenAiImportModal: noop,
+          onOpenProtocolHub: noop,
+          onOpenQuickLaunch: noop,
+          onOpenFitPassport: noop,
+          onOpenStoreFitVerdict: noop,
+          onOpenDesignerCard: noop,
+          onNotify: noop,
+        }),
+      );
+      expect(stageHtml.length).toBeGreaterThan(2000);
+      expect(stageHtml).toContain('160cm · S');
+
+      // 2. DesignerCardView with Zero-Signup 3-Piece Studio Line-Sheet Rack renders every piece, price, `/fit` link & WhatsApp order anchor!
+      const previewDraft = sanitizePreviewDraft({
+        displayName: 'Maison Kawa',
+        handle: 'maison_kawa',
+        location: 'Tokyo',
+        craftId: 'eastern-atelier',
+        cardTheme: 'emerald',
+        cardMotif: 'monogram',
+        whatsapp: '+81 90 1234 5678',
+        rackItems: [...STUDIO_CRAFT_RACK_PRESETS['eastern-atelier']],
+      });
+      const cardHtml = renderToStaticMarkup(
+        React.createElement(DesignerCardView, {
+          handle: 'maison_kawa',
+          locale: loc,
+          authSession: null,
+          sessionToken: null,
+          fallbackLooks: SEED_GALLERY.slice(0, 3),
+          initialPreviewDraft: previewDraft,
+          onBack: noop,
+          onInspectLook: noop,
+          onRemixLook: noop,
+          onOpenPoster: noop,
+          onOpenMcpHub: noop,
+          onOpenAuthModal: noop,
+          onProfileUpdated: noop,
+        }),
+      );
+      expect(cardHtml).toContain('Maison Kawa');
+      expect(cardHtml).toContain('Song Stand-Collar Trench');
+      expect(cardHtml).toContain('$290');
+      expect(cardHtml).toContain('https://wa.me/819012345678?text=');
+      expect(cardHtml).toContain('/fit?cat=trench');
+
+      // 3. StoreFitVerdictModal with Multi-Size `sizeMatrix` + Studio Concierge + 7-Region Rosetta Strip renders all size pills & single-period WhatsApp link!
+      const fitSpec = parseStoreFitSpecFromSearch(
+        '?cat=coat&cm=110&h=158&us=S&sizes=XS:104:86,S:110:92,M:116:98,L:122:104&studio=maison_kawa&sn=Maison+Kawa&wa=819012345678',
+      )!;
+      const fitModalHtml = renderToStaticMarkup(
+        React.createElement(StoreFitVerdictModal, {
+          open: true,
+          onClose: noop,
+          locale: loc,
+          fitProfile: baseFitProfile,
+          hasSavedFitProfile: false,
+          onUpdateFitProfile: noop,
+          catalogLooks: SEED_GALLERY.slice(0, 3),
+          initialSpec: fitSpec,
+          onInspectLook: noop,
+          onNotify: noop,
+        }),
+      );
+      expect(fitModalHtml).toContain('Maison Kawa');
+      expect(fitModalHtml).toContain('IT 40');
+      expect(fitModalHtml).toContain('JP 7');
+      expect(fitModalHtml).toContain('104cm');
+      expect(fitModalHtml).toContain('116cm');
+      expect(fitModalHtml).toContain('https://wa.me/819012345678?text=');
     }
   });
 });

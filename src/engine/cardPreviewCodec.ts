@@ -13,11 +13,16 @@ import {
   buildGradedStudioSizeMatrix,
   buildStudioBuyerFitCheckLink,
   BuyerFitQuickCategory,
+  decodeStudioRackItems,
+  encodeStudioRackItems,
   formatWhatsAppInputValue,
   isValidCallingCardMotif,
   isValidCallingCardTheme,
   sanitizeCardOfferings,
+  sanitizeStudioRackItems,
   sanitizeWhatsAppDigits,
+  STUDIO_CRAFT_RACK_PRESETS,
+  StudioRackItem,
 } from './callingCardKit';
 import { base64UrlToUtf8, utf8ToBase64Url } from './base64Url';
 
@@ -37,6 +42,7 @@ export interface StudioCardPreviewDraft {
   cardMotif?: CallingCardMotif;
   craftId?: string;
   offerings?: string[];
+  rackItems?: StudioRackItem[];
   /** Client-only local uploaded photo data URL for instant preview & 4:5 / 16:9 PNG export */
   customCoverDataUrl?: string;
   avatarHex: string;
@@ -58,6 +64,7 @@ interface CompactCardPreviewWire {
   mt?: CallingCardMotif;
   cr?: string;
   tg?: string[];
+  rk?: string;
   hex: string;
   lk: string;
   wa?: string;
@@ -361,6 +368,13 @@ export function applyStudioCraftSelection(
     cardTheme: composed.defaultTheme,
     cardMotif: composed.defaultMotif,
     offerings: composed.defaultOfferings,
+    ...(prev.rackItems?.length
+      ? {
+          rackItems: sanitizeStudioRackItems(
+            STUDIO_CRAFT_RACK_PRESETS[composed.craftId] ?? prev.rackItems,
+          ),
+        }
+      : {}),
     avatarHex: prev.customCoverDataUrl ? prev.avatarHex : composed.defaultHex,
     featuredLookSlug: opts?.initialLookSlug || composed.defaultLookSlug,
   };
@@ -393,6 +407,13 @@ export function applyOneTapStudioExample(
     cardTheme: example.theme,
     cardMotif: example.motif,
     offerings: composed.defaultOfferings,
+    ...(prev.rackItems?.length
+      ? {
+          rackItems: sanitizeStudioRackItems(
+            STUDIO_CRAFT_RACK_PRESETS[composed.craftId] ?? prev.rackItems,
+          ),
+        }
+      : {}),
     customCoverDataUrl: undefined,
     avatarHex: composed.defaultHex,
     featuredLookSlug: composed.defaultLookSlug,
@@ -461,6 +482,7 @@ export function sanitizePreviewDraft(input: Partial<StudioCardPreviewDraft>): St
     ? input.cardMotif
     : undefined;
   const offerings = sanitizeCardOfferings(input.offerings);
+  const rackItems = sanitizeStudioRackItems(input.rackItems);
   const customCoverDataUrl =
     input.customCoverDataUrl &&
     (input.customCoverDataUrl.startsWith('data:image/') ||
@@ -490,6 +512,7 @@ export function sanitizePreviewDraft(input: Partial<StudioCardPreviewDraft>): St
     ...(cardMotif ? { cardMotif } : {}),
     ...(matchedCraft ? { craftId: matchedCraft.id } : {}),
     ...(offerings ? { offerings } : {}),
+    ...(rackItems ? { rackItems } : {}),
     ...(customCoverDataUrl ? { customCoverDataUrl } : {}),
     avatarHex,
     featuredLookSlug,
@@ -517,6 +540,9 @@ export function encodeCardPreviewToken(input: Partial<StudioCardPreviewDraft>): 
   if (clean.cardMotif) wire.mt = clean.cardMotif;
   if (clean.craftId) wire.cr = clean.craftId;
   if (clean.offerings && clean.offerings.length > 0) wire.tg = clean.offerings;
+  if (clean.rackItems && clean.rackItems.length > 0) {
+    wire.rk = encodeStudioRackItems(clean.rackItems);
+  }
   if (clean.whatsapp) wire.wa = clean.whatsapp;
   if (clean.instagram) wire.ig = clean.instagram;
   if (clean.website) wire.web = clean.website;
@@ -541,6 +567,7 @@ export function decodeCardPreviewToken(token?: string | null): StudioCardPreview
       cardMotif: parsed.mt,
       craftId: parsed.cr,
       offerings: parsed.tg,
+      rackItems: decodeStudioRackItems(parsed.rk),
       avatarHex: parsed.hex,
       featuredLookSlug: parsed.lk,
       whatsapp: parsed.wa,
@@ -626,6 +653,11 @@ export function buildCompactCardShareUrl(
     if (!autoForCraft || curJoin !== defaultJoin) {
       sp.set('tags', curJoin);
     }
+  } else if (autoForCraft) {
+    sp.set('tags', 'none');
+  }
+  if (clean.rackItems && clean.rackItems.length > 0) {
+    sp.set('items', encodeStudioRackItems(clean.rackItems));
   }
   if (!autoForCraft || clean.bio !== autoForCraft.bio) {
     sp.set('bio', clean.bio);

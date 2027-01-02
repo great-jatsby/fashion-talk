@@ -30,12 +30,14 @@ import {
   SleeveStyle,
 } from '../types/fashion';
 import {
+  decodeStudioRackItems,
   isValidCallingCardMotif,
   isValidCallingCardTheme,
   sanitizeCardOfferings,
   sanitizeWhatsAppDigits,
 } from './callingCardKit';
 import {
+  buildCompactCardShareUrl,
   composeZeroTypingStudioCopy,
   derivePreviewHandle,
   sanitizePreviewDraft,
@@ -43,6 +45,8 @@ import {
   StudioCardPreviewDraft,
 } from './cardPreviewCodec';
 import { ensureDensePaletteTriad } from './garmentDiff';
+
+export { buildCompactCardShareUrl as buildPlainCardUrl };
 
 /**
  * Parses a plain human-readable Calling Card URL constructed by any AI agent or 10s Card Decorator
@@ -93,13 +97,16 @@ export function parsePlainCardUrlToDraft(
   const bio = (sp.get('bio') || '').trim() || autoComposed.bio;
   const featuredLookSlug =
     (sp.get('look') || sp.get('lk') || '').trim() || autoComposed.defaultLookSlug;
-  const rawTags = sp.get('tags') || sp.get('offerings');
-  const offerings =
-    rawTags !== null
+  const hasExplicitTags = sp.has('tags') || sp.has('offerings');
+  const rawTags = sp.has('tags') ? sp.get('tags') : sp.get('offerings');
+  const offerings = hasExplicitTags
+    ? rawTags && rawTags.trim().toLowerCase() !== 'none'
       ? sanitizeCardOfferings(rawTags)
-      : matchedCraft
-        ? autoComposed.defaultOfferings
-        : undefined;
+      : undefined
+    : matchedCraft
+      ? autoComposed.defaultOfferings
+      : undefined;
+  const rackItems = decodeStudioRackItems(sp.get('items') || sp.get('rack'));
 
   return sanitizePreviewDraft({
     displayName,
@@ -111,6 +118,7 @@ export function parsePlainCardUrlToDraft(
     cardMotif,
     ...(matchedCraft ? { craftId } : {}),
     ...(offerings ? { offerings } : {}),
+    ...(rackItems ? { rackItems } : {}),
     avatarHex,
     featuredLookSlug,
     whatsapp: sanitizeWhatsAppDigits(sp.get('wa') || sp.get('whatsapp')),
@@ -118,70 +126,6 @@ export function parsePlainCardUrlToDraft(
     website: (sp.get('web') || sp.get('website') || '').trim() || undefined,
     availableForWork: sp.get('open') !== '0',
   });
-}
-
-/**
- * Builds a clean, short, human- & WhatsApp-friendly `/@<handle>?card=1&...` Calling Card URL.
- * Omits redundant auto-composed `bio`/`specialty` whenever `craftId` deterministically reproduces them,
- * shrinking the shared URL by ~65% compared to Base64 blobs while keeping 100% round-trip fidelity!
- */
-export function buildPlainCardUrl(
-  draftInput: Partial<StudioCardPreviewDraft>,
-  siteOrigin?: string,
-  locale: Locale = 'en',
-): string {
-  const clean = sanitizePreviewDraft(draftInput);
-  const base = (siteOrigin || ENV_CONFIG.siteUrl).replace(/\/+$/, '');
-  const sp = new URLSearchParams();
-  sp.set('card', '1');
-  sp.set('name', clean.displayName);
-  if (clean.handle !== derivePreviewHandle(clean.displayName)) {
-    sp.set('handle', clean.handle);
-  }
-  sp.set('city', clean.location);
-
-  const matchedCraft = clean.craftId
-    ? STUDIO_CRAFT_CHIPS.find((c) => c.id === clean.craftId)
-    : undefined;
-  const autoForCraft = matchedCraft
-    ? composeZeroTypingStudioCopy(matchedCraft.id, clean.displayName, clean.location, locale)
-    : null;
-
-  if (matchedCraft) {
-    sp.set('craft', matchedCraft.id);
-  }
-  if (!autoForCraft || clean.specialty !== autoForCraft.specialty) {
-    sp.set('sp', clean.specialty);
-  }
-  if (!autoForCraft || clean.cardTheme !== autoForCraft.defaultTheme) {
-    sp.set('theme', clean.cardTheme);
-  }
-  if (clean.cardMotif && (!autoForCraft || clean.cardMotif !== autoForCraft.defaultMotif)) {
-    sp.set('motif', clean.cardMotif);
-  }
-  if (!autoForCraft || clean.avatarHex !== autoForCraft.defaultHex) {
-    sp.set('hex', clean.avatarHex.replace(/^#/, ''));
-  }
-  if (!autoForCraft || clean.featuredLookSlug !== autoForCraft.defaultLookSlug) {
-    sp.set('lk', clean.featuredLookSlug);
-  }
-  if (clean.whatsapp) sp.set('wa', clean.whatsapp);
-  if (clean.instagram) sp.set('ig', clean.instagram);
-  if (clean.website) sp.set('web', clean.website);
-  if (clean.offerings && clean.offerings.length > 0) {
-    const defaultJoin = autoForCraft ? autoForCraft.defaultOfferings.join(',') : '';
-    const curJoin = clean.offerings.join(',');
-    if (!autoForCraft || curJoin !== defaultJoin) {
-      sp.set('tags', curJoin);
-    }
-  }
-  if (!autoForCraft || clean.bio !== autoForCraft.bio) {
-    sp.set('bio', clean.bio);
-  }
-  if (!clean.availableForWork) {
-    sp.set('open', '0');
-  }
-  return `${base}/@${encodeURIComponent(clean.handle)}?${sp.toString()}`;
 }
 
 const VALID_CATEGORIES = new Set<GarmentCategory>([
@@ -444,7 +388,7 @@ export function buildUniversalAiToolBrief(siteOrigin: string, locale: Locale): s
       `  2. What is my main fashion style (tailoring, silk/evening, slow linen, neo-eastern, or vintage)?`,
       `  3. My optional WhatsApp number or Instagram handle?`,
       `As soon as I answer, immediately give me:`,
-      `• My live decorated Digital Calling Card link (clickable, zero signup):`,
+      `• My live decorated Digital Calling Card link (clickable, zero signup — optionally add &items=Piece+Name~dress~118~$220|Second+Piece~coat~114~$310 if I mention 1–4 pieces I sell):`,
       `  ${base}/@<handle>?card=1&name=<StudioName>&city=<City>&craft=<${crafts}>&theme=<ivory|linen|sakura|noir|emerald>&motif=<ribbon|shears|sparkle|monogram>&wa=<WhatsAppDigits>&ig=<Instagram>&tags=<custom-orders,petite-tall,whatsapp-fitting,worldwide-ship>`,
       `• A 1-click WhatsApp share link (https://wa.me/?text=...) so I can broadcast my card right away.`,
       `• (Optional) If I also describe a garment or size chart, build me a 1-click Design & .DXF Pattern link (${base}/?design=1&title=...&cat=trench|dress|blazer|coat|shirt|jacket&fabric=linen|silk|wool|organza|leather|knit) or Store Fit link (${base}/fit?cat=coat|dress&cm=118&h=162&us=S).`,

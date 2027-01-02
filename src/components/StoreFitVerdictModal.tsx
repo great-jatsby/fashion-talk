@@ -21,6 +21,7 @@ import {
   buildWhatsAppShareFitVerdictUrl,
 } from '../engine/callingCardKit';
 import { cmToFeetInches, formatBuildLabel } from '../engine/fitPhysics';
+import { GLOBAL_SIZE_ROSETTA_TABLE } from '../engine/internationalSizeRosetta';
 import { copyTextSafe, shareOrDownloadViralCardPng } from '../engine/nativeShare';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { useEscapeKey } from '../hooks/useEscapeKey';
@@ -786,34 +787,44 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
             </div>
           </div>
 
-          {/* Zero-Tape Usual Size Rosetta Selector */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl ft-wash">
-            <span className="text-[11.5px] ft-secondary">
-              {pick(locale, {
-                en: 'Usual Size (No Tape Needed):',
-                es: 'Tu Talla Habitual (Sin Cinta):',
-                zh: '常穿尺码（免软尺自动防卡码）：',
-              })}
-            </span>
-            <div className="flex items-center gap-1">
-              {USUAL_SIZE_TIERS.map((tier) => {
-                const active = usualSize === tier;
-                return (
-                  <button
-                    key={tier}
-                    type="button"
-                    onClick={() => setUsualSize((cur) => (cur === tier ? undefined : tier))}
-                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono-tech cursor-pointer ${
-                      active
-                        ? 'ft-btn-primary font-semibold'
-                        : 'ft-card ft-secondary hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {tier}
-                  </button>
-                );
-              })}
+          {/* Zero-Tape Usual Size Rosetta Selector + Instant 7-Region Equivalence */}
+          <div className="px-3 py-2 rounded-2xl ft-wash space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11.5px] ft-secondary">
+                {pick(locale, {
+                  en: 'Usual Size (No Tape Needed):',
+                  es: 'Tu Talla Habitual (Sin Cinta):',
+                  zh: '常穿尺码（免软尺自动防卡码）：',
+                })}
+              </span>
+              <div className="flex items-center gap-1">
+                {USUAL_SIZE_TIERS.map((tier) => {
+                  const active = usualSize === tier;
+                  return (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => setUsualSize((cur) => (cur === tier ? undefined : tier))}
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono-tech cursor-pointer ${
+                        active
+                          ? 'ft-btn-primary font-semibold'
+                          : 'ft-card ft-secondary hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {tier}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+            {usualSize && (() => {
+              const row = GLOBAL_SIZE_ROSETTA_TABLE[usualSize];
+              return (
+                <p className="font-mono-tech text-[10.5px] ft-muted">
+                  {row.us} · {row.uk} · {row.euFr} · {row.it} · {row.cn} · {row.jp}
+                </p>
+              );
+            })()}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">

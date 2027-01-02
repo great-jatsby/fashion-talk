@@ -6,9 +6,12 @@ import {
   buildStudioAgentSemanticHtml,
   buildToolAgentMarkdownDossier,
   buildToolAgentSemanticHtml,
+  EdgeStudioRackItem,
   isAgentMarkdownRequest,
+  resolveEdgeOgCardMeta,
   sanitizeEdgeInstagramHandle,
   sanitizeEdgeOfferings,
+  sanitizeEdgeRackItems,
   sanitizeEdgeWhatsAppDigits,
 } from '../src/engine/edgeDossier';
 import {
@@ -48,6 +51,7 @@ interface DesignerMeta {
   instagram?: string;
   website?: string;
   offerings?: string[];
+  rackItems?: EdgeStudioRackItem[];
 }
 
 const RESERVED_SUBDOMAINS = new Set(['www', 'staging', 'api', 'app', 'admin', 'mail', 'mcp', 'duel', 'fit', 'twin', 'capsule']);
@@ -79,6 +83,7 @@ interface EdgeCardPreviewPayload {
   ig?: string;
   web?: string;
   tg?: string[];
+  rk?: string;
 }
 
 const EDGE_CRAFT_DEFAULTS: Record<string, { specialty: string; lookSlug: string; hex: string }> = {
@@ -136,6 +141,7 @@ function decodeEdgePlainCardQuery(
   const rawWeb = (sp.get('web') || sp.get('website') || '').trim();
   const website = /^https?:\/\//i.test(rawWeb) ? rawWeb.slice(0, 120) : undefined;
   const offerings = sanitizeEdgeOfferings(sp.get('tags') || sp.get('offerings'));
+  const rackItems = sanitizeEdgeRackItems(sp.get('items') || sp.get('rack'));
   return {
     handle: cleanHandle,
     displayName: (rawName || cleanHandle).slice(0, 48),
@@ -163,6 +169,7 @@ function decodeEdgePlainCardQuery(
     ...(ig ? { instagram: ig } : {}),
     ...(website ? { website } : {}),
     ...(offerings.length > 0 ? { offerings } : {}),
+    ...(rackItems.length > 0 ? { rackItems } : {}),
   };
 }
 
@@ -192,6 +199,7 @@ function decodeEdgeCardPreview(token?: string | null): DesignerMeta | null {
         ? parsed.web.trim().slice(0, 120)
         : undefined;
     const offerings = sanitizeEdgeOfferings(parsed.tg);
+    const rackItems = sanitizeEdgeRackItems(parsed.rk);
     return {
       handle: cleanHandle,
       displayName: parsed.n.trim().slice(0, 48) || `@${cleanHandle}`,
@@ -211,6 +219,7 @@ function decodeEdgeCardPreview(token?: string | null): DesignerMeta | null {
       ...(ig ? { instagram: ig } : {}),
       ...(website ? { website } : {}),
       ...(offerings.length > 0 ? { offerings } : {}),
+      ...(rackItems.length > 0 ? { rackItems } : {}),
     };
   } catch {
     return null;
@@ -411,6 +420,7 @@ async function renderDesignerHtml(
       instagram: mdDesigner?.instagram,
       website: mdDesigner?.website,
       offerings: mdDesigner?.offerings,
+      rackItems: mdDesigner?.rackItems,
     });
     return withSecurityHeaders(
       new Response(mdBody, {
@@ -482,6 +492,7 @@ async function renderDesignerHtml(
     instagram: designer?.instagram,
     website: designer?.website,
     offerings: designer?.offerings,
+    rackItems: designer?.rackItems,
   });
 
   const rewritten = new HTMLRewriter()
@@ -645,8 +656,8 @@ export default {
         `- Ask ONLY: (1) Studio/Brand name & city, (2) Main fashion style (\`tailoring | silk-bridal | linen-slow | eastern-atelier | vintage-curated\`), and (3) Optional WhatsApp number or Instagram handle.`,
         `- Immediately output BOTH their live decorated Calling Card URL AND a 1-click WhatsApp share link (\`https://wa.me/?text=...\`).`,
         ``,
-        `1. **Create & Decorate a WhatsApp-Ready Studio Digital Calling Card (10s, No Login)**:`,
-        `   \`${siteUrl}/@<handle>?card=1&name=<StudioName>&city=<City>&craft=<tailoring|silk-bridal|linen-slow|eastern-atelier|vintage-curated>&theme=<ivory|linen|sakura|noir|emerald>&motif=<ribbon|shears|sparkle|monogram>&wa=<WhatsAppDigitsWithCountryCode>&ig=<InstagramHandle>&tags=<custom-orders,petite-tall,whatsapp-fitting,worldwide-ship,small-batch,bridal-evening>\``,
+        `1. **Create & Decorate a WhatsApp-Ready Studio Digital Calling Card & Optional 1–4 Piece Price/Fit Line-Sheet (10s, No Login)**:`,
+        `   \`${siteUrl}/@<handle>?card=1&name=<StudioName>&city=<City>&craft=<tailoring|silk-bridal|linen-slow|eastern-atelier|vintage-curated>&theme=<ivory|linen|sakura|noir|emerald>&motif=<ribbon|shears|sparkle|monogram>&wa=<WhatsAppDigitsWithCountryCode>&ig=<InstagramHandle>&tags=<custom-orders,petite-tall,whatsapp-fitting,worldwide-ship,small-batch,bridal-evening>&items=<PieceTitle~coat|trench|dress|blazer|top~LengthCm~$Price|...>\``,
         `   (Also supported at root: \`${siteUrl}/?card=1&name=...\`)`,
         `   - Opens a fully decorated luxury calling card with 1-tap WhatsApp inquiry button, Instagram link, .vcf contact save, 4:5 & 16:9 PNG download, and rich WhatsApp link-preview unfurling.`,
         ``,
@@ -772,31 +783,16 @@ export default {
       return withSecurityHeaders(res, appEnv);
     };
 
-    // Edge-Rendered Calling Card SVG Badge (/api/og/card.svg?c=<token> or ?h=...&n=...&sp=...&loc=...)
+    // Edge-Rendered Calling Card SVG Badge (/api/og/card.svg?c=<token> or ?name=...&city=...&craft=...&hex=...)
     if (url.pathname === '/api/og/card.svg') {
       return serveEdgeCachedSvg(() => {
         const fromToken = decodeEdgeCardPreview(url.searchParams.get('c'));
-        const handle = escapeAttr(
-          (fromToken?.handle || url.searchParams.get('h') || 'atelier_sora').slice(0, 24),
-        );
-        const name = escapeAttr(
-          (fromToken?.displayName || url.searchParams.get('n') || 'Atelier Sora').slice(0, 42),
-        );
-        const specialty = escapeAttr(
-          (
-            fromToken?.specialty ||
-            url.searchParams.get('sp') ||
-            'Independent Fashion Studio & Height-Fit Lookbook'
-          ).slice(0, 64),
-        );
-        const location = escapeAttr(
-          (fromToken?.location || url.searchParams.get('loc') || 'Global Atelier').slice(0, 36),
-        );
-        const accent =
-          fromToken?.avatarHex ||
-          (/^#[0-9A-Fa-f]{6}$/.test(url.searchParams.get('hex') || '')
-            ? (url.searchParams.get('hex') as string)
-            : '#1F3A3D');
+        const resolved = resolveEdgeOgCardMeta(url.searchParams, fromToken);
+        const handle = escapeAttr(resolved.handle);
+        const name = escapeAttr(resolved.name);
+        const specialty = escapeAttr(resolved.specialty);
+        const location = escapeAttr(resolved.location);
+        const accent = resolved.accentHex;
         return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <rect width="1200" height="630" fill="#F4EFE6"/>

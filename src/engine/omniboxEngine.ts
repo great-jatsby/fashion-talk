@@ -60,6 +60,8 @@ export type OmniboxIntent =
       kind: 'studio-handle';
       handle: string;
       filterQuery: string;
+      plainCardSearch?: string;
+      previewToken?: string;
     }
   | {
       kind: 'share-link';
@@ -106,6 +108,75 @@ function parseFashionTalkToolUrl(
   return { tool: 'fit', search };
 }
 
+function parseStudioCardOmniboxInput(
+  trimmed: string,
+): { handle: string; plainCardSearch?: string; previewToken?: string } | null {
+  const bareAt = trimmed.match(/^@([a-zA-Z0-9_-]{2,24})$/);
+  if (bareAt) {
+    return { handle: bareAt[1].toLowerCase() };
+  }
+  const subdomainMatch = trimmed.match(
+    /^https?:\/\/([a-zA-Z0-9_-]{2,24})\.(?:staging\.)?fashiontalk\.app\/?(?:\?([^\s#]*))?$/i,
+  );
+  if (subdomainMatch) {
+    const sub = subdomainMatch[1].toLowerCase();
+    if (!['www', 'staging', 'api', 'app', 'mcp'].includes(sub)) {
+      const qs = subdomainMatch[2] ? `?${subdomainMatch[2]}` : '';
+      const sp = new URLSearchParams(qs);
+      const isCard = sp.get('card') === '1' || sp.get('card') === 'new' || sp.get('card') === 'true';
+      return {
+        handle: sub,
+        ...(isCard ? { plainCardSearch: qs } : {}),
+        ...(sp.get('c') ? { previewToken: sp.get('c')! } : {}),
+      };
+    }
+  }
+
+  // Match `/@<handle>?card=1&...`, `https://(staging.)fashiontalk.app/@<handle>?...`, `/preview/@<handle>?c=...`, or `/?card=1&name=...`
+  const cardUrlMatch = trimmed.match(
+    /^(?:https?:\/\/[^\s/]+)?(\/(?:preview\/@?|card-preview\/@?|@|studio\/@?|designer\/@?|atelier\/@?)([a-zA-Z0-9_.-]{2,32})|\/(?:card\/new)?)\/?(?:\?([^\s#]*))?$/i,
+  );
+  if (cardUrlMatch) {
+    const rawHandleSeg = cardUrlMatch[2];
+    const qs = cardUrlMatch[3] ? `?${cardUrlMatch[3]}` : '';
+    const sp = new URLSearchParams(qs);
+    const cardFlag = (sp.get('card') || '').trim().toLowerCase();
+    const isPlainCard =
+      cardFlag === '1' ||
+      cardFlag === 'new' ||
+      cardFlag === 'true' ||
+      cardUrlMatch[1].toLowerCase() === '/card/new';
+    const previewTok = sp.get('c')?.trim() || undefined;
+    if (rawHandleSeg) {
+      const cleanHandle = rawHandleSeg
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 24);
+      if (cleanHandle.length >= 2) {
+        return {
+          handle: cleanHandle,
+          ...(isPlainCard && qs ? { plainCardSearch: qs } : {}),
+          ...(previewTok ? { previewToken: previewTok } : {}),
+        };
+      }
+    } else if (isPlainCard && (sp.get('name') || sp.get('n') || sp.get('handle'))) {
+      const derived = (sp.get('handle') || sp.get('name') || sp.get('n') || 'my_atelier')
+        .trim()
+        .toLowerCase()
+        .replace(/^@+/, '')
+        .replace(/[^a-z0-9_-]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 24) || 'my_atelier';
+      return {
+        handle: derived.length < 3 ? `${derived}_atelier`.slice(0, 24) : derived,
+        plainCardSearch: cardFlag ? qs : `${qs ? `${qs}&` : '?'}card=1`,
+      };
+    }
+  }
+  return null;
+}
+
 export function classifyOmniboxInput(
   rawInput: string,
   currentProfile: UserFitProfile,
@@ -136,17 +207,15 @@ export function classifyOmniboxInput(
     };
   }
 
-  // 2. `@handle` or `<handle>.fashiontalk.app` or `fashiontalk.app/@<handle>`
-  const handleMatch =
-    trimmed.match(/^@([a-zA-Z0-9_-]{2,24})$/) ??
-    trimmed.match(/^https?:\/\/([a-zA-Z0-9_-]{2,24})\.fashiontalk\.app\/?$/i) ??
-    trimmed.match(/fashiontalk\.app\/@([a-zA-Z0-9_-]{2,24})\/?$/i);
-  if (handleMatch) {
-    const cleanHandle = handleMatch[1].toLowerCase();
+  // 2. `@handle`, `<handle>.fashiontalk.app`, or ANY Calling Card URL (`/@<handle>?card=1&...`, `/preview/@<handle>?c=...`, `/?card=1&name=...`) (`Bug B77` / `C62` fix)
+  const studioInput = parseStudioCardOmniboxInput(trimmed);
+  if (studioInput) {
     return {
       kind: 'studio-handle',
-      handle: cleanHandle,
-      filterQuery: cleanHandle,
+      handle: studioInput.handle,
+      filterQuery: studioInput.handle,
+      ...(studioInput.plainCardSearch ? { plainCardSearch: studioInput.plainCardSearch } : {}),
+      ...(studioInput.previewToken ? { previewToken: studioInput.previewToken } : {}),
     };
   }
 
@@ -188,6 +257,7 @@ export function classifyOmniboxInput(
       garmentHipCm: multiRows[0]?.garmentHipCm ?? parsedChart.garmentHipCm,
       viewerHeightCm: parsedChart.viewerHeightCm ?? currentProfile.heightCm,
       viewerBuild: parsedChart.viewerBuild ?? currentProfile.build,
+      sizeMatrix: multiRows.length >= 2 ? multiRows : undefined,
     });
     return {
       kind: 'store-size-chart',

@@ -38,6 +38,8 @@ import {
   buildAiPromoteMyCardBrief,
   buildCardMarkdownDossierUrl,
   buildExternalAiPromoLaunchUrls,
+  buildRackItemFitCheckUrl,
+  buildRackItemWhatsAppOrderUrl,
   buildStudioBioCopy,
   buildStudioVCard,
   buildWhatsAppDirectChatUrl,
@@ -51,11 +53,14 @@ import {
   CARD_VISITOR_HEIGHT_CHIPS,
   CARD_VISITOR_SIZE_CHIPS,
   computeCardVisitorFitHint,
+  evaluateRackItemOnVisitorHeight,
   extractStudioSignaturePalette,
   formatWhatsAppDisplay,
   replaceWhatsAppCountryPrefix,
   resolveOfferingLabel,
   sanitizeCardOfferings,
+  sanitizeStudioRackItems,
+  STUDIO_CRAFT_RACK_PRESETS,
   STUDIO_HIGHLIGHT_BADGES,
 } from '../engine/callingCardKit';
 import {
@@ -173,8 +178,12 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   onRequestCustomOrder,
   onProfileUpdated,
 }) => {
-  const [profile, setProfile] = useState<DesignerProfile | null>(null);
-  const [isUnclaimedHandle, setIsUnclaimedHandle] = useState(false);
+  const [profile, setProfile] = useState<DesignerProfile | null>(() =>
+    initialPreviewDraft ? draftToDesignerProfile(initialPreviewDraft) : null,
+  );
+  const [isUnclaimedHandle, setIsUnclaimedHandle] = useState<boolean>(() =>
+    Boolean(initialPreviewDraft),
+  );
   const [livePreviewDraft, setLivePreviewDraft] = useState<StudioCardPreviewDraft | null>(
     initialPreviewDraft,
   );
@@ -186,14 +195,18 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   const [marketingInitialChannel, setMarketingInitialChannel] = useState<'social' | 'deploy'>(
     initialStoreKitOpen ? 'deploy' : 'social',
   );
-  const [looks, setLooks] = useState<FashionDesign[]>([]);
+  const [looks, setLooks] = useState<FashionDesign[]>(() =>
+    initialPreviewDraft ? resolvePreviewSampleLooks(initialPreviewDraft, fallbackLooks) : [],
+  );
   const [aliases, setAliases] = useState<HandleAliasSummary[]>([]);
   const [redirectedFrom, setRedirectedFrom] = useState<string | undefined>(undefined);
   const [inquiries, setInquiries] = useState<StudioBespokeInquiry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => !initialPreviewDraft);
 
   // Calling card UX controls
-  const [activeTheme, setActiveTheme] = useState<CallingCardTheme>('ivory');
+  const [activeTheme, setActiveTheme] = useState<CallingCardTheme>(
+    () => initialPreviewDraft?.cardTheme || 'ivory',
+  );
   const [cardFormat, setCardFormat] = useState<CallingCardFormat>('business');
   const [roiSummary, setRoiSummary] = useState<StudioFitRoiSummary | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -701,7 +714,13 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   );
   const whatsappDisplay = formatWhatsAppDisplay(editing ? formWhatsapp : profile.whatsapp);
   const whatsappShareCardUrl = buildWhatsAppShareCardUrl(profile, directCardUrl, locale);
-  const aiPromoBrief = buildAiPromoteMyCardBrief(profile, directCardUrl, locale);
+  const activeRackItems = livePreviewDraft?.rackItems ?? [];
+  const aiPromoBrief = buildAiPromoteMyCardBrief(
+    profile,
+    directCardUrl,
+    locale,
+    activeRackItems,
+  );
   const aiPromoLaunchers = buildExternalAiPromoLaunchUrls(aiPromoBrief);
   const aiMarkdownDossierUrl = buildCardMarkdownDossierUrl(directCardUrl);
   const studioBuyerFitKit = buildDirectBuyerDmFitKit(
@@ -2283,6 +2302,43 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (livePreviewDraft.rackItems && livePreviewDraft.rackItems.length > 0) {
+                    handleUpdateLivePreviewDraft({
+                      ...livePreviewDraft,
+                      rackItems: undefined,
+                    });
+                    return;
+                  }
+                  const preset =
+                    STUDIO_CRAFT_RACK_PRESETS[livePreviewDraft.craftId || 'silk-bridal'] ??
+                    STUDIO_CRAFT_RACK_PRESETS['silk-bridal'];
+                  handleUpdateLivePreviewDraft({
+                    ...livePreviewDraft,
+                    rackItems: sanitizeStudioRackItems(preset),
+                  });
+                }}
+                className={`px-3 py-0.5 rounded-full text-[10.5px] font-medium cursor-pointer ${
+                  livePreviewDraft.rackItems && livePreviewDraft.rackItems.length > 0
+                    ? 'bg-[#111111] text-white'
+                    : 'bg-white ring-1 ring-black/15 text-[#111111]'
+                }`}
+              >
+                {livePreviewDraft.rackItems && livePreviewDraft.rackItems.length > 0
+                  ? pick(locale, {
+                      en: `✓ ${livePreviewDraft.rackItems.length}-Piece Line-Sheet On`,
+                      es: `✓ Catálogo (${livePreviewDraft.rackItems.length}) Activo`,
+                      zh: `✓ 已开启 ${livePreviewDraft.rackItems.length} 款报价尺码架`,
+                    })
+                  : pick(locale, {
+                      en: '+ Add 3-Piece Price & Fit Rack',
+                      es: '+ Añadir Catálogo 3 Piezas',
+                      zh: '+ 附上 3 款报价尺码架',
+                    })}
+              </button>
             </div>
           </div>
         )}
@@ -2716,6 +2772,140 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
           </form>
         )}
       </section>
+
+      {/* ZERO-SIGNUP STUDIO MINI-CATALOG & 3-SECOND BUYER HEIGHT-FIT RACK */}
+      {activeRackItems.length > 0 && (
+        <section className="space-y-4 animate-page-enter">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="space-y-0.5">
+              <span className="font-mono-tech text-[10.5px] uppercase tracking-[0.16em] text-[var(--signal-vermilion)]">
+                {pick(locale, {
+                  en: 'FEATURED LINE-SHEET · 150–190CM HEIGHT-CALIBRATED',
+                  es: 'CATÁLOGO DESTACADO · CALIBRADO 150–190CM',
+                  zh: '工作室主推现货 / 定制报价架 · 150–190CM 实时测身高落点',
+                })}
+              </span>
+              <h2 className="text-xl sm:text-2xl font-semibold tracking-[-0.02em]">
+                {pick(locale, {
+                  en: `Current Pieces from ${profile.displayName}`,
+                  es: `Piezas Actuales de ${profile.displayName}`,
+                  zh: `${profile.displayName} 主推单品与身高选码`,
+                })}
+              </h2>
+            </div>
+            <span className="text-xs ft-muted">
+              {visitorHeightCm
+                ? pick(locale, {
+                    en: `Calibrated for your ${visitorHeightCm}cm selection`,
+                    es: `Calibrado para tu altura (${visitorHeightCm}cm)`,
+                    zh: `已按你点选的 ${visitorHeightCm}cm 身高实时换算落点`,
+                  })
+                : pick(locale, {
+                    en: 'Tap your height on the card above to preview every piece live',
+                    es: 'Toca tu estatura arriba para ver cómo cae cada pieza',
+                    zh: '点击上方名片中的身高标签，实时预览每件衣服的上身落点',
+                  })}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {activeRackItems.map((item, idx) => {
+              const fitEval = evaluateRackItemOnVisitorHeight(item, visitorHeightCm, locale);
+              const fitUrl = buildRackItemFitCheckUrl(
+                item,
+                {
+                  handle: profile.handle,
+                  displayName: profile.displayName,
+                  whatsapp: editing ? formWhatsapp : profile.whatsapp,
+                },
+                origin,
+              );
+              const orderWaUrl = buildRackItemWhatsAppOrderUrl(
+                item,
+                {
+                  displayName: profile.displayName,
+                  whatsapp: editing ? formWhatsapp : profile.whatsapp,
+                },
+                directCardUrl,
+                locale,
+                {
+                  buyerHeightCm: visitorHeightCm,
+                  buyerUsualSize: visitorUsualSize,
+                },
+              );
+              const statusTone =
+                fitEval.status === 'buy'
+                  ? 'text-[var(--signal-sage)] bg-[var(--signal-sage)]/10'
+                  : fitEval.status === 'tailor'
+                    ? 'text-[var(--signal-ochre)] bg-[var(--signal-ochre)]/12'
+                    : 'text-[var(--signal-vermilion)] bg-[var(--signal-vermilion)]/10';
+
+              return (
+                <article
+                  key={`${item.title}-${idx}`}
+                  className="rounded-2xl ft-card p-4 sm:p-5 flex flex-col justify-between gap-3.5"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-mono-tech text-[10px] uppercase tracking-[0.14em] ft-muted">
+                          {item.category} · {item.lengthCm} cm
+                        </span>
+                        <h3 className="text-[15.5px] font-semibold leading-snug mt-0.5">
+                          {item.title}
+                        </h3>
+                      </div>
+                      {item.priceTag && (
+                        <span className="px-2.5 py-0.5 rounded-full ft-wash font-mono-tech text-xs font-semibold shrink-0">
+                          {item.priceTag}
+                        </span>
+                      )}
+                    </div>
+
+                    <p className={`px-2.5 py-1 rounded-xl text-[11.5px] font-medium ${statusTone}`}>
+                      {fitEval.badgeText}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <a
+                      href={fitUrl}
+                      className="px-3.5 py-1.5 rounded-full ft-pill text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Ruler className="w-3 h-3 text-[var(--signal-vermilion)]" />
+                      <span>
+                        {pick(locale, {
+                          en: 'Check XS–XL Fit →',
+                          es: 'Probar XS–XL →',
+                          zh: '测 XS–XL 尺码 →',
+                        })}
+                      </span>
+                    </a>
+
+                    {orderWaUrl && (
+                      <a
+                        href={orderWaUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3.5 py-1.5 rounded-full bg-[#1E7E48] text-white text-xs font-semibold inline-flex items-center gap-1 hover:opacity-90"
+                      >
+                        <MessageCircle className="w-3 h-3" />
+                        <span>
+                          {pick(locale, {
+                            en: 'Order on WhatsApp ↗',
+                            es: 'Pedir WhatsApp ↗',
+                            zh: 'WhatsApp 询单 ↗',
+                          })}
+                        </span>
+                      </a>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* 4-CHANNEL STUDIO MARKETING & 1-CLICK DEPLOY PREVIEW SHOWCASE */}
       {marketingPreviewOpen && (

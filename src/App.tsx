@@ -256,6 +256,11 @@ export function App() {
   const [directoryTabIntent, setDirectoryTabIntent] = useState<'studios' | 'sample-rooms'>('studios');
   const [activeCardPreviewDraft, setActiveCardPreviewDraft] =
     useState<StudioCardPreviewDraft | null>(null);
+  const [isHydratingCardPreview, setIsHydratingCardPreview] = useState<boolean>(
+    () =>
+      initialRoute.kind === 'designer-card' &&
+      Boolean(initialRoute.plainCardSearch || initialRoute.previewToken),
+  );
   const [cardMarketingPreviewIntent, setCardMarketingPreviewIntent] = useState<boolean>(
     initialRoute.kind === 'designer-card' ? Boolean(initialRoute.marketingPreview) : false,
   );
@@ -452,7 +457,7 @@ export function App() {
     }
   }, [sessionToken, refreshAuthSession]);
 
-  // Hydrate parallel seed gallery chunk & optional `?c=` preview token on mount
+  // Hydrate parallel seed gallery chunk on mount (card preview tokens/plain URLs hydrate via `applyRoute` below)
   useEffect(() => {
     let active = true;
     if (!embedSlug) {
@@ -460,21 +465,10 @@ export function App() {
         if (active && rows.length > 0) setSeedDesigns(rows);
       });
     }
-    if (initialRoute.kind === 'designer-card' && initialRoute.previewToken) {
-      const rawToken = initialRoute.previewToken;
-      void import('./engine/cardPreviewCodec').then(({ decodeCardPreviewToken }) => {
-        if (!active) return;
-        const decoded = decodeCardPreviewToken(rawToken);
-        if (decoded) {
-          setActiveCardPreviewDraft(decoded);
-          setSelectedDesignerHandle(decoded.handle);
-        }
-      });
-    }
     return () => {
       active = false;
     };
-  }, [embedSlug, initialRoute]);
+  }, [embedSlug]);
 
   // Post-LCP speculative idle warmup so route tabs & modals open in <1.5ms (>100x faster than cold chunk fetch)
   useEffect(() => {
@@ -620,25 +614,36 @@ export function App() {
         setSelectedDesignerHandle(route.handle);
         setView('designer-card');
         if (route.plainCardSearch) {
+          setIsHydratingCardPreview(true);
           const rawSearch = route.plainCardSearch;
           const fallbackHandle = route.handle;
-          void import('./engine/aiUrlBridge').then(({ parsePlainCardUrlToDraft }) => {
-            const plainDraft = parsePlainCardUrlToDraft(rawSearch, locale, fallbackHandle);
-            setActiveCardPreviewDraft(plainDraft);
-            if (plainDraft?.handle) {
-              setSelectedDesignerHandle(plainDraft.handle);
-            }
-          });
+          void import('./engine/aiUrlBridge')
+            .then(({ parsePlainCardUrlToDraft }) => {
+              const plainDraft = parsePlainCardUrlToDraft(rawSearch, locale, fallbackHandle);
+              setActiveCardPreviewDraft(plainDraft);
+              if (plainDraft?.handle) {
+                setSelectedDesignerHandle(plainDraft.handle);
+              }
+            })
+            .finally(() => {
+              setIsHydratingCardPreview(false);
+            });
         } else if (route.previewToken) {
+          setIsHydratingCardPreview(true);
           const rawTok = route.previewToken;
-          void import('./engine/cardPreviewCodec').then(({ decodeCardPreviewToken }) => {
-            const decodedPreview = decodeCardPreviewToken(rawTok);
-            setActiveCardPreviewDraft(decodedPreview);
-            if (decodedPreview?.handle) {
-              setSelectedDesignerHandle(decodedPreview.handle);
-            }
-          });
+          void import('./engine/cardPreviewCodec')
+            .then(({ decodeCardPreviewToken }) => {
+              const decodedPreview = decodeCardPreviewToken(rawTok);
+              setActiveCardPreviewDraft(decodedPreview);
+              if (decodedPreview?.handle) {
+                setSelectedDesignerHandle(decodedPreview.handle);
+              }
+            })
+            .finally(() => {
+              setIsHydratingCardPreview(false);
+            });
         } else {
+          setIsHydratingCardPreview(false);
           setActiveCardPreviewDraft(null);
         }
         return;
@@ -1426,7 +1431,7 @@ export function App() {
           </Suspense>
         )}
 
-        {view === 'designer-card' && selectedDesignerHandle && (
+        {view === 'designer-card' && selectedDesignerHandle && !isHydratingCardPreview && (
           <Suspense fallback={<div className="max-w-[1260px] mx-auto px-10 py-24 text-xs font-mono-tech text-[#858076]">Loading Studio Monograph…</div>}>
             <DesignerCardView
               handle={selectedDesignerHandle}

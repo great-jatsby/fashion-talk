@@ -613,7 +613,7 @@ export function parseStoreSizeChartText(
 }
 
 const SIZE_TOKEN_BODY =
-  '(?:(?:XXS|XS|S|M|L|XL|XXL)|(?:(?:EU|FR|IT)\\s*(?:3[2468]|4[02468]))|(?:(?:US|UK)\\s*(?:0|2|4|6|8|10|12|14|16)))';
+  '(?:(?:XXS|XS|XXL|XL|S|M|L)|(?:(?:EU|FR)\\s*(?:3[2468]|4[02468]))|(?:IT\\s*(?:3[68]|4[02468]|5[02]))|(?:(?:US|UK)\\s*(?:20|18|16|14|12|10|8|6|4|2|0))|(?:JP\\s*(?:15|13|11|9|7|5)))(?![0-9A-Za-z])';
 
 function collapseDualRegionSizeAliases(input: string): string {
   // 1. Scrub third-person model-wear narrative clauses ("Model (175cm, 52kg) wears size S",
@@ -621,11 +621,11 @@ function collapseDualRegionSizeAliases(input: string): string {
   //    "平时穿S码") BEFORE size-row segmentation so neither creates a phantom "S" row (Bug B60 / C46)!
   const withoutNarratives = input
     .replace(
-      /(?:model|modelo|模特)[^.。;；\n/|]{0,56}?(?:wears?|wearing|in\s+size|is\s+in|lleva|usa|试穿|身穿|穿)\s*(?:a\s+|la\s+)?(?:size|talla|尺码|码)?\s*(?:1[5-8]\d\s*\/\s*\d{2,3}[a-z]?|(?:xxs|xs|s|m|l|xl|xxl)|(?:(?:eu|fr|it|us|uk)\s*\d{1,2}))\s*码?(?:\s*[.。;；])?/gi,
+      /(?:model|modelo|模特)[^.。;；\n/|]{0,56}?(?:wears?|wearing|in\s+size|is\s+in|lleva|usa|试穿|身穿|穿)\s*(?:a\s+|la\s+)?(?:size|talla|尺码|码)?\s*(?:1[5-8]\d\s*\/\s*\d{2,3}[a-z]?|(?:xxs|xs|s|m|l|xl|xxl)|(?:(?:eu|fr|it|us|uk|jp)\s*\d{1,2}))\s*码?(?:\s*[.。;；])?/gi,
       ' ',
     )
     .replace(
-      /(?:i\s+(?:usually\s+|normally\s+)?wear|usually(?:\s+wear|\s+a|\s+in)?(?:\s+size)?|normally(?:\s+wear)?(?:\s+size)?|my\s+usual\s+size(?:\s+is)?|normalmente\s+(?:uso|llevo)|suelo\s+(?:usar|llevar)|talla\s+habitual|我?(?:平时|日常|一般|通常)(?:都?穿)?(?:尺?码)?|本人(?:平时)?穿|我的?常穿尺?码)\s*[:：=]?\s*(?:1[5-8]\d\s*\/\s*\d{2,3}[a-z]?|(?:us|uk)\s*\d{1,2}|(?:eu|fr|it)\s*\d{2}|xxs|xs|s|m|l|xl|xxl)\s*码?/gi,
+      /(?:i\s+(?:usually\s+|normally\s+)?wear|usually(?:\s+wear|\s+a|\s+in)?(?:\s+size)?|normally(?:\s+wear)?(?:\s+size)?|my\s+usual\s+size(?:\s+is)?|normalmente\s+(?:uso|llevo)|suelo\s+(?:usar|llevar)|talla\s+habitual|我?(?:平时|日常|一般|通常)(?:都?穿)?(?:尺?码)?|本人(?:平时)?穿|我的?常穿尺?码)\s*[:：=]?\s*(?:1[5-8]\d\s*\/\s*\d{2,3}[a-z]?|(?:us|uk)\s*\d{1,2}|(?:eu|fr|it|jp)\s*\d{1,2}|xxs|xs|s|m|l|xl|xxl)\s*码?/gi,
       ' ',
     );
 

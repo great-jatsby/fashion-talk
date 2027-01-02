@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
+  Check,
   CheckCircle2,
+  Copy,
   Heart,
   Loader2,
   Play,
@@ -27,7 +29,10 @@ import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import type { StudioCardPreviewDraft } from '../engine/cardPreviewCodec';
 import { cmToFeetInches, evaluateGarmentFit, FitEvaluationResult } from '../engine/fitPhysics';
+import { buildGlobalSizeAndLengthPassport } from '../engine/internationalSizeRosetta';
 import { prefetchChunk } from '../engine/instantPrefetch';
+import { copyTextSafe } from '../engine/nativeShare';
+import { USUAL_SIZE_TIERS, UsualSizeTier } from '../engine/usualSizeRosetta';
 import type { OmniboxLiveEvaluation } from '../engine/omniboxAssistant';
 import type { QuickstartTab } from '../engine/routeResolver';
 import { getDesignSearchHaystack } from '../engine/searchHaystack';
@@ -362,6 +367,8 @@ export const LivingStage: React.FC<LivingStageProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [editorialIssueFilter, setEditorialIssueFilter] = useState<EditorialIssueId | 'all'>('all');
   const [quickHeightTrayOpen, setQuickHeightTrayOpen] = useState(false);
+  const [quickRosettaTier, setQuickRosettaTier] = useState<UsualSizeTier>('S');
+  const [copiedSizeCard, setCopiedSizeCard] = useState(false);
   const [selectedLookId, setSelectedLookId] = useState<string | null>(focusLookId ?? null);
   const [initialStudioCanvasMode, setInitialStudioCanvasMode] = useState<'photo' | 'flat' | 'compare'>('photo');
   const [newDesignOpen, setNewDesignOpen] = useState(false);
@@ -971,6 +978,21 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                 </span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setQuickHeightTrayOpen((v) => !v)}
+              className="px-3 py-1.5 rounded-full ft-pill text-[11.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <TailorRuleIcon className="w-3 h-3 text-[var(--signal-sage)]" />
+              <span>
+                {pick(locale, {
+                  en: 'US/EU/IT/JP Size & cm Guide',
+                  es: 'Tabla Global US/EU/IT/JP y cm',
+                  zh: '7 国尺码 & 黄金衣长速查',
+                })}
+              </span>
+            </button>
           </div>
         </div>
 
@@ -1069,10 +1091,16 @@ export const LivingStage: React.FC<LivingStageProps> = ({
               <button
                 type="button"
                 onClick={() => setQuickHeightTrayOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full ft-wash hover:bg-[var(--surface-deep)] text-[11px] font-mono-tech ft-secondary hover:text-[var(--ink)] transition-colors cursor-pointer shrink-0"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono-tech transition-colors cursor-pointer shrink-0 ${
+                  quickHeightTrayOpen
+                    ? 'ft-btn-primary font-semibold'
+                    : 'ft-wash hover:bg-[var(--surface-deep)] ft-secondary hover:text-[var(--ink)]'
+                }`}
               >
-                <TailorRuleIcon className="w-3.5 h-3.5 text-[var(--signal-sage)] shrink-0" />
-                <span>{effectiveGalleryFitProfile.heightCm} cm</span>
+                <TailorRuleIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {effectiveGalleryFitProfile.heightCm}cm · {quickRosettaTier}
+                </span>
               </button>
             )}
           </div>
@@ -1172,7 +1200,31 @@ export const LivingStage: React.FC<LivingStageProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => onOpenDesignerCard(omniboxIntent.handle)}
+                onClick={() => {
+                  if (omniboxIntent.plainCardSearch && onOpenPreviewCard) {
+                    const rawSearch = omniboxIntent.plainCardSearch;
+                    const fallbackHandle = omniboxIntent.handle;
+                    void import('../engine/aiUrlBridge').then(({ parsePlainCardUrlToDraft }) => {
+                      const draft = parsePlainCardUrlToDraft(rawSearch, locale, fallbackHandle);
+                      if (draft) onOpenPreviewCard(draft);
+                      else onOpenDesignerCard(fallbackHandle);
+                    });
+                    setSearchQuery('');
+                    return;
+                  }
+                  if (omniboxIntent.previewToken && onOpenPreviewCard) {
+                    const tok = omniboxIntent.previewToken;
+                    const fallbackHandle = omniboxIntent.handle;
+                    void import('../engine/cardPreviewCodec').then(({ decodeCardPreviewToken }) => {
+                      const draft = decodeCardPreviewToken(tok);
+                      if (draft) onOpenPreviewCard(draft);
+                      else onOpenDesignerCard(fallbackHandle);
+                    });
+                    setSearchQuery('');
+                    return;
+                  }
+                  onOpenDesignerCard(omniboxIntent.handle);
+                }}
                 className="px-3 py-1.5 rounded-full ft-btn-primary text-[11px] font-medium cursor-pointer"
               >
                 {pick(locale, { en: 'Open Studio Card →', es: 'Ver Estudio →', zh: '打开该名片 →' })}
@@ -1279,77 +1331,195 @@ export const LivingStage: React.FC<LivingStageProps> = ({
           </div>
         )}
 
-        {/* 1-Tap Zero-Modal Height Quick-Calibration Tray (Mobile & Desktop) */}
-        {quickHeightTrayOpen && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-2xl ft-card text-[11.5px] animate-page-enter">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono-tech text-[10px] uppercase tracking-[0.12em] ft-muted mr-1">
-                {pick(locale, { en: 'Your Height:', es: 'Tu Altura:', zh: '一键换身高:' })}
-              </span>
-              {[155, 160, 165, 170, 175, 180].map((h) => {
-                const active = effectiveGalleryFitProfile.heightCm === h;
-                return (
-                  <button
-                    key={h}
-                    type="button"
-                    onClick={() =>
-                      onUpdateFitProfile({
-                        ...fitProfile,
-                        heightCm: h,
-                        build: h <= 160 ? 'petite' : h >= 178 ? 'tall' : fitProfile.build,
-                      })
+        {/* 2-Tap Zero-Modal Instant Height Golden Lengths & 7-Region Global Size Rosetta Card */}
+        {quickHeightTrayOpen && (() => {
+          const siteOrigin =
+            typeof window !== 'undefined' && window.location.origin.startsWith('http')
+              ? window.location.origin
+              : 'https://fashiontalk.app';
+          const globalPassport = buildGlobalSizeAndLengthPassport(
+            quickRosettaTier,
+            effectiveGalleryFitProfile.heightCm,
+            effectiveGalleryFitProfile.build,
+            locale,
+            siteOrigin,
+          );
+          return (
+            <div className="p-3.5 sm:p-4 rounded-2xl ft-card space-y-3 text-xs animate-page-enter">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono-tech text-[10px] uppercase tracking-[0.12em] ft-muted mr-0.5">
+                    {pick(locale, { en: 'Height:', es: 'Altura:', zh: '身高:' })}
+                  </span>
+                  {[155, 160, 165, 170, 175, 180].map((h) => {
+                    const active = effectiveGalleryFitProfile.heightCm === h;
+                    return (
+                      <button
+                        key={h}
+                        type="button"
+                        onClick={() =>
+                          onUpdateFitProfile({
+                            ...fitProfile,
+                            heightCm: h,
+                            build: h <= 160 ? 'petite' : h >= 178 ? 'tall' : fitProfile.build,
+                          })
+                        }
+                        className={`px-2.5 py-0.5 rounded-full font-mono-tech text-[11px] cursor-pointer ${
+                          active ? 'ft-btn-primary' : 'ft-pill'
+                        }`}
+                      >
+                        {h}cm
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="font-mono-tech text-[10px] uppercase tracking-[0.12em] ft-muted mr-0.5">
+                    {pick(locale, { en: 'Size:', es: 'Talla:', zh: '常穿码:' })}
+                  </span>
+                  {USUAL_SIZE_TIERS.map((tier) => {
+                    const active = quickRosettaTier === tier;
+                    return (
+                      <button
+                        key={tier}
+                        type="button"
+                        onClick={() => setQuickRosettaTier(tier)}
+                        className={`px-2.5 py-0.5 rounded-full font-mono-tech text-[11px] cursor-pointer ${
+                          active ? 'ft-btn-primary font-semibold' : 'ft-pill'
+                        }`}
+                      >
+                        {tier}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                <div className="p-2.5 rounded-xl ft-wash space-y-1">
+                  <span className="font-mono-tech text-[10px] uppercase tracking-[0.12em] text-[var(--signal-vermilion)] block">
+                    {pick(locale, {
+                      en: `7-REGION EQUIVALENCE · SIZE ${globalPassport.tier}`,
+                      es: `EQUIVALENCIA GLOBAL · TALLA ${globalPassport.tier}`,
+                      zh: `7 国尺码精准对照 · 常穿 ${globalPassport.tier} 码`,
+                    })}
+                  </span>
+                  <p className="font-mono-tech text-[11.5px] font-semibold">
+                    {globalPassport.regionsInlineLine}
+                  </p>
+                  <p className="text-[11px] ft-secondary">
+                    {pick(locale, {
+                      en: `Ref Contours: Bust ${globalPassport.contoursCm.bustCm}cm (${globalPassport.contoursInch.bustIn}") · Waist ${globalPassport.contoursCm.waistCm}cm (${globalPassport.contoursInch.waistIn}") · Hip ${globalPassport.contoursCm.hipCm}cm (${globalPassport.contoursInch.hipIn}")`,
+                      es: `Contornos Ref: Pecho ${globalPassport.contoursCm.bustCm}cm · Cintura ${globalPassport.contoursCm.waistCm}cm · Cadera ${globalPassport.contoursCm.hipCm}cm`,
+                      zh: `参考净围度：胸围 ${globalPassport.contoursCm.bustCm}cm · 腰围 ${globalPassport.contoursCm.waistCm}cm · 臀围 ${globalPassport.contoursCm.hipCm}cm`,
+                    })}
+                  </p>
+                </div>
+
+                <div className="p-2.5 rounded-xl ft-wash space-y-1">
+                  <span className="font-mono-tech text-[10px] uppercase tracking-[0.12em] text-[var(--signal-sage)] block">
+                    {pick(locale, {
+                      en: `GOLDEN NO-RETURN LENGTHS · ${globalPassport.heightCm}CM (${globalPassport.heightImperial})`,
+                      es: `LARGOS IDEALES SIN ARRASTRE · ${globalPassport.heightCm}CM`,
+                      zh: `${globalPassport.heightCm}CM 买前不踩雷黄金衣长甜区`,
+                    })}
+                  </span>
+                  <p className="font-mono-tech text-[11.5px] font-semibold">
+                    {pick(locale, {
+                      en: `Top ${globalPassport.topSweetCm[0]}–${globalPassport.topSweetCm[1]}cm · Blazer ${globalPassport.blazerSweetCm[0]}–${globalPassport.blazerSweetCm[1]}cm · Midi ${globalPassport.midiSweetCm[0]}–${globalPassport.midiSweetCm[1]}cm`,
+                      es: `Top ${globalPassport.topSweetCm[0]}–${globalPassport.topSweetCm[1]}cm · Blazer ${globalPassport.blazerSweetCm[0]}–${globalPassport.blazerSweetCm[1]}cm · Midi ${globalPassport.midiSweetCm[0]}–${globalPassport.midiSweetCm[1]}cm`,
+                      zh: `短上衣 ${globalPassport.topSweetCm[0]}–${globalPassport.topSweetCm[1]}cm · 西装 ${globalPassport.blazerSweetCm[0]}–${globalPassport.blazerSweetCm[1]}cm · 中长款 ${globalPassport.midiSweetCm[0]}–${globalPassport.midiSweetCm[1]}cm`,
+                    })}
+                  </p>
+                  <p className="text-[11px] ft-secondary">
+                    {pick(locale, {
+                      en: `Flat-Shoe Maxi Ceiling: <= ${globalPassport.noDragMaxiCeilingCm}cm (zero floor drag)`,
+                      es: `Límite Maxi en Planos: <= ${globalPassport.noDragMaxiCeilingCm}cm (sin arrastrar)`,
+                      zh: `平底鞋不拖地极限衣长：<= ${globalPassport.noDragMaxiCeilingCm}cm`,
+                    })}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (await copyTextSafe(globalPassport.shareableCheatSheet)) {
+                      setCopiedSizeCard(true);
+                      window.setTimeout(() => setCopiedSizeCard(false), 2000);
+                      onNotify(
+                        pick(locale, {
+                          en: 'Copied your 7-region size & golden cm cheat-sheet!',
+                          es: '¡Tarjeta de tallas y largos ideales copiada!',
+                          zh: '已复制你的专属 7 国尺码 & 黄金衣长速查卡！',
+                        }),
+                      );
                     }
-                    className={`px-2.5 py-0.5 rounded-full font-mono-tech text-[11px] cursor-pointer ${
-                      active ? 'ft-btn-primary' : 'ft-pill'
-                    }`}
-                  >
-                    {h}cm
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              {onOpenBestieDuel && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuickHeightTrayOpen(false);
-                    const hA = effectiveGalleryFitProfile.heightCm;
-                    onOpenBestieDuel({
-                      heightACm: hA,
-                      heightBCm: hA <= 165 ? 174 : 158,
-                      category: 'coat',
-                      garmentLengthCm: 118,
-                    });
                   }}
-                  className="text-[11px] font-medium ft-secondary hover:text-[var(--ink)] hover:underline cursor-pointer"
+                  className="px-3 py-1 rounded-full ft-pill text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  {pick(locale, {
-                    en: 'Friend Height Duel (/duel) →',
-                    es: 'Duelo con Amiga (/duel) →',
-                    zh: '闺蜜身高差 PK (/duel) →',
-                  })}
+                  {copiedSizeCard ? (
+                    <Check className="w-3 h-3 text-[var(--signal-sage)]" />
+                  ) : (
+                    <Copy className="w-3 h-3" />
+                  )}
+                  <span>
+                    {copiedSizeCard
+                      ? pick(locale, { en: 'Copied ✓', es: 'Copiado ✓', zh: '已复制 ✓' })
+                      : pick(locale, {
+                          en: 'Copy My Size & cm Card',
+                          es: 'Copiar Mi Guía de Tallas',
+                          zh: '复制我的尺码与衣长卡',
+                        })}
+                  </span>
                 </button>
-              )}
-              {onOpenFitPassport && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuickHeightTrayOpen(false);
-                    onOpenFitPassport();
-                  }}
-                  className="text-[11px] font-medium text-[var(--signal-vermilion)] hover:underline cursor-pointer"
-                >
-                  {pick(locale, {
-                    en: 'Full Passport (/twin) →',
-                    es: 'Pasaporte Completo →',
-                    zh: '完整衣长护照 (/twin) →',
-                  })}
-                </button>
-              )}
+
+                <div className="flex flex-wrap items-center gap-3">
+                  {onOpenBestieDuel && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickHeightTrayOpen(false);
+                        const hA = effectiveGalleryFitProfile.heightCm;
+                        onOpenBestieDuel({
+                          heightACm: hA,
+                          heightBCm: hA <= 165 ? 174 : 158,
+                          category: 'coat',
+                          garmentLengthCm: 118,
+                        });
+                      }}
+                      className="text-[11px] font-medium ft-secondary hover:text-[var(--ink)] hover:underline cursor-pointer"
+                    >
+                      {pick(locale, {
+                        en: 'Friend Height Duel (/duel) →',
+                        es: 'Duelo con Amiga (/duel) →',
+                        zh: '闺蜜身高差 PK (/duel) →',
+                      })}
+                    </button>
+                  )}
+                  {onOpenFitPassport && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickHeightTrayOpen(false);
+                        onOpenFitPassport();
+                      }}
+                      className="text-[11px] font-medium text-[var(--signal-vermilion)] hover:underline cursor-pointer"
+                    >
+                      {pick(locale, {
+                        en: 'Full Passport (/twin) →',
+                        es: 'Pasaporte Completo →',
+                        zh: '完整衣长护照 (/twin) →',
+                      })}
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Tier 2: Dedicated Curated Editorial Issues Strip (Full width so issues never collide with categories) */}
         <div className="ft-scroll-strip flex lg:flex-wrap items-center gap-1.5 overflow-x-auto lg:overflow-visible no-scrollbar">
