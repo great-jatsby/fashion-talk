@@ -135,8 +135,8 @@ function sanitizeDecodedDna(raw: unknown): GarmentDNA | null {
           ? Math.min(100, Math.max(1, Math.round(f.percentage)))
           : 100,
       weightGsm:
-        typeof f.weightGsm === 'number' && Number.isFinite(f.weightGsm) && f.weightGsm >= 30
-          ? Math.min(900, Math.round(f.weightGsm))
+        typeof f.weightGsm === 'number' && Number.isFinite(f.weightGsm)
+          ? Math.min(800, Math.max(40, Math.round(f.weightGsm)))
           : 240,
       texture: f.texture && VALID_TEXTURES.has(f.texture) ? f.texture : primaryTexture,
     }));
@@ -254,15 +254,216 @@ export function buildShareUrl(design: FashionDesign): string {
 }
 
 export function extractLookSlugFromInput(input: string): string | null {
-  const trimmed = input.trim();
-  const urlMatch = trimmed.match(/\/look\/([a-zA-Z0-9_-]+)/);
-  if (urlMatch) return urlMatch[1];
+  const trimmed = (input || '').trim();
+  if (!trimmed) return null;
+  const pathPart = trimmed.split(/[?#]/)[0];
+  if (/\.(jpg|jpeg|png|webp|svg|ico|js|css|mp4)$/i.test(pathPart)) {
+    return null;
+  }
+  const urlMatch = pathPart.match(
+    /\/(?:look|looks|piece|garment)\/([a-zA-Z0-9_-]{2,96})(?:\/dna\.json)?\/?$/i,
+  );
+  if (urlMatch) return urlMatch[1].toLowerCase();
+  const designMatch = pathPart.match(
+    /\/design\/(?!new(?:$|[/?#]))([a-zA-Z0-9_-]{2,96})\/?$/i,
+  );
+  if (designMatch) return designMatch[1].toLowerCase();
   return null;
 }
 
-export function decodeDesignFromInput(input: string): FashionDesign | null {
+const PLAIN_CATEGORY_DEFAULTS: Record<
+  GarmentCategory,
+  { silhouette: SilhouetteFit; length: GarmentLength; collar: CollarStyle; sleeves: SleeveStyle; texture: FabricTexture; gsm: number }
+> = {
+  trench: { silhouette: 'oversized', length: 'midi', collar: 'mandarin', sleeves: 'wide', texture: 'linen', gsm: 185 },
+  coat: { silhouette: 'architectural', length: 'midi', collar: 'lapel', sleeves: 'structured', texture: 'wool', gsm: 360 },
+  blazer: { silhouette: 'tailored', length: 'hip', collar: 'lapel', sleeves: 'structured', texture: 'wool', gsm: 280 },
+  dress: { silhouette: 'draped', length: 'midi', collar: 'v-neck', sleeves: 'sleeveless', texture: 'silk', gsm: 140 },
+  shirt: { silhouette: 'oversized', length: 'hip', collar: 'mandarin', sleeves: 'wide', texture: 'linen', gsm: 165 },
+  jacket: { silhouette: 'cropped', length: 'cropped', collar: 'funnel', sleeves: 'raglan', texture: 'techwear', gsm: 175 },
+  hoodie: { silhouette: 'oversized', length: 'hip', collar: 'hooded', sleeves: 'wide', texture: 'knit', gsm: 260 },
+  vest: { silhouette: 'tailored', length: 'cropped', collar: 'v-neck', sleeves: 'sleeveless', texture: 'wool', gsm: 240 },
+};
+
+const PLAIN_TEXTURE_LABELS: Record<FabricTexture, { zh: string; en: string; gsm: number }> = {
+  linen: { zh: '水洗比利时亚麻', en: 'Washed Belgian Linen', gsm: 185 },
+  silk: { zh: '重磅桑蚕真丝', en: 'Heavy Mulberry Silk', gsm: 140 },
+  wool: { zh: '双面美利奴羊毛呢', en: 'Double-Faced Merino Wool', gsm: 360 },
+  organza: { zh: '透光真丝欧根纱', en: 'Translucent Silk Organza', gsm: 75 },
+  leather: { zh: '植物鞣软牛皮', en: 'Supple Botanical Calfskin', gsm: 420 },
+  techwear: { zh: '三层透气科技面料', en: '3-Layer Breathable Membrane Shell', gsm: 165 },
+  denim: { zh: '日本赤耳原色丹宁', en: 'Japanese Selvedge Indigo Denim', gsm: 340 },
+  knit: { zh: '高支植物染坑条针织', en: 'Fine-Gauge Botanical Ribbed Knit', gsm: 260 },
+};
+
+function decodePlainAiDesignUrlInput(trimmed: string): FashionDesign | null {
+  const isDesignNewPath = /(?:^|https?:\/\/[^\s/]+)\/design\/new(?:$|\?)/i.test(trimmed);
+  const qIndex = trimmed.indexOf('?');
+  if (!isDesignNewPath && qIndex < 0) return null;
+  const search = qIndex >= 0 ? trimmed.slice(qIndex) : '';
+  const sp = new URLSearchParams(search);
+  const flag = (sp.get('design') || '').trim().toLowerCase();
+  if (!isDesignNewPath && flag !== '1' && flag !== 'new' && flag !== 'true') {
+    return null;
+  }
+  const rawTitle = (sp.get('title') || sp.get('t') || '').trim();
+  if (!rawTitle && !sp.get('cat') && !sp.get('category')) return null;
+
+  const rawCat = (sp.get('cat') || sp.get('category') || 'trench').trim().toLowerCase() as GarmentCategory;
+  const category: GarmentCategory = VALID_CATEGORIES.has(rawCat) ? rawCat : 'trench';
+  const defaults = PLAIN_CATEGORY_DEFAULTS[category];
+
+  const rawFit = (sp.get('fit') || sp.get('silhouette') || '').trim().toLowerCase() as SilhouetteFit;
+  const silhouette: SilhouetteFit = VALID_SILHOUETTES.has(rawFit) ? rawFit : defaults.silhouette;
+
+  const rawLen = (sp.get('len') || sp.get('length') || '').trim().toLowerCase();
+  const mappedLen = (rawLen === 'regular' ? 'hip' : rawLen) as GarmentLength;
+  const length: GarmentLength = VALID_LENGTHS.has(mappedLen) ? mappedLen : defaults.length;
+
+  const rawCollar = (sp.get('collar') || '').trim().toLowerCase() as CollarStyle;
+  const collar: CollarStyle = VALID_COLLARS.has(rawCollar) ? rawCollar : defaults.collar;
+
+  const rawSleeves = (sp.get('sleeve') || sp.get('sleeves') || '').trim().toLowerCase();
+  const mappedSleeves = (rawSleeves === 'dolman' ? 'wide' : rawSleeves) as SleeveStyle;
+  const sleeves: SleeveStyle = VALID_SLEEVES.has(mappedSleeves) ? mappedSleeves : defaults.sleeves;
+
+  const rawTex = (sp.get('fabric') || sp.get('texture') || '').trim().toLowerCase();
+  const mappedTex = (rawTex === 'tech-shell' ? 'techwear' : rawTex) as FabricTexture;
+  const primaryTexture: FabricTexture = VALID_TEXTURES.has(mappedTex) ? mappedTex : defaults.texture;
+  const texMeta = PLAIN_TEXTURE_LABELS[primaryTexture];
+
+  const parsedGsm = Number(sp.get('gsm') || '');
+  const weightGsm =
+    Number.isFinite(parsedGsm) && parsedGsm >= 40 && parsedGsm <= 800
+      ? Math.round(parsedGsm)
+      : texMeta.gsm;
+
+  const hexTokens = (sp.get('hex') || '')
+    .split(/[,|;\s]+/)
+    .map((h) => h.trim().replace(/^#/, '').toUpperCase())
+    .filter((h) => /^[0-9A-F]{6}$/.test(h));
+  const fallbackHexes = ['#EAE5DC', '#1C1C1E', '#B54332'];
+  const mergedHexes = Array.from(new Set([...hexTokens, ...fallbackHexes])).slice(0, 3);
+  const roles: Array<'primary' | 'secondary' | 'accent'> = ['primary', 'secondary', 'accent'];
+
+  const titleEn = (rawTitle || `${texMeta.en} ${category.charAt(0).toUpperCase() + category.slice(1)}`).slice(0, 72);
+  const quote =
+    (sp.get('quote') || sp.get('brief') || '').trim().slice(0, 220) ||
+    `${silhouette} ${primaryTexture} ${category} with ${collar} collar (${weightGsm} gsm)`;
+  const rawAuthor = (sp.get('author') || sp.get('studio') || '@ai_atelier').trim();
+  const authorHandle = (rawAuthor.startsWith('@') ? rawAuthor : `@${rawAuthor}`).slice(0, 28);
+  const now = new Date().toISOString().slice(0, 10);
+
+  const dna: GarmentDNA = {
+    category,
+    silhouette,
+    collar,
+    sleeves,
+    length,
+    primaryTexture,
+    palette: mergedHexes.map((h, i) => ({
+      name: `#${h}`,
+      nameEn: `#${h}`,
+      hex: `#${h}`,
+      role: roles[i] ?? 'accent',
+    })),
+    fabrics: [
+      {
+        name: texMeta.zh,
+        nameEn: texMeta.en,
+        percentage: 100,
+        texture: primaryTexture,
+        weightGsm,
+      },
+    ],
+    details: ['belt'],
+    styleTags: ['AI Tool Spec', texMeta.en],
+    season: weightGsm >= 300 ? 'Autumn / Winter' : weightGsm <= 170 ? 'Spring / Summer' : 'Trans-Seasonal',
+    occasion: 'Editorial & Everyday Wear',
+    constructionNotes: [`${texMeta.en} (${weightGsm} gsm) with clean ${collar} collar construction`],
+    stylingNotes: quote,
+    imagePrompt: `Editorial 3:4 full-length fashion studio photograph of ${titleEn}, ${quote}, color palette ${mergedHexes.map((h) => `#${h}`).join(', ')}`,
+  };
+
+  return {
+    id: `imported-url-${Date.now()}`,
+    issueCode: 'FT-AI',
+    title: titleEn,
+    titleEn,
+    voiceQuote: quote,
+    authorHandle,
+    backdropMood: 'paper',
+    dna,
+    turns: [{ id: `imp-url-${Date.now()}`, role: 'user', text: quote, timestamp: now }],
+    versions: [{ version: 1, label: 'AI URL Spec', promptQuote: quote, dna, createdAt: now }],
+    likes: 0,
+    remixes: 0,
+    createdAt: now,
+    published: false,
+  };
+}
+
+function decodeAgentSpecJsonInput(trimmed: string): FashionDesign | null {
+  if (!trimmed.startsWith('{')) return null;
   try {
-    const trimmed = input.trim();
+    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.dna) return null;
+    const sanitizedDna = sanitizeDecodedDna(parsed.dna);
+    if (!sanitizedDna) return null;
+    const now = new Date().toISOString().slice(0, 10);
+    const titleEn =
+      (typeof parsed.titleEn === 'string' && parsed.titleEn.trim()) ||
+      (typeof parsed.title === 'string' && parsed.title.trim()) ||
+      'Imported Garment DNA';
+    const title =
+      (typeof parsed.title === 'string' && parsed.title.trim()) || titleEn;
+    const quote =
+      typeof parsed.voiceQuote === 'string' && parsed.voiceQuote.trim()
+        ? parsed.voiceQuote.trim()
+        : titleEn;
+    const cleanMood =
+      typeof parsed.backdropMood === 'string' &&
+      VALID_MOODS.has(parsed.backdropMood as NonNullable<FashionDesign['backdropMood']>)
+        ? (parsed.backdropMood as NonNullable<FashionDesign['backdropMood']>)
+        : 'paper';
+    return {
+      id: `imported-dna-${Date.now()}`,
+      issueCode:
+        typeof parsed.issueCode === 'string' && parsed.issueCode.trim()
+          ? parsed.issueCode.trim().slice(0, 24)
+          : 'FT-DNA',
+      title,
+      titleEn,
+      voiceQuote: quote,
+      authorHandle:
+        typeof parsed.authorHandle === 'string' && parsed.authorHandle.trim()
+          ? parsed.authorHandle.trim().slice(0, 32)
+          : '@guest_designer',
+      backdropMood: cleanMood,
+      dna: sanitizedDna,
+      turns: [{ id: `imp-dna-${Date.now()}`, role: 'user', text: quote, timestamp: now }],
+      versions: [{ version: 1, label: 'Imported DNA v2', promptQuote: quote, dna: sanitizedDna, createdAt: now }],
+      likes: 0,
+      remixes: 0,
+      createdAt: now,
+      published: false,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function decodeDesignFromInput(input: string): FashionDesign | null {
+  const trimmed = (input || '').trim();
+  if (!trimmed) return null;
+
+  const fromPlainUrl = decodePlainAiDesignUrlInput(trimmed);
+  if (fromPlainUrl) return fromPlainUrl;
+
+  const fromJson = decodeAgentSpecJsonInput(trimmed);
+  if (fromJson) return fromJson;
+
+  try {
     const match = trimmed.match(/#?look=([A-Za-z0-9_-]+)/);
     const token = match ? match[1] : trimmed;
     const raw = base64UrlToUtf8(token);
@@ -321,6 +522,12 @@ export function decodeDesignFromInput(input: string): FashionDesign | null {
   }
 }
 
+export function isRecognizedDesignShareInput(input: string): boolean {
+  const trimmed = (input || '').trim();
+  if (!trimmed) return false;
+  return Boolean(extractLookSlugFromInput(trimmed) || decodeDesignFromInput(trimmed));
+}
+
 export function buildSocialCaption(design: FashionDesign, locale: Locale): string {
   const shareUrl = buildShareUrl(design);
   const fabric = design.dna.fabrics[0];
@@ -335,6 +542,18 @@ export function buildSocialCaption(design: FashionDesign, locale: Locale): strin
 这个公益小网站不用花钱也不用画画，张嘴就能创作还能接力改款 👉 ${shareUrl}
 
 #FashionTalk #声织工坊 #用嘴设计衣服 #AI时尚设计 #独立开发`;
+  }
+  if (locale === 'es') {
+    return `Acabo de diseñar una prenda y su ficha técnica XS–XL en segundos ✨
+
+${design.titleEn} (${design.issueCode})
+🎙️ Idea: «${design.voiceQuote}»
+🧵 Tejido: ${fabric?.nameEn ?? 'Couture blend'} (${fabric?.percentage ?? 100}% · ${fabric?.weightGsm ?? 220}gsm)
+🎨 Paleta: ${design.dna.palette.map((c) => c.nameEn).join(' × ')}
+
+Pruébala en tu estatura o rediséñala gratis 👉 ${shareUrl}
+
+#FashionTalk #ModaIndependiente #Patronaje`;
   }
   return `Just spoke a garment idea out loud and turned it into a couture silhouette + tech pack ✨
 

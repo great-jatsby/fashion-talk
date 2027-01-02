@@ -487,3 +487,59 @@ Before proving universal invariants over arbitrary inputs $\Sigma^*$, formal bou
 ### Invariant I-71 — Synchronous Zero-Flash Card Hydration & Trilingual React UI Render Totality (`Bug B82` / `C67`)
 - **Statement**: `DesignerCardView` initializes `profile`, `looks`, `activeTheme`, and `loading = false` synchronously on mount whenever `initialPreviewDraft` is provided (`Bug B82` / `C67` zero-spinner first paint). Across every locale $\ell \in \{\text{en}, \text{es}, \text{zh}\}$, static React rendering (`renderToStaticMarkup`) of `LivingStage`, `DesignerCardView` (hydrated with a zero-signup `StudioRackItem[]` line-sheet), and `StoreFitVerdictModal` (hydrated with a studio-branded `sizeMatrix` and `usualSize`) terminates without throwing and emits complete HTML containing the 7-region size equivalence strip, all line-sheet pieces/prices, `/fit` links, and E.164 WhatsApp inquiry anchors.
 - **Proof**: Executed on every test run across all 3 locales in `I-71`. $\blacksquare$
+
+### Invariant I-72 — Cloudflare `wrangler.jsonc` Edge Route Coverage, Zero-CPU Static Media Non-Interception & 5-Way Open-Source MCP / Secret Hygiene (`Bugs B83, B85` / `C68, C70`)
+- **Statement**:
+  1. Let $\mathcal{G}$ be the set of `assets.run_worker_first` route globs in `wrangler.jsonc`. Every dynamic SSR / OG / Markdown / JSON route handled by `worker/index.ts` (including `/duel`, `/vs`, `/compare-height`, `/fit`, `/twin`, `/capsule`, `/card/new`, `/look/:slug`, `/@:handle`, `/preview/@:handle`, `/embed/*`, `/api/*`) matches at least one glob in $\mathcal{G}$ (`Bug B83` / `C68`), whereas high-bandwidth static media paths (`/looks/*.jpg`, `/looks/thumbs/*.jpg`, `/demo/*.mp4`, `/assets/*.js`) match **zero** globs in $\mathcal{G}$ (preserving `$0` zero-Worker-CPU CDN serving).
+  2. Across `convex/http.ts`, `worker/index.ts` (`/.well-known/mcp.json`), `public/llms.txt`, `docs/MCP_AND_EMBED_SPEC.md`, and `docs/mcp-registry-submission.json`, the sets of `fashiontalk_*` MCP tool names are **100% identical** (`12` tools, `Bug B85` / `C70`), all standard OSS governance files (`LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`) exist, and zero live API secrets or local machine paths exist in tracked configuration files.
+- **Proof**: Enforced statically on every CI test run by parsing `wrangler.jsonc`, all 5 MCP specifications, `.gitignore`, and tracked `.env*` files in `I-72`. $\blacksquare$
+
+### Invariant I-73 — Client-vs-Edge `/fit` Multi-Size & Category Length Parity (`Bug B84` / `C69`) & Stateless Edge `GET /api/fit-check` Bust-Ease Dominance
+- **Statement**:
+  1. For any `StoreFitCategory` $c$, optional explicit length $L$, and optional multi-size matrix $M$ ($|M| \ge 2$), `resolveEdgeFitParams(sp).garmentLengthCm` equals `parseStoreFitSpecFromSearch(sp).garmentLengthCm` whenever `cm` or `sizes` is present, and equals `STORE_CATEGORY_DEFAULT_LENGTH[c]` when both are omitted (`Bug B84` / `C69` — never hardcoding `120 cm` on `/fit?cat=top&sizes=...`).
+  2. `evaluateEdgeFitCheckJson(url, siteUrl)` executes deterministically at `$0` token cost (`platformTokenCostUsd === 0`), returns valid 7-region size equivalences, and marks tight multi-size rows ($\text{bust} < \text{refBust} + \text{minEase}$) with `bindsBust === true` so non-binding rows strictly dominate `recommended === true`.
+- **Proof**: Verified across 120-run client-vs-Edge `fast-check` parameter round-trips and 100-run multi-size ranking suites in `I-73`. $\blacksquare$
+
+### Invariant I-74 — Pit-to-Pit Flat-Lay (`½ Chest`) Unit Equivalence (`in × 2.54 == cm`), Monotonic Size Mapping & Outerwear Ease Dominance
+- **Statement**: For any flat-lay half-chest width $x_{\text{in}} \in [14, 29]\text{ in}$, body build $b$, and locale $\ell$:
+  1. **Unit Equivalence**: $|\text{convertFlatLayHalfChest}(x_{\text{in}}, \text{'in'}, e, b, \ell).\text{fullGarmentChestCm} - \text{convertFlatLayHalfChest}(2.54\,x_{\text{in}}, \text{'cm'}, e, b, \ell).\text{fullGarmentChestCm}| \le 1$.
+  2. **Monotonicity**: $x_1 \le x_2 \implies \text{fullChest}(x_1) \le \text{fullChest}(x_2) \land \text{tierIdx}(x_1) \le \text{tierIdx}(x_2)$.
+  3. **Outerwear Layering Dominance**: Because $\text{comfortEase}(\text{'outer'}) = 12 > \text{comfortEase}(\text{'top'}) = 6$, $\text{tierIdx}(\text{'outer'}) \le \text{tierIdx}(\text{'top'})$ for every $(x, b)$.
+- **Proof**: Verified across 140-run generative `fast-check` assertions in `I-74`. $\blacksquare$
+
+### Invariant I-75 — WhatsApp VIP Line-Sheet Drop Menu Broadcast Conservation & Cross-View `UserFitProfile.usualSize` Memory Continuity (`Bug B86` / `C71`)
+- **Statement**:
+  1. For any studio profile $P$, card URL $U$, locale $\ell$, and sanitized line-sheet $R$ ($1 \le |R| \le 4$), `buildWhatsAppShareCardUrl(P, U, \ell, undefined)` reduces identically to `buildWhatsAppShareCardUrl(P, U, \ell)`, while `buildWhatsAppShareCardUrl(P, U, \ell, R)` URL-encodes `buildStudioLineSheetPostCopy(P, U, \ell, R)` preserving every piece's `title`, `${lengthCm}cm`, `priceTag`, and $U$ verbatim.
+  2. When `fitProfile.usualSize` is set (`hasSavedFitProfile = true`), `LivingStage`, `StoreFitVerdictModal` (when `initialSpec.usualSize` is absent), and `DesignerCardView` all hydrate with the user's saved `(heightCm, usualSize)` on initial render (`Bug B86` / `C71`).
+- **Proof**: Verified across 100-run generative Drop Menu round-trips and trilingual `renderToStaticMarkup` cross-view hydration assertions in `I-75`. $\blacksquare$
+
+### Invariant I-76 — Tailor Alteration Feasibility Monotonicity, Structured Blazer Pocket Dominance & Edge `/api/fit-check` Advisory Parity
+- **Statement**: Let $\Phi(c, L_{\text{orig}}, L_{\text{target}}, \ell) = \text{evaluateAlterationFeasibility}(c, L_{\text{orig}}, L_{\text{target}}, \ell)$ and $\text{rank} = (\text{none}:0, \text{easy}:1, \text{moderate}:2, \text{structural\_warning}:3)$.
+  1. **Zero-Trim Reduction**: $L_{\text{orig}} \le L_{\text{target}} \implies \Phi.\text{hemTrimCm} = 0 \land \Phi.\text{feasibility} = \text{'none'} \land \Phi.\text{estimatedTailorUsdRange} = [0, 0]$.
+  2. **Monotonic Risk & Cost**: $L_1 \le L_2 \implies \text{rank}(\Phi(c, L_1, L_t)) \le \text{rank}(\Phi(c, L_2, L_t)) \land \Phi(c, L_1, L_t).\text{usd} \le \Phi(c, L_2, L_t).\text{usd}$ componentwise.
+  3. **Blazer Pocket Dominance**: Because `blazer` sets $(\text{easyMax}, \text{moderateMax}) = (3, 5)\text{ cm}$ vs `dress` $(8, 15)\text{ cm}$, a $7\text{ cm}$ hem trim triggers `'structural_warning'` on `blazer` while remaining `'easy'` on `dress`, and `evaluateEdgeFitCheckJson` embeds `alterationAdvisory` consistently.
+- **Proof**: Verified across 140-run generative `fast-check` assertions in `I-76`. $\blacksquare$
+
+### Invariant I-77 — Probed Studio Handle Hyphen/Underscore Conservation (`Bug B87` / `C72`) & Space-Separated Display Name Compatibility
+- **Statement**: For every valid non-reserved studio handle $h \in [a\text{–}z0\text{–}9][a\text{–}z0\text{–}9\_-]^{1..22}[a\text{–}z0\text{–}9]$ (including DNS-hyphenated handles such as `atelier-lune`):
+  $$\text{derivePreviewHandle}(h) = \text{derivePreviewHandle}(\texttt{'@'} \Vert h) = \text{buildPreviewDraftFromProbedHandle}(\texttt{'@'} \Vert h, \ell).\text{handle} = h$$
+  with zero leaked contacts (`whatsapp = instagram = website = undefined`) and lossless `/@<h>?card=1&...` URL round-tripping, while space-separated display names (`"Atelier Luna"`) continue normalizing to underscore handles (`"atelier_luna"`).
+- **Proof**: `derivePreviewHandle` preserves `[a-z0-9_-]` internally while replacing `[^a-z0-9_-]+` (spaces/punctuation) with `'_'` and stripping leading/trailing `[-_]+`. Verified across 140-run generative `fast-check` round-trips in `I-77`. $\blacksquare$
+
+### Invariant I-78 — Universal 3-Format Design Share Decoder (`#look=`, `?design=1`, `garment-dna/v2` JSON), Alias Slug Extraction & Omnibox Recognition (`Bugs B89a, B89b` / `C74a, C74b`)
+- **Statement**:
+  1. `extractLookSlugFromInput` extracts lowercased slugs identically across `/look/:s`, `/looks/:s`, `/piece/:s`, `/garment/:s`, `/design/:s` ($s \ne \texttt{'new'}$), and `/look/:s/dna.json`, while returning `null` on `/design/new` and static media extensions (`.jpg/.png/.webp/.svg/.mp4`).
+  2. Across all 3 portable representations — `#look=<base64url>`, plain AI URLs `/?design=1&...` (and `/design/new?...`), and `fashion-talk/garment-dna/v2` JSON (`buildAgentSpecJson`) — `classifyOmniboxInput` resolves to `{ kind: 'share-link' }`, `isRecognizedDesignShareInput` returns `true` (returning `false` on unrelated URLs/text, `Bug B89b`), and `decodeDesignFromInput` reconstructs a valid `FashionDesign` conserving `100%` fabric mass without importing `SEED_GALLERY` into the synchronous first-paint bundle.
+- **Proof**: Verified across 190-run generative `fast-check` suites (plus `I-44`/`I-52` static import-closure checks) in `I-78`. $\blacksquare$
+
+### Invariant I-79 — Total Backup Payload Sanitizer (`Bug B90` / `C75`), `CapsuleWardrobeModal` Profile Sync (`Bug B88` / `C73`) & WhatsApp Listing / Capsule Menu Conservation
+- **Statement**:
+  1. For any untrusted JSON value $X \in \text{JSON}$ (including `NaN`/`Infinity`/out-of-range heights, invalid enums, and non-string array entries), `sanitizeUserBackupPayload(X, P_0)` terminates without throwing and ensures $P.\text{heightCm} \in [145, 205] \cap \mathbb{Z}$, valid `(unit, build, fitPref, usualSize)` enums, unique non-empty `likes`, and deduplicated valid `userDesigns`.
+  2. `buildGarmentCareAndListingKit` and `buildCapsuleLookbookShareBrief` losslessly embed complete garment/capsule copy and permalinks into `https://wa.me/?text=...`, `ArchiveView` localizes untouched default `capsuleTitle` across `en | es | zh`, and `CapsuleWardrobeModal` opened with `initialSpec = null` adopts `fitProfile.heightCm` & `fitProfile.build` (`Bug B88`).
+- **Proof**: Verified across 120-run adversarial `fc.anything()` fuzzing and trilingual `renderToStaticMarkup` assertions in `I-79`. $\blacksquare$
+
+### Invariant I-80 — Upper-Body (`blazer` / `top`) Overhang Tailoring Detection & Exact Golden-Target Alteration Convergence (`Bug B93` / `C78`)
+- **Statement**: For upper-body categories $c \in \{\text{'blazer'}, \text{'top'}\}$ with golden length $L_g = \text{round}(0.815\,h \cdot \rho_c)$ ($\rho_{\text{blazer}} = 0.51,\, \rho_{\text{top}} = 0.42$):
+  1. Adding the monotonically non-decreasing overhang penalty $\min(34, \text{round}((L - L_g - 5)\cdot 2.6))$ for $L > L_g + 5$ preserves strict global unimodality around $L_g$ (`I-33`) while ensuring every overhang $L - L_g \ge 10\text{ cm}$ triggers `decision ∈ {'tailor', 'skip'}` (`decision !== 'buy'`, eliminating the `Bug B93` false `"Buy Confidently"` plateau on `76–98 cm` blazers on petite frames).
+  2. Whenever `decision !== 'buy'`, `!cannotCloseContour`, and $L - L_g \ge 4\text{ cm}$, $\text{alterationDeltaCm} = -(L - L_g)$ so $L + \text{alterationDeltaCm} = L_g$ identically, matching `evaluateAlterationFeasibility(c, L, L_g)` 1-for-1 in `StoreFitVerdictModal`.
+- **Proof**: Verified across 120-run generative `fast-check` assertions (alongside 200-run `I-33` unimodality) and SSR `StoreFitVerdictModal` regression checks in `I-80`. $\blacksquare$

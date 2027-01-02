@@ -293,6 +293,7 @@ export interface UserFitProfile {
   unit: HeightUnit;
   build: BodyBuild;
   fitPref: FitPreference;
+  usualSize?: 'XS' | 'S' | 'M' | 'L' | 'XL';
 }
 
 export interface StudioBespokeInquiry {

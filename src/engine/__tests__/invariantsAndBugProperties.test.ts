@@ -4,9 +4,13 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { ArchiveView } from '../../components/ArchiveView';
+import { CapsuleWardrobeModal } from '../../components/CapsuleWardrobeModal';
 import { DesignerCardView } from '../../components/DesignerCardView';
 import { LivingStage } from '../../components/LivingStage';
+import { ShareKitModal } from '../../components/ShareKitModal';
 import { StoreFitVerdictModal } from '../../components/StoreFitVerdictModal';
+import { evaluateAlterationFeasibility } from '../alterationAdvisor';
 import {
   classifyStaticAssetResponse,
   isTypedStaticAssetPath,
@@ -56,6 +60,7 @@ import {
   applyStudioCraftSelection,
   buildCompactCardShareUrl,
   buildDirectBuyerDmFitKit,
+  buildPreviewDraftFromProbedHandle,
   buildShopifyCustomLiquidSnippet,
   CARD_DRAFT_STORAGE_KEY,
   clearCardDraftSafe,
@@ -83,6 +88,7 @@ import {
   buildRackItemFitCheckUrl,
   buildRackItemWhatsAppOrderUrl,
   buildStudioBuyerFitCheckLink,
+  buildStudioLineSheetPostCopy,
   buildStudioShopifyScriptTag,
   buildStudioStoreEmbedCode,
   buildStudioVCard,
@@ -113,12 +119,15 @@ import {
   buildStudioAgentSemanticHtml,
   buildToolAgentMarkdownDossier,
   buildToolAgentSemanticHtml,
+  evaluateEdgeFitCheckJson,
   isAgentMarkdownRequest,
+  resolveEdgeFitParams,
   resolveEdgeOgCardMeta,
   sanitizeEdgeRackItems,
 } from '../edgeDossier';
 import {
   buildGlobalSizeAndLengthPassport,
+  convertFlatLayHalfChest,
   GLOBAL_SIZE_ROSETTA_TABLE,
 } from '../internationalSizeRosetta';
 import { copyTextSafe } from '../nativeShare';
@@ -203,9 +212,12 @@ import {
   sanitizeExternalHref,
 } from '../routeResolver';
 import {
+  buildAgentSpecJson,
   buildTechPackMarkdown,
   decodeDesignFromInput,
   encodeDesignToShareHash,
+  extractLookSlugFromInput,
+  isRecognizedDesignShareInput,
 } from '../shareCodec';
 import {
   buildStoreFitShareUrl,
@@ -226,17 +238,20 @@ import {
   resolveStoreFitInitialViewer,
   sanitizeSizeMatrix,
   sanitizeStoreFitSpec,
+  STORE_CATEGORY_DEFAULT_LENGTH,
   StoreFitCategory,
   StoreFitSpec,
   USUAL_SIZE_TIERS,
   UsualSizeTier,
 } from '../storeFitVerdictEngine';
 import {
+  buildCapsuleLookbookShareBrief,
   buildGarmentCareAndListingKit,
   buildGarmentCareLabel,
   classifyFiberCareFamily,
   normalizeFabricComposition,
 } from '../garmentListingKit';
+import { sanitizeUserBackupPayload } from '../userBackup';
 import { normalizeAnySizeTokenToTier } from '../usualSizeRosetta';
 import { peekCardPreviewHandle } from '../urlSpecCodecs';
 import { getVisualProvenance, rankRecommendedStudios } from '../studioRecommender';
@@ -6314,5 +6329,817 @@ describe('Part II · Property Tests Encoding Every Historical Bug Fixed (B1–B1
       expect(fitModalHtml).toContain('116cm');
       expect(fitModalHtml).toContain('https://wa.me/819012345678?text=');
     }
+  });
+
+  it('I-72: Cloudflare wrangler.jsonc Edge Route Coverage, Static Media Zero-CPU Bypass & 5-Way Open-Source MCP / Secret Hygiene (Bugs B83, B85 / C68, C70)', () => {
+    const repoRoot = path.resolve(__dirname, '../../..');
+
+    // 1. Parse wrangler.jsonc `assets.run_worker_first` and verify every dynamic SSR/OG/Markdown/JSON route matches (`Bug B83` / `C68`)
+    const wranglerRaw = fs.readFileSync(path.join(repoRoot, 'wrangler.jsonc'), 'utf8');
+    const wranglerJson = JSON.parse(wranglerRaw) as {
+      assets?: { run_worker_first?: string[] };
+    };
+    const globs = wranglerJson.assets?.run_worker_first ?? [];
+    expect(globs.length).toBeGreaterThan(20);
+
+    const compileWranglerGlob = (pattern: string): RegExp => {
+      const escaped = pattern
+        .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '.*');
+      return new RegExp(`^${escaped}$`);
+    };
+    const compiledGlobs = globs.map(compileWranglerGlob);
+    const matchesRunWorkerFirst = (pathname: string) =>
+      compiledGlobs.some((re) => re.test(pathname));
+
+    const requiredDynamicEdgeRoutes = [
+      '/',
+      '/llms.txt',
+      '/.well-known/mcp.json',
+      '/sw.js',
+      '/manifest.webmanifest',
+      '/twin',
+      '/passport',
+      '/fit-id',
+      '/fit-passport',
+      '/fit',
+      '/fit-check',
+      '/will-it-fit',
+      '/capsule',
+      '/pack',
+      '/wardrobe',
+      '/duel',
+      '/vs',
+      '/compare-height',
+      '/card/new',
+      '/design/new',
+      '/look/ft-001-rain-night-trench',
+      '/look/ft-001-rain-night-trench/dna.json',
+      '/piece/ft-001-rain-night-trench',
+      '/design/ft-001-rain-night-trench',
+      '/@lin_atelier',
+      '/@lin_atelier/card.json',
+      '/studio/lin_atelier',
+      '/designer/lin_atelier',
+      '/atelier/lin_atelier',
+      '/card/lin_atelier',
+      '/cards/lin_atelier',
+      '/preview/@lin_atelier',
+      '/card-preview',
+      '/embed/fit-widget.js',
+      '/embed/look/ft-001-rain-night-trench',
+      '/api/fit-check',
+      '/api/og/duel.svg',
+      '/api/og/fit.svg',
+      '/api/og/card.svg',
+      '/api/mcp',
+    ];
+    for (const route of requiredDynamicEdgeRoutes) {
+      expect(matchesRunWorkerFirst(route)).toBe(true);
+    }
+
+    // Static heavy media assets MUST bypass `run_worker_first` ($0 Worker CPU budget in COST_ARCHITECTURE.md)
+    const zeroCpuStaticMediaPaths = [
+      '/looks/look-01-rain-trench.jpg',
+      '/looks/thumbs/look-01-rain-trench.jpg',
+      '/demo/fashion-talk-demo.mp4',
+      '/assets/index-bundle.js',
+      '/favicon.svg',
+    ];
+    for (const staticPath of zeroCpuStaticMediaPaths) {
+      expect(matchesRunWorkerFirst(staticPath)).toBe(false);
+    }
+
+    // 2. 5-Way 12-Tool MCP Specification Parity (`Bug B85` / `C70`)
+    const extractMcpToolNames = (relPath: string): string[] => {
+      const text = fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
+      return Array.from(new Set(text.match(/\bfashiontalk_[a-z_]+\b/g) ?? [])).sort();
+    };
+    const convexTools = extractMcpToolNames('convex/http.ts');
+    const workerTools = extractMcpToolNames('worker/index.ts');
+    const llmsTxtTools = extractMcpToolNames('public/llms.txt');
+    const specDocTools = extractMcpToolNames('docs/MCP_AND_EMBED_SPEC.md');
+    const registryJsonTools = extractMcpToolNames('docs/mcp-registry-submission.json');
+
+    expect(convexTools).toHaveLength(12);
+    expect(workerTools).toEqual(convexTools);
+    expect(llmsTxtTools).toEqual(convexTools);
+    expect(specDocTools).toEqual(convexTools);
+    expect(registryJsonTools).toEqual(convexTools);
+
+    // 3. Open-Source Governance Files, .gitignore & Zero-Secret Config Audit
+    for (const requiredOssFile of [
+      'LICENSE',
+      'SECURITY.md',
+      'CONTRIBUTING.md',
+      'CODE_OF_CONDUCT.md',
+      'README.md',
+      '.gitignore',
+    ]) {
+      expect(fs.existsSync(path.join(repoRoot, requiredOssFile))).toBe(true);
+    }
+    const gitignore = fs.readFileSync(path.join(repoRoot, '.gitignore'), 'utf8');
+    for (const rule of ['node_modules', 'dist', '.wrangler', '.DS_Store', '.env', '*.local', '*.tsbuildinfo']) {
+      expect(gitignore).toContain(rule);
+    }
+    const secretLeakRe = /\b(sk_live_[A-Za-z0-9]{10,}|sk_test_[A-Za-z0-9]{10,}|rk_live_[A-Za-z0-9]{10,}|rk_test_(?!YOUR_)[A-Za-z0-9]{10,}|whsec_(?!YOUR_)[A-Za-z0-9]{12,}|re_(?!YOUR_)[A-Za-z0-9_]{16,}|AIza[0-9A-Za-z_-]{30,})\b/;
+    for (const cfgFile of ['.env.example', '.env.staging', '.env.production', 'wrangler.jsonc', 'package.json']) {
+      const content = fs.readFileSync(path.join(repoRoot, cfgFile), 'utf8');
+      expect(secretLeakRe.test(content)).toBe(false);
+      expect(content).not.toContain('/Users/');
+    }
+  });
+
+  it('I-73: Client-vs-Edge /fit Multi-Size & Category Length Parity (Bug B84 / C69) & Stateless GET /api/fit-check Bust-Ease Dominance', () => {
+    const arbCat = fc.constantFrom<StoreFitCategory>('coat', 'trench', 'dress', 'blazer', 'top');
+    const arbMatrix = fc.uniqueArray(
+      fc.record({
+        sizeLabel: fc.constantFrom('XS', 'S', 'M', 'L', 'XL'),
+        garmentLengthCm: fc.integer({ min: 42, max: 142 }),
+        garmentBustCm: fc.option(fc.integer({ min: 76, max: 128 }), { nil: undefined }),
+      }),
+      { selector: (r) => r.sizeLabel, minLength: 2, maxLength: 5 },
+    );
+
+    // 1. Client `parseStoreFitSpecFromSearch` <-> Edge `resolveEdgeFitParams` 1-for-1 garmentLengthCm parity
+    fc.assert(
+      fc.property(
+        arbCat,
+        fc.option(fc.integer({ min: 36, max: 155 }), { nil: undefined }),
+        fc.option(arbMatrix, { nil: undefined }),
+        fc.integer({ min: 145, max: 205 }),
+        fc.option(fc.constantFrom('XS', 'S', 'M', 'L', 'XL', 'IT 40', 'UK 16', 'JP 9'), {
+          nil: undefined,
+        }),
+        (cat, explicitCm, matrix, viewerH, rawUs) => {
+          const sp = new URLSearchParams();
+          sp.set('cat', cat);
+          sp.set('h', String(viewerH));
+          if (explicitCm !== undefined) sp.set('cm', String(explicitCm));
+          if (matrix) sp.set('sizes', encodeCompactSizeMatrix(matrix));
+          if (rawUs) sp.set('us', rawUs);
+
+          const edgeResolved = resolveEdgeFitParams(sp, 165);
+          expect(edgeResolved.category).toBe(cat);
+          expect(edgeResolved.viewerHeightCm).toBe(viewerH);
+
+          if (explicitCm !== undefined || matrix !== undefined) {
+            const clientSpec = parseStoreFitSpecFromSearch(`?${sp.toString()}`)!;
+            expect(clientSpec).not.toBeNull();
+            expect(edgeResolved.garmentLengthCm).toBe(clientSpec.garmentLengthCm);
+          } else {
+            expect(edgeResolved.garmentLengthCm).toBe(STORE_CATEGORY_DEFAULT_LENGTH[cat]);
+          }
+        },
+      ),
+      { numRuns: 120 },
+    );
+
+    // Concrete Bug B84 / C69 regression witness: `/fit?cat=top&sizes=XS:52,S:56,M:60` without `cm=` MUST resolve to 56cm (NOT 120cm!)
+    const bugB84Params = new URLSearchParams('cat=top&sizes=XS:52:84,S:56:88,M:60:94&h=158');
+    expect(resolveEdgeFitParams(bugB84Params).garmentLengthCm).toBe(56);
+
+    // 2. Stateless Edge `evaluateEdgeFitCheckJson` contract & bust-ease non-binding dominance
+    fc.assert(
+      fc.property(
+        arbCat,
+        fc.integer({ min: 148, max: 196 }),
+        fc.constantFrom<'XS' | 'S' | 'M' | 'L' | 'XL'>('S', 'M', 'L'),
+        (cat, viewerH, tier) => {
+          // Construct a runs-small 3-size matrix where XS (74cm bust) and S (78cm bust) bind on S/M/L, while L (112cm bust) closes cleanly
+          const goldenCm = Math.round(
+            viewerH * 0.815 * (cat === 'blazer' ? 0.51 : cat === 'top' ? 0.42 : 0.74),
+          );
+          const clampLen = (v: number) => Math.min(150, Math.max(40, v));
+          const url = new URL(
+            `https://fashiontalk.app/api/fit-check?cat=${cat}&h=${viewerH}&us=${tier}&sizes=XS:${clampLen(goldenCm - 2)}:74,S:${clampLen(goldenCm)}:78,L:${clampLen(goldenCm + 3)}:114`,
+          );
+          const json = evaluateEdgeFitCheckJson(url, 'https://fashiontalk.app');
+          expect(json.schema).toBe('fashion-talk/edge-fit-check/v1');
+          expect(json.platformTokenCostUsd).toBe(0);
+          expect(json.sevenRegionSizeEquivalence.tier).toBe(tier);
+          expect(json.multiSizeRanking).toHaveLength(3);
+          const xsRow = json.multiSizeRanking!.find((r) => r.sizeLabel === 'XS')!;
+          const lRow = json.multiSizeRanking!.find((r) => r.sizeLabel === 'L')!;
+          expect(xsRow.bindsBust).toBe(true);
+          expect(xsRow.recommended).toBe(false);
+          expect(lRow.bindsBust).toBe(false);
+          expect(lRow.recommended).toBe(true);
+          expect(json.links.interactiveFitUrl).toContain('/fit?');
+          expect(json.links.markdownDossierUrl).toContain('format=md');
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  it('I-74: Pit-to-Pit Flat-Lay (1/2 Chest) Unit Equivalence (in * 2.54 == cm), Monotonic Size Mapping & Outerwear Ease Dominance', () => {
+    const tierOrder = ['XS', 'S', 'M', 'L', 'XL'];
+    fc.assert(
+      fc.property(
+        fc.double({ min: 14, max: 29, noNaN: true }),
+        fc.double({ min: 14, max: 29, noNaN: true }),
+        fc.constantFrom<BodyBuild>('petite', 'balanced', 'broad', 'curvy', 'tall'),
+        fc.constantFrom<Locale>('en', 'es', 'zh'),
+        (rawA, rawB, build, loc) => {
+          const lowIn = Math.min(rawA, rawB);
+          const highIn = Math.max(rawA, rawB);
+
+          const topFromIn = convertFlatLayHalfChest(lowIn, 'in', 'top', build, loc);
+          const topFromCm = convertFlatLayHalfChest(lowIn * 2.54, 'cm', 'top', build, loc);
+          expect(Math.abs(topFromIn.fullGarmentChestCm - topFromCm.fullGarmentChestCm)).toBeLessThanOrEqual(1);
+
+          const topHigh = convertFlatLayHalfChest(highIn, 'in', 'top', build, loc);
+          expect(topFromIn.fullGarmentChestCm).toBeLessThanOrEqual(topHigh.fullGarmentChestCm);
+          expect(topFromIn.maxComfortBodyBustCm).toBeLessThanOrEqual(topHigh.maxComfortBodyBustCm);
+          expect(tierOrder.indexOf(topFromIn.recommendedTier)).toBeLessThanOrEqual(
+            tierOrder.indexOf(topHigh.recommendedTier),
+          );
+
+          // Outerwear requires +12cm layering ease vs +6cm top ease -> recommended body size tier for outer <= top
+          const outerFromIn = convertFlatLayHalfChest(lowIn, 'in', 'outer', build, loc);
+          expect(outerFromIn.comfortEaseCm).toBe(12);
+          expect(topFromIn.comfortEaseCm).toBe(6);
+          expect(tierOrder.indexOf(outerFromIn.recommendedTier)).toBeLessThanOrEqual(
+            tierOrder.indexOf(topFromIn.recommendedTier),
+          );
+          expect(topFromIn.summaryText.length).toBeGreaterThan(20);
+        },
+      ),
+      { numRuns: 140 },
+    );
+  });
+
+  it('I-75: WhatsApp VIP Line-Sheet Drop Menu Broadcast Conservation & Cross-View UserFitProfile.usualSize Continuity (Bug B86 / C71)', () => {
+    const arbRackItem: fc.Arbitrary<StudioRackItem> = fc.record({
+      title: fc.constantFrom(
+        'Song Stand-Collar Trench',
+        'Bias Mulberry Silk Slip',
+        'Double-Faced Wool Coat',
+        'Washed Belgian Linen Shirt',
+      ),
+      category: fc.constantFrom<BuyerFitQuickCategory>('coat', 'trench', 'dress', 'blazer', 'top'),
+      lengthCm: fc.integer({ min: 48, max: 136 }),
+      priceTag: fc.option(fc.constantFrom('$290', '$185', 'Custom', '€240'), { nil: undefined }),
+    });
+
+    // 1. WhatsApp Drop Menu Broadcast & Social Copy conservation across 1..4 pieces & 3 locales
+    fc.assert(
+      fc.property(
+        fc.constantFrom('Atelier Lune', 'Maison Kawa', 'Sora Tailoring'),
+        fc.constantFrom('Paris', 'Tokyo', 'Milan'),
+        fc.array(arbRackItem, { minLength: 1, maxLength: 4 }),
+        fc.constantFrom<Locale>('en', 'es', 'zh'),
+        (displayName, location, rawItems, loc) => {
+          const profile = {
+            displayName,
+            specialty: 'Sculpted Tailoring & Silk',
+            location,
+          };
+          const cardUrl = 'https://fashiontalk.app/@atelier_lune?card=1&name=Atelier+Lune';
+
+          // Backward reduction when rackItems is undefined/empty
+          expect(buildWhatsAppShareCardUrl(profile, cardUrl, loc, undefined)).toBe(
+            buildWhatsAppShareCardUrl(profile, cardUrl, loc),
+          );
+          expect(buildWhatsAppShareCardUrl(profile, cardUrl, loc, [])).toBe(
+            buildWhatsAppShareCardUrl(profile, cardUrl, loc),
+          );
+
+          const cleanRack = sanitizeStudioRackItems(rawItems)!;
+          const postCopy = buildStudioLineSheetPostCopy(profile, cardUrl, loc, cleanRack);
+          const waUrl = new URL(buildWhatsAppShareCardUrl(profile, cardUrl, loc, cleanRack));
+          expect(waUrl.origin).toBe('https://wa.me');
+          expect(waUrl.searchParams.get('text')).toBe(postCopy);
+          expect(postCopy).toContain(cardUrl);
+          for (const item of cleanRack) {
+            expect(postCopy).toContain(item.title);
+            expect(postCopy).toContain(`${item.lengthCm}cm`);
+            if (item.priceTag) {
+              expect(postCopy).toContain(item.priceTag);
+            }
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
+
+    // 2. Bug B86 / C71: Cross-View `UserFitProfile.usualSize` ('XS') Continuity across Explore, /fit & Studio Calling Cards
+    const noop = () => {};
+    const asyncNoop = async () => {};
+    const savedXsProfile: UserFitProfile = {
+      heightCm: 158,
+      unit: 'cm',
+      build: 'petite',
+      fitPref: 'relaxed',
+      usualSize: 'XS',
+    };
+    for (const loc of ['en', 'es', 'zh'] as const) {
+      const stageHtml = renderToStaticMarkup(
+        React.createElement(LivingStage, {
+          feedLooks: SEED_GALLERY.slice(0, 2),
+          activeDraft: null,
+          activeVersionNum: null,
+          focusLookId: null,
+          sourceBeforeRemix: null,
+          isGenerating: false,
+          config: {
+            provider: 'local',
+            apiKey: '',
+            baseUrl: '',
+            chatModel: '',
+            imageModel: '',
+            enableImageGen: false,
+            customAgentUrl: '',
+            customAgentHeaders: '',
+            authorHandle: '@tester',
+          },
+          fitProfile: savedXsProfile,
+          likedIds: new Set<string>(),
+          locale: loc,
+          onUpdateFitProfile: noop,
+          onSpeakEdit: asyncNoop,
+          onCreateFromPhoto: asyncNoop,
+          onSelectDraftVersion: noop,
+          onExitDraftToFeed: noop,
+          onAttachImageToActive: noop,
+          onToggleLike: noop,
+          onOpenPoster: noop,
+          onRequestPublish: noop,
+          onRequestBespoke: noop,
+          onCopyShareLink: noop,
+          onOpenAgentDrawer: noop,
+          onOpenAiImportModal: noop,
+          onOpenProtocolHub: noop,
+          onOpenFitPassport: noop,
+          onOpenStoreFitVerdict: noop,
+          onOpenDesignerCard: noop,
+          onNotify: noop,
+        }),
+      );
+      expect(stageHtml).toContain('158cm · XS');
+
+      // StoreFitVerdictModal opened WITHOUT initialSpec.usualSize inherits saved `XS` (US 0-2 / IT 38 / JP 5)
+      const fitHtml = renderToStaticMarkup(
+        React.createElement(StoreFitVerdictModal, {
+          open: true,
+          onClose: noop,
+          locale: loc,
+          fitProfile: savedXsProfile,
+          hasSavedFitProfile: true,
+          onUpdateFitProfile: noop,
+          catalogLooks: SEED_GALLERY.slice(0, 2),
+          initialSpec: null,
+          onInspectLook: noop,
+          onNotify: noop,
+        }),
+      );
+      expect(fitHtml).toContain('IT 38');
+      expect(fitHtml).toContain('JP 5');
+
+      // DesignerCardView opened with saved fitProfile pre-hydrates visitor 158cm + XS on 0 taps!
+      const previewDraft = sanitizePreviewDraft({
+        displayName: 'Atelier Lune',
+        handle: 'atelier_lune',
+        location: 'Paris',
+        craftId: 'silk-bridal',
+        whatsapp: '+33 6 12 34 56 78',
+        rackItems: [...STUDIO_CRAFT_RACK_PRESETS['silk-bridal']],
+      });
+      const cardHtml = renderToStaticMarkup(
+        React.createElement(DesignerCardView, {
+          handle: 'atelier_lune',
+          locale: loc,
+          authSession: null,
+          sessionToken: null,
+          fallbackLooks: SEED_GALLERY.slice(0, 2),
+          fitProfile: savedXsProfile,
+          hasSavedFitProfile: true,
+          onUpdateFitProfile: noop,
+          initialPreviewDraft: previewDraft,
+          onBack: noop,
+          onInspectLook: noop,
+          onRemixLook: noop,
+          onOpenPoster: noop,
+          onOpenMcpHub: noop,
+          onProfileUpdated: noop,
+        }),
+      );
+      expect(cardHtml).toContain('158cm');
+      expect(cardHtml).toContain('https://wa.me/33612345678?text=');
+      const waMatch = cardHtml.match(/https:\/\/wa\.me\/33612345678\?text=([^"&]+)/);
+      expect(waMatch).not.toBeNull();
+      const decodedWa = decodeURIComponent(waMatch![1]);
+      expect(decodedWa).toContain('158cm');
+      expect(decodedWa).toContain('XS');
+    }
+  });
+
+  it('I-76: Tailor Alteration Feasibility Monotonicity, Blazer Pocket-Risk Dominance & Edge /api/fit-check Advisory Parity', () => {
+    const riskRank = {
+      none: 0,
+      easy: 1,
+      moderate: 2,
+      structural_warning: 3,
+    } as const;
+
+    fc.assert(
+      fc.property(
+        fc.constantFrom<StoreFitCategory>('coat', 'trench', 'dress', 'blazer', 'top'),
+        fc.integer({ min: 40, max: 145 }),
+        fc.integer({ min: 0, max: 28 }),
+        fc.integer({ min: 0, max: 28 }),
+        fc.constantFrom<Locale>('en', 'es', 'zh'),
+        (cat, targetCm, deltaA, deltaB, loc) => {
+          // 1. Zero-trim reduction when original <= target
+          const zeroAdv = evaluateAlterationFeasibility(cat, targetCm, targetCm, loc);
+          expect(zeroAdv.hemTrimCm).toBe(0);
+          expect(zeroAdv.feasibility).toBe('none');
+          expect(zeroAdv.estimatedTailorUsdRange).toEqual([0, 0]);
+
+          const lowDelta = Math.min(deltaA, deltaB);
+          const highDelta = Math.max(deltaA, deltaB);
+          const orig1 = Math.min(155, targetCm + lowDelta);
+          const orig2 = Math.min(155, targetCm + highDelta);
+
+          const adv1 = evaluateAlterationFeasibility(cat, orig1, targetCm, loc);
+          const adv2 = evaluateAlterationFeasibility(cat, orig2, targetCm, loc);
+
+          // 2. Monotonicity in trim depth: deeper trim => non-decreasing feasibility risk & cost band
+          expect(adv1.hemTrimCm).toBeLessThanOrEqual(adv2.hemTrimCm);
+          expect(riskRank[adv1.feasibility]).toBeLessThanOrEqual(riskRank[adv2.feasibility]);
+          expect(adv1.estimatedTailorUsdRange[0]).toBeLessThanOrEqual(
+            adv2.estimatedTailorUsdRange[0],
+          );
+          expect(adv1.estimatedTailorUsdRange[1]).toBeLessThanOrEqual(
+            adv2.estimatedTailorUsdRange[1],
+          );
+          expect(adv2.tailorShopInstruction.length).toBeGreaterThan(15);
+        },
+      ),
+      { numRuns: 140 },
+    );
+
+    // 3. Structured blazer pocket dominance: -7cm trim triggers `structural_warning` on blazer (`easyMax=3, modMax=5`), while dress (`easyMax=8`) stays `easy`!
+    expect(evaluateAlterationFeasibility('blazer', 76, 69, 'en').feasibility).toBe(
+      'structural_warning',
+    );
+    expect(evaluateAlterationFeasibility('dress', 112, 105, 'en').feasibility).toBe('easy');
+
+    // 4. Edge `/api/fit-check` includes `alterationAdvisory` consistent with `evaluateAlterationFeasibility`
+    const edgeRes = evaluateEdgeFitCheckJson(
+      new URL('https://fashiontalk.app/api/fit-check?cat=coat&cm=122&h=156&us=XS'),
+      'https://fashiontalk.app',
+    );
+    expect(edgeRes.alterationAdvisory.hemTrimCm).toBeGreaterThan(12);
+    expect(edgeRes.alterationAdvisory.feasibility).toBe('structural_warning');
+  });
+
+  it('I-77: Probed Studio Handle Hyphen/Underscore Conservation (Bug B87 / C72) & Space-Separated Display Name Backward Compatibility', () => {
+    const arbHandleSegment = fc.stringMatching(/^[a-z0-9]{2,6}$/);
+    const arbValidHyphenOrUnderscoreHandle = fc
+      .tuple(arbHandleSegment, fc.constantFrom('-', '_'), arbHandleSegment)
+      .map(([a, sep, b]) => `${a}${sep}${b}`)
+      .filter((h) => !RESERVED_HANDLES.has(h) && validateHandle(h).valid);
+
+    fc.assert(
+      fc.property(
+        arbValidHyphenOrUnderscoreHandle,
+        fc.constantFrom<Locale>('en', 'es', 'zh'),
+        (probedHandle, loc) => {
+          // 1. `derivePreviewHandle` is a strict fixed point on all valid handles (including hyphenated DNS handles `atelier-lune`!)
+          expect(derivePreviewHandle(probedHandle)).toBe(probedHandle);
+          expect(derivePreviewHandle(`@${probedHandle}`)).toBe(probedHandle);
+
+          // 2. `buildPreviewDraftFromProbedHandle` preserves `handle` 1:1 and leaks zero preset contacts
+          const draft = buildPreviewDraftFromProbedHandle(`@${probedHandle}`, loc);
+          expect(draft.handle).toBe(probedHandle);
+          expect(draft.whatsapp).toBeUndefined();
+          expect(draft.instagram).toBeUndefined();
+          expect(draft.website).toBeUndefined();
+
+          // 3. Round-trips losslessly through compact Calling Card URL (`/@atelier-lune?card=1&...`)
+          const url = new URL(buildCompactCardShareUrl(draft, 'https://fashiontalk.app', loc));
+          expect(url.pathname).toBe(`/@${probedHandle}`);
+          const restored = parsePlainCardUrlToDraft(url.search, loc, probedHandle)!;
+          expect(restored.handle).toBe(probedHandle);
+        },
+      ),
+      { numRuns: 140 },
+    );
+
+    // 4. Space-separated brand names continue mapping cleanly to underscore handles
+    expect(derivePreviewHandle('Atelier Luna')).toBe('atelier_luna');
+    expect(derivePreviewHandle('Maison Kawa')).toBe('maison_kawa');
+  });
+
+  it('I-78: Universal 3-Format Design Share Decoder (#look=, ?design=1, Garment DNA v2 JSON), Alias Slug Extraction & Omnibox Recognition (Bugs B89a, B89b / C74a, C74b)', () => {
+    const profile: UserFitProfile = {
+      heightCm: 162,
+      unit: 'cm',
+      build: 'balanced',
+      fitPref: 'relaxed',
+      usualSize: 'S',
+    };
+
+    // 1. Alias slug extraction & static media asset exclusion
+    fc.assert(
+      fc.property(
+        fc
+          .stringMatching(/^[a-z0-9][a-z0-9_-]{3,28}[a-z0-9]$/)
+          .filter((s) => s !== 'new'),
+        fc.constantFrom('/look/', '/looks/', '/piece/', '/garment/', '/design/'),
+        (slug, prefix) => {
+          expect(extractLookSlugFromInput(`https://fashiontalk.app${prefix}${slug}`)).toBe(slug);
+          expect(extractLookSlugFromInput(`${prefix}${slug.toUpperCase()}?utm=ig`)).toBe(slug);
+        },
+      ),
+      { numRuns: 100 },
+    );
+    expect(extractLookSlugFromInput('https://fashiontalk.app/look/ft-001-rain-night-trench/dna.json')).toBe(
+      'ft-001-rain-night-trench',
+    );
+    expect(extractLookSlugFromInput('https://fashiontalk.app/design/new?title=Linen+Coat')).toBeNull();
+    expect(extractLookSlugFromInput('/looks/look-01-rain-trench.jpg')).toBeNull();
+    expect(extractLookSlugFromInput('/demo/fashion-talk-demo.mp4')).toBeNull();
+
+    // 2. 3-Format `decodeDesignFromInput` + `classifyOmniboxInput` + `isRecognizedDesignShareInput`
+    fc.assert(
+      fc.property(
+        fc.constantFrom<GarmentCategory>('trench', 'coat', 'blazer', 'dress', 'shirt', 'jacket'),
+        fc.constantFrom<SilhouetteFit>('oversized', 'tailored', 'architectural', 'draped'),
+        fc.constantFrom<CollarStyle>('mandarin', 'lapel', 'funnel', 'v-neck'),
+        fc.constantFrom<FabricTexture>('linen', 'silk', 'wool', 'organza', 'denim', 'knit'),
+        fc.integer({ min: 60, max: 620 }),
+        fc.constantFrom('EAE5DC', '1E3A3A', '8E2329', '555E4A'),
+        (cat, fit, collar, fabric, gsm, hex) => {
+          const plainUrl = `https://fashiontalk.app/?design=1&title=Atelier+Test+Piece&cat=${cat}&fit=${fit}&collar=${collar}&fabric=${fabric}&gsm=${gsm}&hex=${hex},141312,D8CEBE`;
+
+          // Omnibox & synchronous gate recognize plain AI `?design=1` URLs (`Bug B89a/b`)
+          expect(classifyOmniboxInput(plainUrl, profile).kind).toBe('share-link');
+          expect(isRecognizedDesignShareInput(plainUrl)).toBe(true);
+
+          const fromPlain = decodeDesignFromInput(plainUrl)!;
+          expect(fromPlain).not.toBeNull();
+          expect(fromPlain.dna.category).toBe(cat);
+          expect(fromPlain.dna.silhouette).toBe(fit);
+          expect(fromPlain.dna.collar).toBe(collar);
+          expect(fromPlain.dna.primaryTexture).toBe(fabric);
+          expect(fromPlain.dna.fabrics[0].weightGsm).toBe(gsm);
+          expect(fromPlain.dna.fabrics.reduce((s, f) => s + f.percentage, 0)).toBe(100);
+
+          // Format 2: Garment DNA v2 JSON (`buildAgentSpecJson`) round-trip!
+          const agentJson = buildAgentSpecJson(fromPlain);
+          expect(classifyOmniboxInput(agentJson, profile).kind).toBe('share-link');
+          expect(isRecognizedDesignShareInput(agentJson)).toBe(true);
+          const fromJson = decodeDesignFromInput(agentJson)!;
+          expect(fromJson).not.toBeNull();
+          expect(fromJson.dna.category).toBe(cat);
+          expect(fromJson.dna.primaryTexture).toBe(fabric);
+          expect(fromJson.dna.fabrics.reduce((s, f) => s + f.percentage, 0)).toBe(100);
+
+          // Format 3: `#look=<base64url>` round-trip!
+          const hash = encodeDesignToShareHash(fromPlain);
+          expect(isRecognizedDesignShareInput(hash)).toBe(true);
+          const fromHash = decodeDesignFromInput(hash)!;
+          expect(fromHash.dna.category).toBe(cat);
+        },
+      ),
+      { numRuns: 90 },
+    );
+
+    // Invalid garbage links strictly return `false` (`Bug B89b` no silent black hole!)
+    expect(isRecognizedDesignShareInput('https://example.com/not-a-garment')).toBe(false);
+    expect(isRecognizedDesignShareInput('hello fashion world')).toBe(false);
+
+    // Bug B91 / C76: `decodeDesignFromInput` strictly clamps out-of-domain `weightGsm` (e.g. 801 / 950 / 15) into Garment DNA v2 `[40, 800]`
+    const overGsmDecoded = decodeDesignFromInput(
+      JSON.stringify({
+        schema: 'fashion-talk/garment-dna/v2',
+        titleEn: 'Heavy Felt Coat',
+        dna: { category: 'coat', fabrics: [{ nameEn: 'Felt', percentage: 100, weightGsm: 895 }] },
+      }),
+    )!;
+    expect(overGsmDecoded.dna.fabrics[0].weightGsm).toBe(800);
+    const underGsmDecoded = decodeDesignFromInput(
+      JSON.stringify({
+        schema: 'fashion-talk/garment-dna/v2',
+        titleEn: 'Gossamer Veil',
+        dna: { category: 'dress', fabrics: [{ nameEn: 'Veil', percentage: 100, weightGsm: 12 }] },
+      }),
+    )!;
+    expect(underGsmDecoded.dna.fabrics[0].weightGsm).toBe(40);
+  });
+
+  it('I-79: Total Backup Payload Sanitizer (Bug B90 / C75), CapsuleWardrobeModal Profile Sync (Bug B88 / C73) & WhatsApp Listing / Capsule Menu Conservation', () => {
+    const fallbackProfile: UserFitProfile = {
+      heightCm: 165,
+      unit: 'cm',
+      build: 'balanced',
+      fitPref: 'relaxed',
+      usualSize: 'S',
+    };
+
+    // 1. Adversarial `sanitizeUserBackupPayload` crash-freedom & strict domain bounding (`Bug B90` / `C75`)
+    fc.assert(
+      fc.property(
+        fc.anything(),
+        fc.oneof(
+          fc.double({ noNaN: false }),
+          fc.integer({ min: -500, max: 5000 }),
+          fc.constant('not-a-number'),
+        ),
+        fc.constantFrom('XS', 'M', 'XL', 'INVALID_SIZE', null, 42),
+        (arbitraryBlob, rawHeight, rawUsualSize) => {
+          const s1 = sanitizeUserBackupPayload(arbitraryBlob, fallbackProfile);
+          expect(Array.isArray(s1.userDesigns)).toBe(true);
+          expect(Array.isArray(s1.likes)).toBe(true);
+
+          const adversarialBackup = {
+            fitProfile: {
+              heightCm: rawHeight,
+              unit: 'miles',
+              build: 'alien',
+              fitPref: 'super-tight',
+              usualSize: rawUsualSize,
+            },
+            likes: [null, 123, '  ft-001-rain-night-trench  ', 'ft-001-rain-night-trench', ''],
+            userDesigns: [
+              null,
+              { id: 'bad-no-dna', title: 'Broken' },
+              SEED_GALLERY[0],
+              SEED_GALLERY[0],
+            ],
+          };
+          const s2 = sanitizeUserBackupPayload(adversarialBackup, fallbackProfile);
+          expect(s2.fitProfile).not.toBeNull();
+          expect(Number.isInteger(s2.fitProfile!.heightCm)).toBe(true);
+          expect(s2.fitProfile!.heightCm).toBeGreaterThanOrEqual(145);
+          expect(s2.fitProfile!.heightCm).toBeLessThanOrEqual(205);
+          expect(s2.fitProfile!.unit).toBe('cm');
+          expect(s2.fitProfile!.build).toBe('balanced');
+          if (rawUsualSize === 'XS' || rawUsualSize === 'M' || rawUsualSize === 'XL') {
+            expect(s2.fitProfile!.usualSize).toBe(rawUsualSize);
+          } else {
+            expect(s2.fitProfile!.usualSize).toBeUndefined();
+          }
+          expect(s2.likes).toEqual(['ft-001-rain-night-trench']);
+          expect(s2.userDesigns).toHaveLength(1);
+        },
+      ),
+      { numRuns: 120 },
+    );
+
+    // 2. WhatsApp Single-Garment Listing & Multi-Piece Capsule Lookbook Menu URL conservation + Trilingual SSR (`Bug B88` & `Bug B89b`)
+    const noop = () => {};
+    const petite154: UserFitProfile = {
+      heightCm: 154,
+      unit: 'cm',
+      build: 'petite',
+      fitPref: 'relaxed',
+      usualSize: 'XS',
+    };
+    for (const loc of ['en', 'es', 'zh'] as const) {
+      const kit = buildGarmentCareAndListingKit(SEED_GALLERY[0], {
+        siteOrigin: 'https://fashiontalk.app',
+        locale: loc,
+      });
+      const waListing = new URL(kit.whatsappListingUrl);
+      expect(waListing.origin).toBe('https://wa.me');
+      expect(waListing.searchParams.get('text')).toBe(kit.marketplaceListingCopy);
+
+      const capsuleBrief = buildCapsuleLookbookShareBrief({
+        title: 'Kyoto Rain Capsule',
+        looks: SEED_GALLERY.slice(0, 3),
+        cohesionScore: 94,
+        seasonVerdict: 'Trans-Seasonal',
+        locale: loc,
+        siteOrigin: 'https://fashiontalk.app',
+      });
+      const waCap = new URL(capsuleBrief.whatsappUrl);
+      expect(waCap.searchParams.get('text')).toBe(capsuleBrief.briefText);
+      for (const look of SEED_GALLERY.slice(0, 3)) {
+        expect(capsuleBrief.briefText).toContain(`/look/${look.slug}`);
+      }
+
+      // ShareKitModal renders 1-tap `Send to WhatsApp` link
+      const shareHtml = renderToStaticMarkup(
+        React.createElement(ShareKitModal, {
+          open: true,
+          look: SEED_GALLERY[0],
+          locale: loc,
+          onCopyPermalink: noop,
+          onOpenPosterExport: noop,
+          onOpenConnectAi: noop,
+          onClose: noop,
+        }),
+      );
+      expect(shareHtml).toContain('https://wa.me/?text=');
+
+      // ArchiveView renders localized default capsule title & WhatsApp Capsule share link
+      const archiveHtml = renderToStaticMarkup(
+        React.createElement(ArchiveView, {
+          userDesigns: [],
+          likedDesigns: SEED_GALLERY.slice(0, 2),
+          catalogLooks: SEED_GALLERY.slice(0, 4),
+          authorHandle: '@atelier_lune',
+          locale: loc,
+          onOpenInStudio: noop,
+          onOpenPoster: noop,
+          onDeleteDesign: noop,
+          onCopyShareLink: noop,
+          onImportShareInput: () => false,
+          onGoCreate: noop,
+        }),
+      );
+      expect(archiveHtml).toContain('https://wa.me/?text=');
+      if (loc === 'zh') expect(archiveHtml).toContain('2026 秋冬 · 静奢石灰岩胶囊系列');
+      if (loc === 'es') expect(archiveHtml).toContain('AW26 · Cápsula Caliza');
+
+      // CapsuleWardrobeModal opened without initialSpec adopts `petite154` (154 cm) (`Bug B88` / `C73`)
+      const capModalHtml = renderToStaticMarkup(
+        React.createElement(CapsuleWardrobeModal, {
+          open: true,
+          locale: loc,
+          fitProfile: petite154,
+          hasSavedFitProfile: true,
+          initialSpec: null,
+          catalogLooks: SEED_GALLERY.slice(0, 4),
+          onUpdateFitProfile: noop,
+          onOpenLook: noop,
+          onOpenStudioCard: noop,
+          onNotify: noop,
+          onClose: noop,
+        }),
+      );
+      expect(capModalHtml).toContain('154');
+    }
+  });
+
+  it('I-80: Upper-Body Blazer/Top Overhang Detection, Exact Golden-Length Alteration Convergence & Verdict Modal Tailor Advisory Render (Bug B93 / C78)', () => {
+    // 1. Generative check across petite/standard heights and excess upper-body lengths (`blazer` & `top`)
+    fc.assert(
+      fc.property(
+        fc.constantFrom<StoreFitCategory>('blazer', 'top'),
+        fc.integer({ min: 148, max: 175 }),
+        fc.integer({ min: 10, max: 36 }),
+        fc.constantFrom<Locale>('en', 'es', 'zh'),
+        (cat, viewerH, overhangCm, loc) => {
+          const golden = Math.round(viewerH * 0.815 * (cat === 'blazer' ? 0.51 : 0.42));
+          const longLen = Math.min(155, golden + overhangCm);
+          const actualOverhang = longLen - golden;
+          if (actualOverhang < 10) return;
+
+          const verdict = evaluateStoreGarmentVerdict(
+            {
+              category: cat,
+              garmentLengthCm: longLen,
+              viewerHeightCm: viewerH,
+              modelHeightCm: 178,
+              usualSize: 'XS',
+            },
+            [],
+            loc,
+          );
+
+          // Must NEVER falsely say `'buy'` when a blazer/top overhangs golden proportion by >= 10cm!
+          expect(verdict.decision).not.toBe('buy');
+          expect(verdict.alterationDeltaCm).toBe(-(longLen - golden));
+          expect(verdict.spec.garmentLengthCm + verdict.alterationDeltaCm).toBe(
+            verdict.goldenTargetCm,
+          );
+          expect(verdict.tailorTicket).not.toBeNull();
+        },
+      ),
+      { numRuns: 120 },
+    );
+
+    // 2. Concrete Bug B93 / C78 browser-QA regression witness: `/fit?cat=blazer&cm=76&h=158&us=XS`
+    //    MUST render the Heavy Trim Warning & `Copy Note for Tailor` inside StoreFitVerdictModal!
+    const noop = () => {};
+    const spec76 = parseStoreFitSpecFromSearch('?cat=blazer&cm=76&h=158&us=XS')!;
+    const modalHtml = renderToStaticMarkup(
+      React.createElement(StoreFitVerdictModal, {
+        open: true,
+        onClose: noop,
+        locale: 'en',
+        fitProfile: {
+          heightCm: 158,
+          unit: 'cm',
+          build: 'petite',
+          fitPref: 'relaxed',
+          usualSize: 'XS',
+        },
+        hasSavedFitProfile: true,
+        onUpdateFitProfile: noop,
+        catalogLooks: SEED_GALLERY.slice(0, 2),
+        initialSpec: spec76,
+        onInspectLook: noop,
+        onNotify: noop,
+      }),
+    );
+    expect(modalHtml).toContain('Heavy Trim Warning');
+    expect(modalHtml).toContain('Pockets/Vent Shift');
+    expect(modalHtml).toContain('Copy Note for Tailor');
   });
 });

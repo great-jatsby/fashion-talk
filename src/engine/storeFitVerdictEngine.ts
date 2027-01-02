@@ -1407,6 +1407,14 @@ export function evaluateStoreGarmentVerdict(
   const devBeyondSweetBand = Math.max(0, Math.abs(spec.garmentLengthCm - goldenTargetCm) - 5);
   score -= Math.min(14, Math.round(devBeyondSweetBand * 0.45));
 
+  // Upper-body (`blazer` / `top`) overhang proportion guard (`Bug B93` / `C78` fix, preserving I-33 unimodality):
+  // Floor-drag ratios (`>= 0.83`) never fire on hip-length categories, so without an overhang ramp a 76–98cm
+  // blazer on a 155–158cm petite shopper falsely scored 83–93% "Buy Confidently" despite swallowing the hips.
+  const upperOverhangCm = spec.garmentLengthCm - goldenTargetCm;
+  if ((spec.category === 'blazer' || spec.category === 'top') && upperOverhangCm > 5) {
+    score -= Math.min(34, Math.round((upperOverhangCm - 5) * 2.6));
+  }
+
   let shoulderNote: string | null = null;
   if (spec.shoulderCm !== undefined) {
     const idealShoulder =
@@ -1549,9 +1557,9 @@ export function evaluateStoreGarmentVerdict(
   const alterationDeltaCm =
     decision === 'buy' || cannotCloseContour
       ? 0
-      : buyerHemRatio >= 0.84
+      : spec.garmentLengthCm > goldenTargetCm
         ? -Math.max(4, spec.garmentLengthCm - goldenTargetCm)
-        : relativeDropCm <= -8
+        : spec.garmentLengthCm < goldenTargetCm
           ? Math.max(4, goldenTargetCm - spec.garmentLengthCm)
           : -Math.max(4, Math.abs(relativeDropCm));
 

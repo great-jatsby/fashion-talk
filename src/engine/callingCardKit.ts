@@ -1060,19 +1060,67 @@ export function buildBuyerToStudioFitOrderWhatsAppUrl(opts: {
 
 /**
  * Builds a 1-tap WhatsApp broadcast link (`https://wa.me/?text=...`) so a designer or boutique owner
- * can immediately share their decorated Digital Calling Card link to any WhatsApp chat, group, or Status.
+ * can immediately share their decorated Digital Calling Card link (plus optional 1–4 piece Price & Fit Drop Menu!)
+ * to any WhatsApp chat, VIP client group, or Status.
  */
 export function buildWhatsAppShareCardUrl(
   profile: Pick<DesignerProfile, 'displayName' | 'specialty' | 'location'>,
   cardUrl: string,
   locale: Locale = 'en',
+  rackItems?: readonly Partial<StudioRackItem>[] | null,
 ): string {
+  const cleanRack = sanitizeStudioRackItems(rackItems);
+  if (cleanRack && cleanRack.length > 0) {
+    const dropText = buildStudioLineSheetPostCopy(profile, cardUrl, locale, cleanRack);
+    return `https://wa.me/?text=${encodeURIComponent(dropText)}`;
+  }
   const msg = pick(locale, {
     en: `${profile.displayName} · ${profile.specialty} (${profile.location})\nDigital Studio Card & Height-Fit Lookbook → ${cardUrl}`,
     es: `${profile.displayName} · ${profile.specialty} (${profile.location})\nTarjeta Digital y Lookbook con Guía de Altura → ${cardUrl}`,
     zh: `${profile.displayName} · ${profile.specialty}（${profile.location}）\n工作室数字名片与身高实测画册 👉 ${cardUrl}`,
   });
   return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
+
+/**
+ * Formats a studio's active 1–4 piece Price & Length Line-Sheet Rack into a ready-to-post
+ * WhatsApp VIP Drop Menu / Instagram Story / RedNote / WeChat Moments caption preserving `cardUrl`.
+ */
+export function buildStudioLineSheetPostCopy(
+  profile: Pick<DesignerProfile, 'displayName' | 'specialty' | 'location'>,
+  cardUrl: string,
+  locale: Locale = 'en',
+  rackItems?: readonly Partial<StudioRackItem>[] | null,
+): string {
+  const cleanRack = sanitizeStudioRackItems(rackItems) ?? [];
+  if (cleanRack.length === 0) {
+    return pick(locale, {
+      en: `${profile.displayName} · ${profile.specialty} (${profile.location})\nDigital Studio Card & Height-Fit Lookbook → ${cardUrl}`,
+      es: `${profile.displayName} · ${profile.specialty} (${profile.location})\nTarjeta Digital y Lookbook con Guía de Altura → ${cardUrl}`,
+      zh: `${profile.displayName} · ${profile.specialty}（${profile.location}）\n工作室数字名片与身高实测画册 👉 ${cardUrl}`,
+    });
+  }
+  const menuLines = cleanRack.map((item, idx) => {
+    const pricePart = item.priceTag ? ` · ${item.priceTag}` : '';
+    return `${idx + 1}. ${item.title} (${item.lengthCm}cm${pricePart})`;
+  });
+  return pick(locale, {
+    en: [
+      `✦ ${profile.displayName} (${profile.location}) — ${profile.specialty}`,
+      ...menuLines,
+      `Check 150–190cm height fit & inquire → ${cardUrl}`,
+    ].join('\n'),
+    es: [
+      `✦ ${profile.displayName} (${profile.location}) — ${profile.specialty}`,
+      ...menuLines,
+      `Comprueba el largo en tu estatura (150–190cm) y consulta → ${cardUrl}`,
+    ].join('\n'),
+    zh: [
+      `✦ ${profile.displayName}（${profile.location}）· ${profile.specialty}`,
+      ...menuLines,
+      `点开 3 秒按你的身高测上身落点 & 私信预定 👉 ${cardUrl}`,
+    ].join('\n'),
+  });
 }
 
 export interface StudioPaletteDot {

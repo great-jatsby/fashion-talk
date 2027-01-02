@@ -35,8 +35,7 @@ import { HandleAvailabilityBar } from './HandleAvailabilityBar';
 import { ReadableStudioBio } from './ReadableStudioBio';
 import { runAtelierViewTransition } from '../engine/viewTransition';
 import {
-  derivePreviewHandle,
-  createCleanZeroTypingStudioDraft,
+  buildPreviewDraftFromProbedHandle,
   StudioCardPreviewDraft,
 } from '../engine/cardPreviewCodec';
 import type { SupportModalFocus } from './SupportProjectModal';
@@ -260,22 +259,9 @@ export const DesignersDirectory: React.FC<DesignersDirectoryProps> = ({
               <div className="pt-1 flex items-center justify-end border-t border-[var(--whisper-line)] text-[11px]">
                 <button
                   type="button"
-                  onClick={() => {
-                    const clean = derivePreviewHandle(probeHandle, 'my_atelier');
-                    const prettyName = probeHandle.trim()
-                      ? clean
-                          .split(/[_-]+/)
-                          .filter(Boolean)
-                          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-                          .join(' ')
-                      : '';
-                    onOpenPreviewCard(
-                      createCleanZeroTypingStudioDraft({
-                        displayName: prettyName,
-                        locale,
-                      }),
-                    );
-                  }}
+                  onClick={() =>
+                    onOpenPreviewCard(buildPreviewDraftFromProbedHandle(probeHandle, locale))
+                  }
                   className="font-medium text-[var(--signal-vermilion)] hover:underline inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                 >
                   <span>

@@ -169,3 +169,77 @@ export function buildGlobalSizeAndLengthPassport(
     shareableCheatSheet,
   };
 }
+
+export type FlatLayGarmentEaseKind = 'top' | 'outer';
+
+export const FLAT_LAY_PIT_TO_PIT_PRESETS_IN = [17, 18.5, 20, 21.5, 23] as const;
+
+export interface FlatLayConversionResult {
+  halfMeasureValue: number;
+  unit: 'in' | 'cm';
+  easeKind: FlatLayGarmentEaseKind;
+  halfChestCm: number;
+  fullGarmentChestCm: number;
+  fullGarmentChestIn: string;
+  comfortEaseCm: number;
+  maxComfortBodyBustCm: number;
+  recommendedTier: UsualSizeTier;
+  regions: GlobalSizeRegionRow;
+  summaryText: string;
+}
+
+/**
+ * Converts a seller's flat-lay pit-to-pit half-chest measurement (`19"` or `48cm` flat on Depop/Grailed/Taobao)
+ * into full garment circumference (`× 2`), subtracts realistic breathing/layering ease (`+6cm` top/dress vs `+12cm` coat/blazer),
+ * and maps monotonically to the shopper's best-fit `XS..XL` & 7-region size equivalence ($0 AI tokens).
+ */
+export function convertFlatLayHalfChest(
+  rawHalfValue: number,
+  unit: 'in' | 'cm' = 'in',
+  easeKind: FlatLayGarmentEaseKind = 'top',
+  build: BodyBuild = 'balanced',
+  locale: Locale = 'en',
+): FlatLayConversionResult {
+  const safeVal = Number.isFinite(rawHalfValue) ? rawHalfValue : unit === 'in' ? 19 : 48;
+  const rawHalfCm = unit === 'in' ? safeVal * 2.54 : safeVal;
+  const clampedHalfCm = Math.min(76, Math.max(34, rawHalfCm));
+  const halfChestCm = Math.round(clampedHalfCm * 10) / 10;
+  const halfMeasureValue =
+    unit === 'in' ? Math.round((clampedHalfCm / 2.54) * 10) / 10 : halfChestCm;
+
+  const fullGarmentChestCm = Math.round(clampedHalfCm * 2);
+  const fullGarmentChestIn = toInchStr(fullGarmentChestCm);
+  const comfortEaseCm = easeKind === 'outer' ? 12 : 6;
+  const maxComfortBodyBustCm = Math.max(68, fullGarmentChestCm - comfortEaseCm);
+
+  let recommendedTier: UsualSizeTier = 'XS';
+  for (const tier of USUAL_SIZE_TIERS) {
+    const refBust = estimateContoursFromUsualSize(tier, build).bustCm;
+    if (refBust <= maxComfortBodyBustCm + 1) {
+      recommendedTier = tier;
+    }
+  }
+  const regions = GLOBAL_SIZE_ROSETTA_TABLE[recommendedTier];
+  const measureLabel =
+    unit === 'in' ? `${halfMeasureValue}" (${halfChestCm}cm)` : `${halfChestCm}cm (${toInchStr(halfChestCm)}")`;
+
+  const summaryText = pick(locale, {
+    en: `Flat pit-to-pit ${measureLabel} × 2 = ${fullGarmentChestCm}cm (${fullGarmentChestIn}") garment chest → fits up to ~${maxComfortBodyBustCm}cm body bust → Best for Size ${recommendedTier} (${regions.us} · ${regions.uk} · ${regions.euFr})`,
+    es: `Sisa plana ${measureLabel} × 2 = ${fullGarmentChestCm}cm pecho prenda → hasta ~${maxComfortBodyBustCm}cm busto → Ideal Talla ${recommendedTier} (${regions.us} · ${regions.euFr})`,
+    zh: `平铺单面胸宽 ${measureLabel} × 2 = 成衣总胸围 ${fullGarmentChestCm}cm → 适合净胸围 <= ${maxComfortBodyBustCm}cm → 对应常穿 ${recommendedTier} 码（${regions.cn} · ${regions.euFr}）`,
+  });
+
+  return {
+    halfMeasureValue,
+    unit,
+    easeKind,
+    halfChestCm,
+    fullGarmentChestCm,
+    fullGarmentChestIn,
+    comfortEaseCm,
+    maxComfortBodyBustCm,
+    recommendedTier,
+    regions,
+    summaryText,
+  };
+}

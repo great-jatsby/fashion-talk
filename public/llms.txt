@@ -9,6 +9,7 @@
 ## Machine-Readable Discovery Endpoints (CORS Open · No Auth Required)
 - `GET /.well-known/mcp.json` — Standard MCP Server Discovery Manifest
 - `POST /api/mcp` — Streamable HTTP JSON-RPC 2.0 MCP Server (12 tools)
+- `GET /api/fit-check?cat=<coat|trench|dress|blazer|top>&cm=<LengthCm>&h=<HeightCm>&us=<XS|S|M|L|XL>&sizes=<XS:104:86,S:110:92,...>` — Stateless Zero-Auth Deterministic Fit Verdict & 7-Region Size JSON
 - `GET /api/studios.json` — Live directory of independent fashion studios & calling cards
 - `GET /api/feed.json` — Live feed of computable Garment DNA v2 pieces
 - `GET /look/<slug>/dna.json` — Raw Garment DNA v2 JSON for any piece

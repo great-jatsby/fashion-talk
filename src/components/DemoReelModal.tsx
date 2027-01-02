@@ -89,7 +89,7 @@ const CHAPTERS: Array<{
     timeSec: 16.2,
     timeLabel: '0:16',
     icon: IdCard,
-    titleEn: '4 · @studio Card, Shopify SDK & 11-Tool MCP',
+    titleEn: '4 · @studio Card, Shopify SDK & 12-Tool MCP',
     titleEs: '4 · Tarjeta @estudio, SDK Shopify y MCP',
     titleZh: '4 · 专属数字名片、Shopify 一行防退货脚本与 AI 协议',
     descEn: 'Claim <handle>.fashiontalk.app, drop our 1-line <script> onto Shopify, and track prevented returns.',

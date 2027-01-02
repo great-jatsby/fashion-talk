@@ -250,6 +250,7 @@ export function composeZeroTypingStudioCopy(
  */
 export function createCleanZeroTypingStudioDraft(opts?: {
   displayName?: string;
+  handle?: string;
   craftId?: string;
   city?: string;
   locale?: Locale;
@@ -262,8 +263,9 @@ export function createCleanZeroTypingStudioDraft(opts?: {
   const composed = composeZeroTypingStudioCopy(craftId, rawName, city, locale);
   const displayName =
     rawName || pick(locale, { en: 'Your Studio', es: 'Tu Estudio', zh: '我的独立工作室' });
+  const explicitHandle = (opts?.handle ?? '').trim();
   return {
-    handle: derivePreviewHandle(rawName, 'my_atelier'),
+    handle: derivePreviewHandle(explicitHandle || rawName, 'my_atelier'),
     displayName,
     specialty: composed.specialty,
     location: city,
@@ -440,10 +442,10 @@ export function derivePreviewHandle(rawInput: string, fallback = 'my_atelier'): 
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/^@+/, '')
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^[-_]+|[-_]+$/g, '')
     .slice(0, 24)
-    .replace(/^_+|_+$/g, '');
+    .replace(/^[-_]+|[-_]+$/g, '');
 
   if (!ascii) return fallback;
 
@@ -458,6 +460,32 @@ export function derivePreviewHandle(rawInput: string, fallback = 'my_atelier'): 
     return candidate;
   }
   return validateHandle(fallback).valid ? fallback : 'my_atelier';
+}
+
+/**
+ * Builds a zero-signup Calling Card preview draft directly from a handle probed in the Studios
+ * directory (`Bug B87` / `C72` fix), preserving explicit hyphens/numbers (`@atelier-lune` -> `handle: 'atelier-lune'`)
+ * while synthesizing a human-readable Title-Cased `displayName`.
+ */
+export function buildPreviewDraftFromProbedHandle(
+  probeHandle: string,
+  locale: Locale = 'en',
+): StudioCardPreviewDraft {
+  const trimmed = (probeHandle || '').trim();
+  if (!trimmed) {
+    return createCleanZeroTypingStudioDraft({ displayName: '', locale });
+  }
+  const cleanHandle = derivePreviewHandle(trimmed, 'my_atelier');
+  const prettyName = cleanHandle
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+  return createCleanZeroTypingStudioDraft({
+    displayName: prettyName || cleanHandle,
+    handle: cleanHandle,
+    locale,
+  });
 }
 
 export function sanitizePreviewDraft(input: Partial<StudioCardPreviewDraft>): StudioCardPreviewDraft {

@@ -29,7 +29,12 @@ import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import type { StudioCardPreviewDraft } from '../engine/cardPreviewCodec';
 import { cmToFeetInches, evaluateGarmentFit, FitEvaluationResult } from '../engine/fitPhysics';
-import { buildGlobalSizeAndLengthPassport } from '../engine/internationalSizeRosetta';
+import {
+  buildGlobalSizeAndLengthPassport,
+  convertFlatLayHalfChest,
+  FLAT_LAY_PIT_TO_PIT_PRESETS_IN,
+  FlatLayGarmentEaseKind,
+} from '../engine/internationalSizeRosetta';
 import { prefetchChunk } from '../engine/instantPrefetch';
 import { copyTextSafe } from '../engine/nativeShare';
 import { USUAL_SIZE_TIERS, UsualSizeTier } from '../engine/usualSizeRosetta';
@@ -367,8 +372,10 @@ export const LivingStage: React.FC<LivingStageProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [editorialIssueFilter, setEditorialIssueFilter] = useState<EditorialIssueId | 'all'>('all');
   const [quickHeightTrayOpen, setQuickHeightTrayOpen] = useState(false);
-  const [quickRosettaTier, setQuickRosettaTier] = useState<UsualSizeTier>('S');
+  const [flatLayHalfIn, setFlatLayHalfIn] = useState<number>(19);
+  const [flatLayEaseKind, setFlatLayEaseKind] = useState<FlatLayGarmentEaseKind>('top');
   const [copiedSizeCard, setCopiedSizeCard] = useState(false);
+  const quickRosettaTier: UsualSizeTier = fitProfile.usualSize ?? 'S';
   const [selectedLookId, setSelectedLookId] = useState<string | null>(focusLookId ?? null);
   const [initialStudioCanvasMode, setInitialStudioCanvasMode] = useState<'photo' | 'flat' | 'compare'>('photo');
   const [newDesignOpen, setNewDesignOpen] = useState(false);
@@ -1384,7 +1391,12 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                       <button
                         key={tier}
                         type="button"
-                        onClick={() => setQuickRosettaTier(tier)}
+                        onClick={() =>
+                          onUpdateFitProfile({
+                            ...fitProfile,
+                            usualSize: tier,
+                          })
+                        }
                         className={`px-2.5 py-0.5 rounded-full font-mono-tech text-[11px] cursor-pointer ${
                           active ? 'ft-btn-primary font-semibold' : 'ft-pill'
                         }`}
@@ -1441,6 +1453,70 @@ export const LivingStage: React.FC<LivingStageProps> = ({
                   </p>
                 </div>
               </div>
+
+              {/* 1-Tap Pit-to-Pit Flat-Lay Half-Chest (Inches / cm) -> Full Circumference & Size Matcher */}
+              {(() => {
+                const flatLay = convertFlatLayHalfChest(
+                  flatLayHalfIn,
+                  'in',
+                  flatLayEaseKind,
+                  effectiveGalleryFitProfile.build,
+                  locale,
+                );
+                return (
+                  <div className="p-2.5 rounded-xl ft-wash space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="font-mono-tech text-[10px] uppercase tracking-[0.12em] ft-muted mr-1">
+                          {pick(locale, {
+                            en: 'Pit-to-Pit Flat (×2):',
+                            es: 'Sisa Plana (×2):',
+                            zh: '平铺单面胸宽换算 (×2):',
+                          })}
+                        </span>
+                        {FLAT_LAY_PIT_TO_PIT_PRESETS_IN.map((inchVal) => {
+                          const active = Math.abs(flatLayHalfIn - inchVal) < 0.05;
+                          return (
+                            <button
+                              key={inchVal}
+                              type="button"
+                              onClick={() => setFlatLayHalfIn(inchVal)}
+                              className={`px-2 py-0.5 rounded-full font-mono-tech text-[10.5px] cursor-pointer ${
+                                active ? 'ft-btn-primary font-semibold' : 'ft-card ft-secondary'
+                              }`}
+                            >
+                              {inchVal}&quot; ({Math.round(inchVal * 2.54)}cm)
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="inline-flex items-center rounded-full ft-card p-0.5 text-[10.5px]">
+                        <button
+                          type="button"
+                          onClick={() => setFlatLayEaseKind('top')}
+                          className={`px-2 py-0.5 rounded-full cursor-pointer ${
+                            flatLayEaseKind === 'top' ? 'ft-btn-primary font-medium' : 'ft-muted'
+                          }`}
+                        >
+                          {pick(locale, { en: 'Top / Dress', es: 'Top / Vestido', zh: '上衣/裙装' })}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFlatLayEaseKind('outer')}
+                          className={`px-2 py-0.5 rounded-full cursor-pointer ${
+                            flatLayEaseKind === 'outer' ? 'ft-btn-primary font-medium' : 'ft-muted'
+                          }`}
+                        >
+                          {pick(locale, { en: 'Coat / Blazer', es: 'Abrigo / Blazer', zh: '大衣/外套' })}
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-[11px] ft-secondary font-medium">
+                      {flatLay.summaryText}
+                    </p>
+                  </div>
+                );
+              })()}
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                 <button

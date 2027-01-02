@@ -7,7 +7,9 @@ import {
   buildToolAgentMarkdownDossier,
   buildToolAgentSemanticHtml,
   EdgeStudioRackItem,
+  evaluateEdgeFitCheckJson,
   isAgentMarkdownRequest,
+  resolveEdgeFitParams,
   resolveEdgeOgCardMeta,
   sanitizeEdgeInstagramHandle,
   sanitizeEdgeOfferings,
@@ -673,6 +675,7 @@ export default {
         `## Machine-Readable Discovery Endpoints (CORS Open)`,
         `- GET ${siteUrl}/.well-known/mcp.json — Standard MCP Server Discovery Manifest`,
         `- POST ${siteUrl}/api/mcp — Streamable HTTP JSON-RPC 2.0 MCP Server (12 tools)`,
+        `- GET ${siteUrl}/api/fit-check?cat=<coat|trench|dress|blazer|top>&cm=<LengthCm>&h=<HeightCm>&us=<XS|S|M|L|XL>&sizes=<XS:104:86,S:110:92,...> — Instant Zero-Auth Deterministic Fit Verdict & 7-Region Size JSON`,
         `- GET ${siteUrl}/api/studios.json — Live directory of independent fashion studios & calling cards`,
         `- GET ${siteUrl}/api/feed.json — Live feed of computable Garment DNA v2 pieces`,
         `- GET ${siteUrl}/look/<slug>/dna.json — Full Open Garment DNA v2 JSON (CC-BY-4.0)`,
@@ -714,6 +717,22 @@ export default {
     }
 
     // Machine-Readable Open Feeds: /api/studios.json, /api/feed.json, and /@:handle/card.json (Edge PoP SWR Cached!)
+    // Stateless Zero-Auth Deterministic Fit & 7-Region Size JSON API for External AI Agents (/api/fit-check)
+    if (url.pathname === '/api/fit-check' || url.pathname === '/api/fit-check.json') {
+      const payload = evaluateEdgeFitCheckJson(url, siteUrl);
+      return withSecurityHeaders(
+        new Response(JSON.stringify(payload, null, 2), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'public, max-age=300, s-maxage=900, stale-while-revalidate=3600',
+            'Access-Control-Allow-Origin': '*',
+          },
+        }),
+        appEnv,
+      );
+    }
+
     if ((url.pathname === '/api/studios.json' || url.pathname === '/api/studios') && env.CONVEX_SITE_URL) {
       return edgeCachedUpstreamFetch(
         request,
@@ -957,18 +976,12 @@ export default {
     // Edge-Rendered Any-Store Buy-or-Tailor Verdict SVG Card (/api/og/fit.svg?cat=coat&cm=124&h=158&m=178&b=petite)
     if (url.pathname === '/api/og/fit.svg') {
       return serveEdgeCachedSvg(() => {
-        const rawCat = (url.searchParams.get('cat') || 'coat').toLowerCase();
-        const validCat: StoreFitCategory =
-          rawCat === 'trench' || rawCat === 'dress' || rawCat === 'blazer' || rawCat === 'top'
-            ? rawCat
-            : 'coat';
+        const resolvedFit = resolveEdgeFitParams(url.searchParams, 162);
+        const validCat: StoreFitCategory = resolvedFit.category;
         const cat = escapeAttr(validCat);
-        const rawCm = Number(url.searchParams.get('cm') || '120');
-        const cm = Math.min(155, Math.max(36, Number.isFinite(rawCm) ? Math.round(rawCm) : 120));
-        const rawH = Number(url.searchParams.get('h') || '162');
-        const h = Math.min(205, Math.max(145, Number.isFinite(rawH) ? Math.round(rawH) : 162));
-        const rawM = Number(url.searchParams.get('m') || '178');
-        const m = Math.min(195, Math.max(155, Number.isFinite(rawM) ? Math.round(rawM) : 178));
+        const cm = resolvedFit.garmentLengthCm;
+        const h = resolvedFit.viewerHeightCm;
+        const m = resolvedFit.modelHeightCm;
         const buyerSpan = h * 0.815;
         const modelSpan = m * 0.815;
         const ratio = cm / buyerSpan;
@@ -1239,11 +1252,10 @@ export default {
       url.pathname === '/fit-check' ||
       url.pathname === '/will-it-fit'
     ) {
-      const cat = escapeAttr((url.searchParams.get('cat') || 'coat').toLowerCase().slice(0, 12));
-      const rawCm = Number(url.searchParams.get('cm') || '120');
-      const cm = Math.min(155, Math.max(36, Number.isFinite(rawCm) ? Math.round(rawCm) : 120));
-      const rawH = Number(url.searchParams.get('h') || '162');
-      const h = Math.min(205, Math.max(145, Number.isFinite(rawH) ? Math.round(rawH) : 162));
+      const resolvedFit = resolveEdgeFitParams(url.searchParams, 162);
+      const cat = escapeAttr(resolvedFit.category);
+      const cm = resolvedFit.garmentLengthCm;
+      const h = resolvedFit.viewerHeightCm;
       const buyerSpan = h * 0.815;
       const clearance = Math.round(buyerSpan - cm);
       const studioHandle = (url.searchParams.get('studio') || '').trim().slice(0, 24) || undefined;

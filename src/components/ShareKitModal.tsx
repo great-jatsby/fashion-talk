@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   Link2,
+  MessageCircle,
   QrCode,
   Ruler,
   Share2,
@@ -86,7 +87,7 @@ export const ShareKitModal: React.FC<ShareKitModalProps> = ({
     }
   };
 
-  return createPortal(
+  const modalNode = (
     <>
       <div
         className="fixed inset-0 z-[76] bg-[#141312]/35 backdrop-blur-[6px] flex items-center justify-center p-4"
@@ -165,35 +166,63 @@ export const ShareKitModal: React.FC<ShareKitModalProps> = ({
               </button>
             )}
 
-            {/* 1-Tap Marketplace & Social Listing Copy + Care Label */}
-            <button
-              type="button"
-              onClick={() => void copyItem('shopListing', listingKit.marketplaceListingCopy)}
-              className="w-full p-4 rounded-2xl bg-white hover:bg-[#EDEAE2]/60 shadow-[0_6px_22px_-14px_rgba(20,19,18,0.08)] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
-            >
-              <div className="flex items-start gap-3">
-                <ShoppingBag className="w-4 h-4 text-[#B54332] mt-0.5 shrink-0" />
-                <div>
-                  <p className="text-xs font-semibold text-[#141312]">
-                    {pick(locale, {
-                      en: 'Copy Ready-to-Post Shop Listing & Care Label',
-                      es: 'Copiar Ficha de Venta y Etiqueta de Lavado',
-                      zh: '一键复制商品上架文案 + 成分洗护标签',
-                    })}
-                  </p>
-                  <p className="text-[11px] text-[#5C5850] mt-0.5">
-                    {pick(locale, {
-                      en: 'Includes 100% fiber composition, care rules, XS–XL cm specs & buyer fit link.',
-                      es: 'Incluye composición 100%, lavado, medidas XS–XL y enlace de talla.',
-                      zh: '含 100% 面料克重、专业洗标、XS–XL 尺寸与防退货测码链，可直接发微信/小红书/IG/独立站。',
-                    })}
-                  </p>
+            {/* 1-Tap Marketplace & Social Listing Copy + WhatsApp Broadcast */}
+            <div className="rounded-2xl bg-white shadow-[0_6px_22px_-14px_rgba(20,19,18,0.08)] p-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <ShoppingBag className="w-4 h-4 text-[#B54332] mt-0.5 shrink-0" />
+                  <div>
+                    <p className="text-xs font-semibold text-[#141312]">
+                      {pick(locale, {
+                        en: 'Ready-to-Post Shop Listing & Care Label',
+                        es: 'Ficha de Venta y Etiqueta de Lavado',
+                        zh: '商品上架文案 + 成分洗护标签',
+                      })}
+                    </p>
+                    <p className="text-[11px] text-[#5C5850] mt-0.5">
+                      {pick(locale, {
+                        en: 'Includes 100% fiber composition, care rules, XS–XL cm specs & buyer fit link.',
+                        es: 'Incluye composición 100%, lavado, medidas XS–XL y enlace de talla.',
+                        zh: '含 100% 面料克重、专业洗标、XS–XL 尺寸与防退货测码链，可直接发群聊/社媒。',
+                      })}
+                    </p>
+                  </div>
                 </div>
               </div>
-              <span className="font-mono-tech text-[10.5px] text-[#2E5A44] shrink-0">
-                {copiedId === 'shopListing' ? '✓ COPIED' : 'COPY'}
-              </span>
-            </button>
+              <div className="flex flex-wrap items-center gap-2 pl-7">
+                <button
+                  type="button"
+                  onClick={() => void copyItem('shopListing', listingKit.marketplaceListingCopy)}
+                  className="px-3.5 py-1.5 rounded-full bg-[#141312] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedId === 'shopListing' ? (
+                    <Check className="w-3 h-3" />
+                  ) : (
+                    <Copy className="w-3 h-3" />
+                  )}
+                  <span>
+                    {copiedId === 'shopListing'
+                      ? pick(locale, { en: 'Listing Copied ✓', es: 'Copiado ✓', zh: '上架文案已复制 ✓' })
+                      : pick(locale, { en: 'Copy Listing', es: 'Copiar Ficha', zh: '复制上架文案' })}
+                  </span>
+                </button>
+                <a
+                  href={listingKit.whatsappListingUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3.5 py-1.5 rounded-full bg-[#1E7E48] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+                >
+                  <MessageCircle className="w-3 h-3" />
+                  <span>
+                    {pick(locale, {
+                      en: 'Send to WhatsApp',
+                      es: 'Enviar a WhatsApp',
+                      zh: '一键发 WhatsApp',
+                    })}
+                  </span>
+                </a>
+              </div>
+            </div>
 
             {/* Compact 2-Up Row: XS-XL Buyer Height-Fit Link + Scannable Garment QR Hangtag */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -413,7 +442,8 @@ export const ShareKitModal: React.FC<ShareKitModalProps> = ({
           />
         </Suspense>
       )}
-    </>,
-    document.body,
+    </>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 };
