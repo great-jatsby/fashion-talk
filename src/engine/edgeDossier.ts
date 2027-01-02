@@ -11,6 +11,10 @@
  *    specialty, city, highlights, WhatsApp inquiry link, and multi-platform promotional campaign instructions!
  */
 
+import {
+  AlterationAdvisory,
+  evaluateAlterationFeasibility,
+} from './alterationAdvisor';
 import { GLOBAL_SIZE_ROSETTA_TABLE, GlobalSizeRegionRow } from './internationalSizeRosetta';
 import {
   CompactMultiSizeEntry,
@@ -619,6 +623,7 @@ export interface EdgeFitCheckJsonResult {
     goldenTargetCm: number;
     suggestedHemTrimCm: number;
   };
+  alterationAdvisory: AlterationAdvisory;
   sevenRegionSizeEquivalence: GlobalSizeRegionRow;
   multiSizeRanking?: Array<{
     sizeLabel: string;
@@ -751,6 +756,12 @@ export function evaluateEdgeFitCheckJson(
     resolved.viewerHeightCm,
     resolved.modelHeightCm,
   );
+  const alterationAdvisory = evaluateAlterationFeasibility(
+    resolved.category,
+    activeLengthCm,
+    verdict.decision === 'buy' ? activeLengthCm : verdict.goldenTargetCm,
+    'en',
+  );
 
   const fitSp = new URLSearchParams();
   fitSp.set('cat', resolved.category);
@@ -775,6 +786,7 @@ export function evaluateEdgeFitCheckJson(
       usualSize: resolved.usualSize ?? null,
     },
     verdict,
+    alterationAdvisory,
     sevenRegionSizeEquivalence: GLOBAL_SIZE_ROSETTA_TABLE[effectiveTier],
     ...(multiSizeRanking ? { multiSizeRanking } : {}),
     links: {

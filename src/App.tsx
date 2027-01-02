@@ -1156,6 +1156,14 @@ export function App() {
   const handleImportShareInput = (input: string): boolean => {
     const trimmed = input.trim();
     if (!trimmed) return false;
+    const looksPlausible =
+      /#?look=[A-Za-z0-9_-]{16,}/.test(trimmed) ||
+      /\/(?:look|looks|piece|garment|design)\/[a-zA-Z0-9_-]{2,}/i.test(trimmed) ||
+      /[?&]design=(?:1|new|true)\b/i.test(trimmed) ||
+      (trimmed.startsWith('{') && trimmed.includes('"dna"')) ||
+      /^[A-Za-z0-9_-]{32,}$/.test(trimmed);
+    if (!looksPlausible) return false;
+
     void import('./engine/shareCodec').then(({ extractLookSlugFromInput, decodeDesignFromInput }) => {
       const slug = extractLookSlugFromInput(trimmed);
       if (slug) {
@@ -1163,15 +1171,24 @@ export function App() {
         return;
       }
       const decoded = decodeDesignFromInput(trimmed);
-      if (!decoded) return;
+      if (!decoded) {
+        showToast(
+          pick(locale, {
+            en: 'Could not decode that link — paste a Fashion Talk garment URL, ?design=1 link, or Garment DNA JSON.',
+            es: 'No se pudo abrir ese enlace — pega una URL de Fashion Talk o JSON Garment DNA.',
+            zh: '无法解析该链接，请粘贴完整的 Fashion Talk 作品链接、?design=1 链接或 Garment DNA。',
+          }),
+        );
+        return;
+      }
       setActiveDraft(decoded);
       setUserDesigns((prev) => [decoded, ...prev]);
       setView('stage');
       showToast(
         pick(locale, {
-          en: `Imported “${decoded.titleEn}” — speak to remix!`,
-          es: `Importado «${decoded.titleEn}» — habla para reinterpretarlo.`,
-          zh: `已载入作品「${decoded.title}」，开口即可继续改款`,
+          en: `Imported “${decoded.titleEn}” — tap any chip or speak to remix!`,
+          es: `Importado «${decoded.titleEn}» — edítalo a tu gusto.`,
+          zh: `已载入作品「${decoded.title}」，点选标签或开口即可继续改款！`,
         }),
       );
     });
@@ -1193,22 +1210,20 @@ export function App() {
 
   const handleImportBackupFile = (file: File) => {
     void import('./engine/userBackup')
-      .then(({ readUserBackupFile }) => readUserBackupFile(file))
-      .then((parsed) => {
-        if (Array.isArray(parsed.userDesigns)) {
+      .then(({ readUserBackupFile }) => readUserBackupFile(file, fitProfile))
+      .then((sanitized) => {
+        if (sanitized.userDesigns.length > 0) {
           setUserDesigns((prev) => {
             const existingIds = new Set(prev.map((d) => d.id));
-            const fresh = parsed.userDesigns!.filter(
-              (d) => d?.id && d?.dna && !existingIds.has(d.id),
-            );
+            const fresh = sanitized.userDesigns.filter((d) => !existingIds.has(d.id));
             return [...fresh, ...prev];
           });
         }
-        if (Array.isArray(parsed.likes)) {
-          setLikedIds((prev) => new Set([...Array.from(prev), ...parsed.likes!]));
+        if (sanitized.likes.length > 0) {
+          setLikedIds((prev) => new Set([...Array.from(prev), ...sanitized.likes]));
         }
-        if (parsed.fitProfile && typeof parsed.fitProfile.heightCm === 'number') {
-          updateFitProfile((prev) => ({ ...prev, ...parsed.fitProfile }));
+        if (sanitized.fitProfile) {
+          updateFitProfile(sanitized.fitProfile);
         }
         showToast(
           pick(locale, {

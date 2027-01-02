@@ -6,7 +6,7 @@
 [![CI & Staging/Prod Guard](https://github.com/great-jatsby/fashion-talk/actions/workflows/ci.yml/badge.svg)](https://github.com/great-jatsby/fashion-talk/actions/workflows/ci.yml)
 [![License: MIT + CC-BY-4.0](https://img.shields.io/badge/License-MIT%20%2B%20CC--BY--4.0-2D5944?style=flat-square)](./LICENSE)
 [![Platform AI Token Burn: $0](https://img.shields.io/badge/Platform%20AI%20Token%20Burn-%240-A64636?style=flat-square)](./COST_ARCHITECTURE.md)
-[![Formal Invariants: 75 Proved · 117 Tests](https://img.shields.io/badge/Formal%20Invariants-75%20Proved%20%C2%B7%20117%20Tests-1F3A3D?style=flat-square)](./docs/FORMAL_INVARIANTS.md)
+[![Formal Invariants: 80 Proved · 122 Tests](https://img.shields.io/badge/Formal%20Invariants-80%20Proved%20%C2%B7%20122%20Tests-1F3A3D?style=flat-square)](./docs/FORMAL_INVARIANTS.md)
 
 ![Fashion Talk — Open-Source Garment Fit Physics, 1:1 .DXF CAD & 12-Tool MCP Server](./docs/assets/github-social-preview.png)
 
@@ -47,7 +47,7 @@ npm install
 npm run quickstart
 ```
 
-Run full typechecking and all **117 deterministic + `fast-check` generative property tests** (`< 2s`):
+Run full typechecking and all **122 deterministic + `fast-check` generative property tests** (`< 2.5s`):
 
 ```bash
 npm run typecheck && npm test
@@ -120,7 +120,7 @@ Add to `claude_desktop_config.json` or `.cursor/mcp.json` (full tool reference i
 
 ## Formal Verification & Property-Based Testing
 
-Core engines are verified via **75 formal mathematical invariants** (`I-1`–`I-75`) and **117 Vitest + `fast-check` generative property tests** encoding every historical edge-case counterexample (`C1`–`C71` / `B1`–`B86`):
+Core engines are verified via **80 formal mathematical invariants** (`I-1`–`I-80`) and **122 Vitest + `fast-check` generative property tests** encoding every historical edge-case counterexample (`C1`–`C78` / `B1`–`B93`):
 
 - **Observational Equivalence & Bundle Isolation**: Two-tier `L1 WeakMap` + `L2 prefix-free Map` memoizers, O(1) `WeakMap` search haystacks, register-inlined squared-distance BFS cutouts, and 9-bit `Int32Array(512)` color quantizers match reference specifications byte-for-byte while enforcing zero heavy-chunk leakage on critical first paint.
 - **Biomechanical, Multi-Size, 7-Region & CAD Monotonicity**: Lexicographical non-binding contour dominance (`Tailor's First Law`), 7-region `US/UK/EU·FR/IT/CN/JP` size & flat-lay pit-to-pit equivalence, strict `XS < S < M < L < XL` grading, non-increasing `hemRatioBuyer` in height (`145–205 cm`), balanced `POLYLINE`/`SEQEND` AC1009 `.DXF` geometry, offline ISO/IEC 18004 QR matrix totality, and `100%` fabric mass conservation.

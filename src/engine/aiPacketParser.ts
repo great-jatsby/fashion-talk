@@ -169,8 +169,8 @@ export function parseAiPacketToDesign(
   const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const issueCode = `FT-AI${Math.floor(10 + Math.random() * 89)}`;
 
-  // 1. Check if it's an encoded Fashion Talk share link / #look=
-  const decodedShare = decodeDesignFromInput(clean);
+  // 1. Check if it's an encoded Fashion Talk share link / #look= or ?design=1 URL (JSON goes to Step 2)
+  const decodedShare = clean.startsWith('{') ? null : decodeDesignFromInput(clean);
   if (decodedShare) {
     return {
       design: {

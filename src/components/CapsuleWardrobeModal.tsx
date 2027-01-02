@@ -97,6 +97,9 @@ export const CapsuleWardrobeModal: React.FC<CapsuleWardrobeModalProps> = ({
       const nextViewer = resolveCapsuleInitialViewer(initialSpec, fitProfile, hasSavedFitProfile);
       setViewerHeightCm(nextViewer.activeHeightCm);
       setViewerBuild(nextViewer.activeBuild);
+    } else {
+      setViewerHeightCm(fitProfile.heightCm);
+      setViewerBuild(fitProfile.build);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialSpec]);
@@ -217,7 +220,7 @@ export const CapsuleWardrobeModal: React.FC<CapsuleWardrobeModalProps> = ({
     }
   };
 
-  return createPortal(
+  const modalNode = (
     <div
       className="fixed inset-0 z-[87] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-5"
       onClick={onClose}
@@ -549,7 +552,8 @@ export const CapsuleWardrobeModal: React.FC<CapsuleWardrobeModalProps> = ({
           </div>
         </div>
       </div>
-    </div>,
-    document.body,
+    </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 };

@@ -16,6 +16,7 @@ import {
 import { ENV_CONFIG } from '../config/creator';
 import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
+import { evaluateAlterationFeasibility } from '../engine/alterationAdvisor';
 import {
   buildBuyerToStudioFitOrderWhatsAppUrl,
   buildWhatsAppShareFitVerdictUrl,
@@ -446,20 +447,6 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
         en: 'Group-chat fit verdict link copied! Friends can test this exact piece on their height.',
         es: '¡Enlace de veredicto copiado para compartir con tus amigas!',
         zh: '买前实测对比链接已复制！发给闺蜜即可测同一件衣服在她身上的落点。',
-      }),
-    );
-  };
-
-  const handleCopyTailorTicket = async () => {
-    if (!verdict.tailorTicket) return;
-    await copyTextSafe(verdict.tailorTicket);
-    setCopiedTicket(true);
-    setTimeout(() => setCopiedTicket(false), 2000);
-    onNotify(
-      pick(locale, {
-        en: 'Alteration ticket copied for your tailor or studio DM.',
-        es: 'Nota de ajuste copiada para tu sastre o atelier.',
-        zh: '裁缝改衣口令已复制，可直接发给客服或改衣师。',
       }),
     );
   };
@@ -1040,28 +1027,64 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
             <p className="text-xs ft-secondary leading-relaxed">{verdict.shoulderNote}</p>
           )}
 
-          {verdict.tailorTicket && (
-            <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-mono-tech text-[var(--ink)] inline-flex items-center gap-1.5">
-                <Scissors className="w-3.5 h-3.5 shrink-0" />
-                {verdict.tailorTicket}
-              </span>
-              <button
-                type="button"
-                onClick={() => void handleCopyTailorTicket()}
-                className="px-3 py-1 rounded-full ft-card text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-              >
-                {copiedTicket ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                <span>
-                  {pick(locale, {
-                    en: 'Copy Tailor Note',
-                    es: 'Copiar Nota',
-                    zh: '复制改衣口令',
-                  })}
-                </span>
-              </button>
-            </div>
-          )}
+          {verdict.tailorTicket && (() => {
+            const advisory = evaluateAlterationFeasibility(
+              verdict.spec.category,
+              verdict.spec.garmentLengthCm,
+              verdict.goldenTargetCm,
+              locale,
+            );
+            const warnTone =
+              advisory.feasibility === 'structural_warning'
+                ? 'text-[var(--signal-vermilion)]'
+                : advisory.feasibility === 'moderate'
+                  ? 'text-[var(--signal-ochre)]'
+                  : 'text-[var(--signal-sage)]';
+            return (
+              <div className="pt-1.5 space-y-2 border-t border-[var(--whisper-line)]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-mono-tech text-[var(--ink)] inline-flex items-center gap-1.5">
+                    <Scissors className="w-3.5 h-3.5 shrink-0" />
+                    {verdict.tailorTicket}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (await copyTextSafe(advisory.tailorShopInstruction)) {
+                        setCopiedTicket(true);
+                        window.setTimeout(() => setCopiedTicket(false), 2000);
+                        onNotify(
+                          pick(locale, {
+                            en: 'Tailor shop alteration note copied!',
+                            es: '¡Nota para tu sastre copiada!',
+                            zh: '给裁缝师傅的改衣说明已复制！',
+                          }),
+                        );
+                      }
+                    }}
+                    className="px-3 py-1 rounded-full ft-card text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedTicket ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    <span>
+                      {pick(locale, {
+                        en: 'Copy Note for Tailor',
+                        es: 'Copiar Nota Sastre',
+                        zh: '复制给裁缝的说明',
+                      })}
+                    </span>
+                  </button>
+                </div>
+                {advisory.hemTrimCm > 0 && (
+                  <div className="p-2.5 rounded-xl ft-card space-y-0.5 text-[11.5px]">
+                    <p className={`font-mono-tech text-[11px] font-semibold ${warnTone}`}>
+                      {advisory.badgeLabel}
+                    </p>
+                    <p className="ft-secondary leading-snug">{advisory.proportionRiskNote}</p>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Studio-Branded Buyer Order & Calling Card Concierge Bar (When opened via /fit?studio=...) */}

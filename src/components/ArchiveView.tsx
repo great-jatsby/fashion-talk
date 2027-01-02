@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Check,
   CloudRain,
+  Copy,
   Download,
   FileJson,
   GitFork,
@@ -11,6 +12,7 @@ import {
   Layers,
   Link2,
   Loader2,
+  MessageCircle,
   Mic,
   Share2,
   Sparkles,
@@ -27,7 +29,8 @@ import {
   recommendClimateCapsule,
 } from '../engine/climateStylist';
 import { analyzeCapsuleCohesion } from '../engine/outfitComposer';
-import { triggerPngDownload } from '../engine/nativeShare';
+import { buildCapsuleLookbookShareBrief } from '../engine/garmentListingKit';
+import { copyTextSafe, triggerPngDownload } from '../engine/nativeShare';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { FashionDesign, Locale } from '../types/fashion';
 import { GarmentImage } from './GarmentImage';
@@ -74,13 +77,14 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState(false);
   const backupFileRef = useRef<HTMLInputElement | null>(null);
-  const [capsuleTitle, setCapsuleTitle] = useState(
-    pick(locale, {
-      en: 'AW26 · Quiet Limestone Capsule',
-      es: 'AW26 · Cápsula Caliza',
-      zh: '2026 秋冬 · 静奢石灰岩胶囊系列',
-    }),
-  );
+  const defaultLocalizedCapsuleTitle = pick(locale, {
+    en: 'AW26 · Quiet Limestone Capsule',
+    es: 'AW26 · Cápsula Caliza',
+    zh: '2026 秋冬 · 静奢石灰岩胶囊系列',
+  });
+  const [customCapsuleTitle, setCustomCapsuleTitle] = useState<string | null>(null);
+  const capsuleTitle = customCapsuleTitle ?? defaultLocalizedCapsuleTitle;
+  const [copiedCapsuleMenu, setCopiedCapsuleMenu] = useState(false);
   const [selectedCapsuleIds, setSelectedCapsuleIds] = useState<string[]>([]);
   const [climateTempC, setClimateTempC] = useState<number>(14);
   const [climateCondition, setClimateCondition] = useState<ClimateCondition>('rain');
@@ -510,7 +514,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                         4,
                       );
                       setSelectedCapsuleIds(rec.looks.map((l) => l.id));
-                      setCapsuleTitle(rec.suggestedTitle);
+                      setCustomCapsuleTitle(rec.suggestedTitle);
                     }}
                     className={`px-3.5 py-1.5 rounded-full text-xs inline-flex items-center gap-1.5 cursor-pointer ${
                       isSelected ? 'ft-pill-active' : 'ft-pill'
@@ -545,7 +549,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                       4,
                     );
                     setSelectedCapsuleIds(rec.looks.map((l) => l.id));
-                    setCapsuleTitle(rec.suggestedTitle);
+                    setCustomCapsuleTitle(rec.suggestedTitle);
                   }}
                   aria-label="Target city temperature"
                   className="atelier-slider flex-1"
@@ -598,7 +602,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                   <input
                     type="text"
                     value={capsuleTitle}
-                    onChange={(e) => setCapsuleTitle(e.target.value)}
+                    onChange={(e) => setCustomCapsuleTitle(e.target.value)}
                     aria-label="Capsule collection title"
                     className="w-full bg-transparent font-editorial text-3xl sm:text-4xl font-medium focus:outline-none border-b border-transparent focus:border-[var(--pill-active-ring)] pb-1"
                   />
@@ -625,25 +629,81 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => void handleExportCapsuleSheet()}
-                    disabled={exportingCapsule || capsuleLooks.length === 0}
-                    className="px-5 py-2.5 rounded-full ft-btn-primary disabled:opacity-40 text-xs font-medium inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    {exportingCapsule ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5" />
-                    )}
-                    <span>
-                      {pick(locale, {
-                        en: `Export ${capsuleLooks.length}-Look Line Sheet PNG`,
-                        es: `Exportar Hoja (${capsuleLooks.length} Looks)`,
-                        zh: `导出 ${capsuleLooks.length} 套胶囊合集长图 PNG`,
-                      })}
-                    </span>
-                  </button>
+                  {(() => {
+                    const origin =
+                      typeof window !== 'undefined' && window.location.origin.startsWith('http')
+                        ? window.location.origin
+                        : CREATOR_CONFIG.canonicalOrigin;
+                    const shareBrief = buildCapsuleLookbookShareBrief({
+                      title: capsuleTitle,
+                      looks: capsuleLooks,
+                      cohesionScore: cohesion.cohesionScore,
+                      seasonVerdict: cohesion.seasonVerdict,
+                      locale,
+                      siteOrigin: origin,
+                    });
+                    return (
+                      <div className="flex flex-wrap items-center lg:justify-end gap-2">
+                        <a
+                          href={shareBrief.whatsappUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-4 py-2.5 rounded-full bg-[#1E7E48] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>
+                            {pick(locale, {
+                              en: 'Send Capsule to WhatsApp',
+                              es: 'Enviar a WhatsApp',
+                              zh: '发胶囊清单到 WhatsApp',
+                            })}
+                          </span>
+                        </a>
+
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (await copyTextSafe(shareBrief.briefText)) {
+                              setCopiedCapsuleMenu(true);
+                              window.setTimeout(() => setCopiedCapsuleMenu(false), 2000);
+                            }
+                          }}
+                          className="px-4 py-2.5 rounded-full ft-pill text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {copiedCapsuleMenu ? (
+                            <Check className="w-3.5 h-3.5 text-[var(--signal-sage)]" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {copiedCapsuleMenu
+                              ? pick(locale, { en: 'Menu Copied ✓', es: 'Menú Copiado ✓', zh: '系列清单已复制 ✓' })
+                              : pick(locale, { en: 'Copy Capsule Menu', es: 'Copiar Lista', zh: '复制系列穿搭清单' })}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleExportCapsuleSheet()}
+                          disabled={exportingCapsule || capsuleLooks.length === 0}
+                          className="px-4 py-2.5 rounded-full ft-btn-primary disabled:opacity-40 text-xs font-medium inline-flex items-center gap-2 cursor-pointer"
+                        >
+                          {exportingCapsule ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {pick(locale, {
+                              en: `Export ${capsuleLooks.length}-Look PNG`,
+                              es: `PNG (${capsuleLooks.length} Looks)`,
+                              zh: `导出 ${capsuleLooks.length} 套长图 PNG`,
+                            })}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 

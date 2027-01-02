@@ -19,6 +19,7 @@ import { BestieDuelSpec, parseBestieDuelText } from './duelEngine';
 import { extractFitProfileFromUtterance, normalizeMeasurementTypography } from './fitPhysics';
 import { getDesignSearchHaystack } from './searchHaystack';
 import { extractLookSlugFromInput } from './shareCodec';
+import { hasPlainDesignQueryInSearch } from './urlSpecCodecs';
 import {
   MultiSizeChartRow,
   parseMultiSizeStoreTable,
@@ -151,7 +152,7 @@ function parseStudioCardOmniboxInput(
       const cleanHandle = rawHandleSeg
         .toLowerCase()
         .replace(/[^a-z0-9_-]+/g, '_')
-        .replace(/^_+|_+$/g, '')
+        .replace(/^[-_]+|[-_]+$/g, '')
         .slice(0, 24);
       if (cleanHandle.length >= 2) {
         return {
@@ -187,8 +188,13 @@ export function classifyOmniboxInput(
   const normalized = normalizeMeasurementTypography(trimmed);
   const lower = normalized.toLowerCase();
 
-  // 1. Shared `#look=...` hash or `/look/<slug>` URL pasted directly into Explore
-  if (/#?look=[A-Za-z0-9_-]{24,}/.test(trimmed)) {
+  // 1. Shared `#look=...` hash, `/look/<slug>` URL, plain AI `?design=1&...` / `/design/new` URL, or Garment DNA JSON packet (`Bug B89a` / `C74a` fix)
+  if (
+    /#?look=[A-Za-z0-9_-]{24,}/.test(trimmed) ||
+    /(?:^|https?:\/\/[^\s/]+)\/design\/new(?:$|\?)/i.test(trimmed) ||
+    (trimmed.includes('?') && hasPlainDesignQueryInSearch(trimmed.slice(trimmed.indexOf('?')))) ||
+    (trimmed.startsWith('{') && /"schema"\s*:\s*"fashion-talk\/garment-dna/i.test(trimmed))
+  ) {
     return { kind: 'share-link', rawInput: trimmed };
   }
   const extractedSlug = extractLookSlugFromInput(trimmed);

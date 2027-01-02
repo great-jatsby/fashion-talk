@@ -512,3 +512,34 @@ Before proving universal invariants over arbitrary inputs $\Sigma^*$, formal bou
   1. For any studio profile $P$, card URL $U$, locale $\ell$, and sanitized line-sheet $R$ ($1 \le |R| \le 4$), `buildWhatsAppShareCardUrl(P, U, \ell, undefined)` reduces identically to `buildWhatsAppShareCardUrl(P, U, \ell)`, while `buildWhatsAppShareCardUrl(P, U, \ell, R)` URL-encodes `buildStudioLineSheetPostCopy(P, U, \ell, R)` preserving every piece's `title`, `${lengthCm}cm`, `priceTag`, and $U$ verbatim.
   2. When `fitProfile.usualSize` is set (`hasSavedFitProfile = true`), `LivingStage`, `StoreFitVerdictModal` (when `initialSpec.usualSize` is absent), and `DesignerCardView` all hydrate with the user's saved `(heightCm, usualSize)` on initial render (`Bug B86` / `C71`).
 - **Proof**: Verified across 100-run generative Drop Menu round-trips and trilingual `renderToStaticMarkup` cross-view hydration assertions in `I-75`. $\blacksquare$
+
+### Invariant I-76 — Tailor Alteration Feasibility Monotonicity, Structured Blazer Pocket Dominance & Edge `/api/fit-check` Advisory Parity
+- **Statement**: Let $\Phi(c, L_{\text{orig}}, L_{\text{target}}, \ell) = \text{evaluateAlterationFeasibility}(c, L_{\text{orig}}, L_{\text{target}}, \ell)$ and $\text{rank} = (\text{none}:0, \text{easy}:1, \text{moderate}:2, \text{structural\_warning}:3)$.
+  1. **Zero-Trim Reduction**: $L_{\text{orig}} \le L_{\text{target}} \implies \Phi.\text{hemTrimCm} = 0 \land \Phi.\text{feasibility} = \text{'none'} \land \Phi.\text{estimatedTailorUsdRange} = [0, 0]$.
+  2. **Monotonic Risk & Cost**: $L_1 \le L_2 \implies \text{rank}(\Phi(c, L_1, L_t)) \le \text{rank}(\Phi(c, L_2, L_t)) \land \Phi(c, L_1, L_t).\text{usd} \le \Phi(c, L_2, L_t).\text{usd}$ componentwise.
+  3. **Blazer Pocket Dominance**: Because `blazer` sets $(\text{easyMax}, \text{moderateMax}) = (3, 5)\text{ cm}$ vs `dress` $(8, 15)\text{ cm}$, a $7\text{ cm}$ hem trim triggers `'structural_warning'` on `blazer` while remaining `'easy'` on `dress`, and `evaluateEdgeFitCheckJson` embeds `alterationAdvisory` consistently.
+- **Proof**: Verified across 140-run generative `fast-check` assertions in `I-76`. $\blacksquare$
+
+### Invariant I-77 — Probed Studio Handle Hyphen/Underscore Conservation (`Bug B87` / `C72`) & Space-Separated Display Name Compatibility
+- **Statement**: For every valid non-reserved studio handle $h \in [a\text{–}z0\text{–}9][a\text{–}z0\text{–}9\_-]^{1..22}[a\text{–}z0\text{–}9]$ (including DNS-hyphenated handles such as `atelier-lune`):
+  $$\text{derivePreviewHandle}(h) = \text{derivePreviewHandle}(\texttt{'@'} \Vert h) = \text{buildPreviewDraftFromProbedHandle}(\texttt{'@'} \Vert h, \ell).\text{handle} = h$$
+  with zero leaked contacts (`whatsapp = instagram = website = undefined`) and lossless `/@<h>?card=1&...` URL round-tripping, while space-separated display names (`"Atelier Luna"`) continue normalizing to underscore handles (`"atelier_luna"`).
+- **Proof**: `derivePreviewHandle` preserves `[a-z0-9_-]` internally while replacing `[^a-z0-9_-]+` (spaces/punctuation) with `'_'` and stripping leading/trailing `[-_]+`. Verified across 140-run generative `fast-check` round-trips in `I-77`. $\blacksquare$
+
+### Invariant I-78 — Universal 3-Format Design Share Decoder (`#look=`, `?design=1`, `garment-dna/v2` JSON), Alias Slug Extraction & Omnibox Recognition (`Bugs B89a, B89b` / `C74a, C74b`)
+- **Statement**:
+  1. `extractLookSlugFromInput` extracts lowercased slugs identically across `/look/:s`, `/looks/:s`, `/piece/:s`, `/garment/:s`, `/design/:s` ($s \ne \texttt{'new'}$), and `/look/:s/dna.json`, while returning `null` on `/design/new` and static media extensions (`.jpg/.png/.webp/.svg/.mp4`).
+  2. Across all 3 portable representations — `#look=<base64url>`, plain AI URLs `/?design=1&...` (and `/design/new?...`), and `fashion-talk/garment-dna/v2` JSON (`buildAgentSpecJson`) — `classifyOmniboxInput` resolves to `{ kind: 'share-link' }`, `isRecognizedDesignShareInput` returns `true` (returning `false` on unrelated URLs/text, `Bug B89b`), and `decodeDesignFromInput` reconstructs a valid `FashionDesign` conserving `100%` fabric mass without importing `SEED_GALLERY` into the synchronous first-paint bundle.
+- **Proof**: Verified across 190-run generative `fast-check` suites (plus `I-44`/`I-52` static import-closure checks) in `I-78`. $\blacksquare$
+
+### Invariant I-79 — Total Backup Payload Sanitizer (`Bug B90` / `C75`), `CapsuleWardrobeModal` Profile Sync (`Bug B88` / `C73`) & WhatsApp Listing / Capsule Menu Conservation
+- **Statement**:
+  1. For any untrusted JSON value $X \in \text{JSON}$ (including `NaN`/`Infinity`/out-of-range heights, invalid enums, and non-string array entries), `sanitizeUserBackupPayload(X, P_0)` terminates without throwing and ensures $P.\text{heightCm} \in [145, 205] \cap \mathbb{Z}$, valid `(unit, build, fitPref, usualSize)` enums, unique non-empty `likes`, and deduplicated valid `userDesigns`.
+  2. `buildGarmentCareAndListingKit` and `buildCapsuleLookbookShareBrief` losslessly embed complete garment/capsule copy and permalinks into `https://wa.me/?text=...`, `ArchiveView` localizes untouched default `capsuleTitle` across `en | es | zh`, and `CapsuleWardrobeModal` opened with `initialSpec = null` adopts `fitProfile.heightCm` & `fitProfile.build` (`Bug B88`).
+- **Proof**: Verified across 120-run adversarial `fc.anything()` fuzzing and trilingual `renderToStaticMarkup` assertions in `I-79`. $\blacksquare$
+
+### Invariant I-80 — Upper-Body (`blazer` / `top`) Overhang Tailoring Detection & Exact Golden-Target Alteration Convergence (`Bug B93` / `C78`)
+- **Statement**: For upper-body categories $c \in \{\text{'blazer'}, \text{'top'}\}$ with golden length $L_g = \text{round}(0.815\,h \cdot \rho_c)$ ($\rho_{\text{blazer}} = 0.51,\, \rho_{\text{top}} = 0.42$):
+  1. Adding the monotonically non-decreasing overhang penalty $\min(34, \text{round}((L - L_g - 5)\cdot 2.6))$ for $L > L_g + 5$ preserves strict global unimodality around $L_g$ (`I-33`) while ensuring every overhang $L - L_g \ge 10\text{ cm}$ triggers `decision ∈ {'tailor', 'skip'}` (`decision !== 'buy'`, eliminating the `Bug B93` false `"Buy Confidently"` plateau on `76–98 cm` blazers on petite frames).
+  2. Whenever `decision !== 'buy'`, `!cannotCloseContour`, and $L - L_g \ge 4\text{ cm}$, $\text{alterationDeltaCm} = -(L - L_g)$ so $L + \text{alterationDeltaCm} = L_g$ identically, matching `evaluateAlterationFeasibility(c, L, L_g)` 1-for-1 in `StoreFitVerdictModal`.
+- **Proof**: Verified across 120-run generative `fast-check` assertions (alongside 200-run `I-33` unimodality) and SSR `StoreFitVerdictModal` regression checks in `I-80`. $\blacksquare$

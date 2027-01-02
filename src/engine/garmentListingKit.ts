@@ -39,6 +39,7 @@ export interface GarmentCareAndListingKit {
   lookUrl: string;
   buyerFitCheckUrl: string;
   marketplaceListingCopy: string;
+  whatsappListingUrl: string;
   aiCampaignBrief: string;
 }
 
@@ -373,6 +374,8 @@ export function buildGarmentCareAndListingKit(
     ].join('\n'),
   });
 
+  const whatsappListingUrl = `https://wa.me/?text=${encodeURIComponent(marketplaceListingCopy)}`;
+
   return {
     care,
     sizeMatrix,
@@ -380,6 +383,62 @@ export function buildGarmentCareAndListingKit(
     lookUrl,
     buyerFitCheckUrl,
     marketplaceListingCopy,
+    whatsappListingUrl,
     aiCampaignBrief,
+  };
+}
+
+export interface CapsuleLookbookShareBrief {
+  briefText: string;
+  whatsappUrl: string;
+}
+
+/**
+ * Formats a curated `1..6` piece Capsule Collection (`ArchiveView`) into a clickable, ready-to-share
+ * WhatsApp / WeChat / IG / AI Stylist Lookbook Menu preserving every garment's live permalink ($0 tokens).
+ */
+export function buildCapsuleLookbookShareBrief(opts: {
+  title: string;
+  looks: readonly FashionDesign[];
+  cohesionScore: number;
+  seasonVerdict: string;
+  locale: Locale;
+  siteOrigin?: string;
+}): CapsuleLookbookShareBrief {
+  const cleanOrigin = (opts.siteOrigin || 'https://fashiontalk.app').replace(/\/+$/, '');
+  const cleanTitle = (opts.title || '').trim() || 'Fashion Talk Capsule';
+  const boundedLooks = opts.looks.slice(0, 6);
+  const pieceLines = boundedLooks.map((look, idx) => {
+    const localized = getLocalizedTitle(look, opts.locale);
+    const gsm = look.dna.fabrics[0]?.weightGsm ?? 220;
+    const slug = look.slug || look.id;
+    const link = look.slug ? `${cleanOrigin}/look/${encodeURIComponent(slug)}` : `${cleanOrigin}/`;
+    return `${idx + 1}. ${localized} (${look.authorHandle} · ${gsm}gsm) → ${link}`;
+  });
+
+  const briefText = pick(opts.locale, {
+    en: [
+      `✦ ${cleanTitle}`,
+      `${opts.cohesionScore}% Palette & Weight Cohesion · ${opts.seasonVerdict}`,
+      ...pieceLines,
+      `Check your 150–190cm height fit on any piece → ${cleanOrigin}/fit`,
+    ].join('\n'),
+    es: [
+      `✦ ${cleanTitle}`,
+      `${opts.cohesionScore}% Cohesión de Colección · ${opts.seasonVerdict}`,
+      ...pieceLines,
+      `Verifica el largo en tu estatura (150–190cm) → ${cleanOrigin}/fit`,
+    ].join('\n'),
+    zh: [
+      `✦ ${cleanTitle}`,
+      `${opts.cohesionScore}% 系列色彩与克重和谐度 · ${opts.seasonVerdict}`,
+      ...pieceLines,
+      `点开任意单品即可按 150–190cm 身高实测衣长 👉 ${cleanOrigin}/fit`,
+    ].join('\n'),
+  });
+
+  return {
+    briefText,
+    whatsappUrl: `https://wa.me/?text=${encodeURIComponent(briefText)}`,
   };
 }
