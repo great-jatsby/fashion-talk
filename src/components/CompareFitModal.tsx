@@ -5,6 +5,7 @@ import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import { evaluateGarmentFit, formatBuildLabel, formatHeight } from '../engine/fitPhysics';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { FashionDesign, Locale, UserFitProfile } from '../types/fashion';
 
 interface CompareFitModalProps {
@@ -38,14 +39,7 @@ export const CompareFitModal: React.FC<CompareFitModalProps> = ({
     }
   }, [primaryLook.id, candidates, secondaryId]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { ENV_CONFIG } from '../config/creator';
 import { isConvexEnabled } from '../engine/convexBridge';
+import { copyTextSafe } from '../engine/nativeShare';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
 import { BackdropMood, FashionDesign, Locale } from '../types/fashion';
 
@@ -77,12 +78,9 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
   const handleCopyUrl = async () => {
     if (!publishedResult) return;
-    try {
-      await navigator.clipboard.writeText(publishedResult.shareUrl);
+    if (await copyTextSafe(publishedResult.shareUrl)) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // ignore
     }
   };
 

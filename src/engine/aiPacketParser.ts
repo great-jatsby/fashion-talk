@@ -11,19 +11,16 @@ import {
   SleeveStyle,
 } from '../types/fashion';
 import { buildImagePromptFromDNA, createBlankDNA, parseVoiceDesign } from './fashionNlu';
-import { computeGarmentDiff, GarmentDiffEntry } from './garmentDiff';
+import { ensureDensePaletteTriad } from './garmentDiff';
 import { decodeDesignFromInput } from './shareCodec';
 
-export { computeGarmentDiff };
-export type { GarmentDiffEntry };
-
-export interface ParsedAiPacketResult {
+interface ParsedAiPacketResult {
   design: FashionDesign;
   sourceKind: 'garment_dna_json' | 'share_link' | 'ai_prose';
   extractedSummary: string[];
 }
 
-export interface AiDemoPacket {
+interface AiDemoPacket {
   id: string;
   agentLabel: string;
   title: string;
@@ -193,7 +190,9 @@ export function parseAiPacketToDesign(
   const obj = extractJsonBlock(clean);
   if (obj && (obj.dna || obj.category || obj.titleEn)) {
     const base = createBlankDNA();
-    const rawDna = (obj.dna && typeof obj.dna === 'object' ? obj.dna : obj) as Record<string, unknown>;
+    const rawDna = (
+      obj.dna && typeof obj.dna === 'object' && !Array.isArray(obj.dna) ? obj.dna : obj
+    ) as Record<string, unknown>;
 
     const category = VALID_CATEGORIES.has(rawDna.category as GarmentCategory)
       ? (rawDna.category as GarmentCategory)
@@ -221,19 +220,22 @@ export function parseAiPacketToDesign(
       : [];
     const palette =
       validPaletteItems.length > 0
-        ? validPaletteItems.slice(0, 3).map((sw, idx) => ({
-            name: String(sw.name || sw.nameEn || `Color ${idx + 1}`),
-            nameEn: String(sw.nameEn || sw.name || `Color ${idx + 1}`),
-            hex:
-              typeof sw.hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(sw.hex)
-                ? sw.hex.toUpperCase()
-                : base.palette[idx]?.hex || '#1E3A3A',
-            role: (idx === 0 ? 'primary' : idx === 1 ? 'secondary' : 'accent') as
-              | 'primary'
-              | 'secondary'
-              | 'accent',
-          }))
-        : base.palette;
+        ? ensureDensePaletteTriad(
+            validPaletteItems.slice(0, 3).map((sw, idx) => ({
+              name: String(sw.name || sw.nameEn || `Color ${idx + 1}`),
+              nameEn: String(sw.nameEn || sw.name || `Color ${idx + 1}`),
+              hex:
+                typeof sw.hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(sw.hex)
+                  ? sw.hex.toUpperCase()
+                  : base.palette[idx]?.hex || '#1E3A3A',
+              role: (idx === 0 ? 'primary' : idx === 1 ? 'secondary' : 'accent') as
+                | 'primary'
+                | 'secondary'
+                | 'accent',
+            })),
+            base.palette,
+          )
+        : ensureDensePaletteTriad(base.palette);
 
     const validFabricItems = Array.isArray(rawDna.fabrics)
       ? rawDna.fabrics.filter(
@@ -368,12 +370,19 @@ export function parseAiPacketToDesign(
   const parsed = parseVoiceDesign(clean, null, locale);
 
   if (hexMatches.length > 0) {
-    parsed.dna.palette = hexMatches.map((hex, idx) => ({
-      name: parsed.dna.palette[idx]?.name || `AI 色卡 ${idx + 1}`,
-      nameEn: parsed.dna.palette[idx]?.nameEn || `AI Swatch ${idx + 1}`,
-      hex: hex.toUpperCase(),
-      role: idx === 0 ? 'primary' : idx === 1 ? 'secondary' : 'accent',
-    }));
+    parsed.dna.palette = ensureDensePaletteTriad(
+      hexMatches.map((hex, idx) => {
+        const up = hex.toUpperCase();
+        const sameAsPreset = parsed.dna.palette[idx]?.hex?.toUpperCase() === up;
+        return {
+          name: sameAsPreset ? parsed.dna.palette[idx].name : `AI 色卡 ${up}`,
+          nameEn: sameAsPreset ? parsed.dna.palette[idx].nameEn : `AI Swatch ${up}`,
+          hex: up,
+          role: idx === 0 ? 'primary' : idx === 1 ? 'secondary' : 'accent',
+        };
+      }),
+      parsed.dna.palette,
+    );
   }
 
   const resolvedTitleEn = titleMatch ? titleMatch[1].trim().slice(0, 72) : parsed.titleEn;

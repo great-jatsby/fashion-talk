@@ -4,7 +4,6 @@ import {
   Camera,
   Check,
   Loader2,
-  Mic,
   RotateCcw,
   Scissors,
   Sparkles,
@@ -13,9 +12,9 @@ import {
   X,
 } from 'lucide-react';
 import { pick } from '../data/i18n';
-import { QUICK_VOICE_IDEAS } from '../data/seedGallery';
 import { removeGarmentBackgroundClientSide } from '../engine/garmentCutout';
 import { optimizeStudioPhotoFile, OptimizedStudioPhoto } from '../engine/imageOptimizer';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { ColorSwatch, GarmentCategory, Locale } from '../types/fashion';
 
 export interface PhotoCreationPayload {
@@ -92,11 +91,32 @@ const CHANGE_TARGETS: Array<{
   },
 ];
 
+const ZERO_TYPING_FABRICS = [
+  { id: 'linen', en: 'Washed Belgian Linen', es: 'Lino Belga Lavado', zh: '水洗比利时亚麻' },
+  { id: 'silk', en: 'Mulberry Silk', es: 'Seda Morera', zh: '重磅桑蚕真丝' },
+  { id: 'wool', en: 'Double-Faced Wool', es: 'Lana Doble Faz', zh: '双面美利奴羊毛呢' },
+  { id: 'organza', en: 'Sheer Silk Organza', es: 'Organza de Seda', zh: '透光真丝欧根纱' },
+  { id: 'leather', en: 'Soft Botanical Leather', es: 'Piel Botánica Suave', zh: '植物鞣软皮' },
+] as const;
+
+const ZERO_TYPING_DETAILS = [
+  { id: 'mandarin', en: 'Song Mandarin Collar', es: 'Cuello Mao', zh: '宋代克制立领' },
+  { id: 'belt', en: 'Sculpted Waist Belt', es: 'Cinturón Esculpido', zh: '立体收腰长腰带' },
+  { id: 'petite', en: 'Petite -6cm Clean Midi', es: 'Midi Petite -6cm', zh: '小个子 -6cm 利落中长' },
+  { id: 'pleats', en: 'Origami Micro-Pleats', es: 'Micro-Plisado Origami', zh: '手工建筑折纸压褶' },
+] as const;
+
+const ZERO_TYPING_TONES = [
+  { id: 'bone', hex: '#EAE5DC', en: 'Raw Bone-White', es: 'Blanco Hueso', zh: '原色骨白' },
+  { id: 'ink', hex: '#1C1C1E', en: 'Obsidian Ink', es: 'Tinta Obsidiana', zh: '曜石墨黑' },
+  { id: 'vermilion', hex: '#B54332', en: 'Vermilion Clay', es: 'Arcilla Bermellón', zh: '朱砂陶红' },
+  { id: 'moss', hex: '#555E4A', en: 'Botanical Moss', es: 'Musgo Botánico', zh: '植物苔绿' },
+] as const;
+
 /**
  * V2.0 Human-First Creation Entry (+ New Design):
  * - Tab 1: Start from any photo -> auto-extracts 3 real color swatches in <40ms + 1-click On-Device 2D Studio Cutout ($0 API cost!)
- * - Tab 2: Describe from scratch (speak/type or tap an editorial starter).
- * - Theme-aware across Neutral Museum Stone, Curator Darkroom, and Warm Daylight Paper.
+ * - Tab 2: Zero-Typing Chip Builder (tap silhouette + fabric + detail + color -> instant garment spec without typing!).
  */
 export const NewDesignModal: React.FC<NewDesignModalProps> = ({
   open,
@@ -112,17 +132,19 @@ export const NewDesignModal: React.FC<NewDesignModalProps> = ({
   const [cuttingOut, setCuttingOut] = useState(false);
   const [optimizing, setOptimizing] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const [category, setCategory] = useState<GarmentCategory>('coat');
+  const [category, setCategory] = useState<GarmentCategory>('trench');
   const [focusZone, setFocusZone] = useState<'collar' | 'fabric' | 'cut' | 'length'>('fabric');
   const [photoNote, setPhotoNote] = useState('');
+  const [chipFabric, setChipFabric] = useState<string>('linen');
+  const [chipDetail, setChipDetail] = useState<string>('mandarin');
+  const [chipTone, setChipTone] = useState<string>('bone');
   const [scratchBrief, setScratchBrief] = useState('');
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  useEscapeKey(open, onClose);
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
     const onPaste = (e: ClipboardEvent) => {
       if (tab !== 'photo') return;
       const items = e.clipboardData?.items;
@@ -137,13 +159,11 @@ export const NewDesignModal: React.FC<NewDesignModalProps> = ({
         }
       }
     };
-    window.addEventListener('keydown', onKey);
     window.addEventListener('paste', onPaste);
     return () => {
-      window.removeEventListener('keydown', onKey);
       window.removeEventListener('paste', onPaste);
     };
-  }, [open, tab, onClose]);
+  }, [open, tab]);
 
   const processFile = async (file: File) => {
     setOptimizing(true);
@@ -193,7 +213,6 @@ export const NewDesignModal: React.FC<NewDesignModalProps> = ({
 
   if (!open) return null;
 
-  const ideas = QUICK_VOICE_IDEAS[locale] ?? QUICK_VOICE_IDEAS.en;
   const activeTarget = CHANGE_TARGETS.find((t) => t.id === focusZone) ?? CHANGE_TARGETS[0];
   const displayPhotoUrl = cutoutUrl || photo?.dataUrl || '';
 
@@ -300,12 +319,12 @@ export const NewDesignModal: React.FC<NewDesignModalProps> = ({
                 tab === 'brief' ? 'ft-pill-active' : 'ft-secondary hover:text-[var(--ink)]'
               }`}
             >
-              <Mic className="w-3.5 h-3.5" />
+              <Sparkles className="w-3.5 h-3.5" />
               <span>
                 {pick(locale, {
-                  en: 'Describe from Scratch',
-                  es: 'Describir desde Cero',
-                  zh: '一句话从零创作',
+                  en: 'Tap Chips (No Typing)',
+                  es: 'Elegir Etiquetas (Sin Escribir)',
+                  zh: '点选标签免打字设计',
                 })}
               </span>
             </button>
@@ -319,6 +338,16 @@ export const NewDesignModal: React.FC<NewDesignModalProps> = ({
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const f = e.dataTransfer.files?.[0];
+                  if (f && f.type.startsWith('image/')) void processFile(f);
+                }}
                 className="w-full rounded-2xl border-2 border-dashed border-[var(--whisper-line)] hover:border-[var(--signal-vermilion)] ft-card px-6 py-10 flex flex-col items-center justify-center gap-3 text-center transition-colors cursor-pointer"
               >
                 {optimizing ? (
@@ -528,49 +557,119 @@ export const NewDesignModal: React.FC<NewDesignModalProps> = ({
             </button>
           </div>
         ) : (
-          /* TAB 2: DESCRIBE FROM SCRATCH */
-          <div className="p-6 space-y-5">
-            <textarea
-              rows={3}
-              value={scratchBrief}
-              onChange={(e) => setScratchBrief(e.target.value)}
-              placeholder={pick(locale, {
-                en: 'Describe your garment idea — e.g. “Sculpted bone-white washed linen blazer with concealed closure and slightly cropped hem”',
-                es: 'Describe tu idea — ej. «Blazer de lino lavado blanco hueso con cierre oculto y corte ligeramente corto»',
-                zh: '描述你想做的衣服——例如：“骨白色水洗亚麻收腰西装，隐形暗扣，微微高腰短款比例”',
-              })}
-              className="w-full resize-none rounded-2xl ft-card px-4 py-3 text-sm placeholder:text-[var(--ink-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--pill-active-ring)] leading-relaxed"
-            />
-
-            <div className="space-y-2">
-              <p className="text-[11px] font-medium uppercase tracking-wider ft-muted inline-flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[var(--signal-vermilion)]" />
-                <span>
-                  {pick(locale, {
-                    en: 'Or tap an editorial starting point',
-                    es: 'O empieza desde una idea',
-                    zh: '或点选一条灵感直接开局',
-                  })}
-                </span>
-              </p>
-              <div className="flex flex-col gap-1.5">
-                {ideas.slice(0, 3).map((idea, idx) => (
+          /* TAB 2: ZERO-TYPING VISUAL CHIP BUILDER (+ OPTIONAL CUSTOM WORDS) */
+          <div className="p-6 space-y-4">
+            {/* 1. Garment Silhouette */}
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium ft-secondary block">
+                {pick(locale, { en: '1. Tap Piece Type:', es: '1. Tipo de Prenda:', zh: '1. 点选品类：' })}
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {GARMENT_TYPES.map((g) => (
                   <button
-                    key={idx}
+                    key={g.id}
                     type="button"
-                    onClick={() => void handleSubmitBrief(idea)}
-                    className="text-left px-3.5 py-2.5 rounded-xl ft-pill text-xs cursor-pointer"
+                    onClick={() => setCategory(g.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs cursor-pointer ${
+                      category === g.id ? 'ft-btn-primary font-medium' : 'ft-pill'
+                    }`}
                   >
-                    “{idea}”
+                    {pick(locale, { en: g.en, es: g.es, zh: g.zh })}
                   </button>
                 ))}
               </div>
             </div>
 
+            {/* 2. Fabric & Color Tone */}
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium ft-secondary block">
+                {pick(locale, { en: '2. Tap Fabric & Color:', es: '2. Tejido y Color:', zh: '2. 点选面料与主色：' })}
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {ZERO_TYPING_FABRICS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setChipFabric(f.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs cursor-pointer ${
+                      chipFabric === f.id ? 'ft-pill-active font-medium' : 'ft-pill'
+                    }`}
+                  >
+                    {pick(locale, { en: f.en, es: f.es, zh: f.zh })}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {ZERO_TYPING_TONES.map((tItem) => (
+                  <button
+                    key={tItem.id}
+                    type="button"
+                    onClick={() => setChipTone(tItem.id)}
+                    className={`px-2.5 py-1 rounded-full text-[11.5px] inline-flex items-center gap-1.5 cursor-pointer ${
+                      chipTone === tItem.id ? 'ft-pill-active font-medium' : 'ft-pill'
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full ring-1 ring-black/20"
+                      style={{ backgroundColor: tItem.hex }}
+                    />
+                    <span>{pick(locale, { en: tItem.en, es: tItem.es, zh: tItem.zh })}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 3. Signature Cut Detail */}
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium ft-secondary block">
+                {pick(locale, { en: '3. Tap Signature Detail:', es: '3. Detalle Clave:', zh: '3. 点选剪裁亮点：' })}
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {ZERO_TYPING_DETAILS.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => setChipDetail(d.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs cursor-pointer ${
+                      chipDetail === d.id ? 'ft-pill-active font-medium' : 'ft-pill'
+                    }`}
+                  >
+                    {pick(locale, { en: d.en, es: d.es, zh: d.zh })}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Optional extra words (never required!) */}
+            <input
+              type="text"
+              value={scratchBrief}
+              onChange={(e) => setScratchBrief(e.target.value)}
+              placeholder={pick(locale, {
+                en: 'Optional: add your own note (not required — chips above already work!)…',
+                es: 'Opcional: añade una nota extra (no es necesario escribir)…',
+                zh: '选填：补充一句个人想法（不填也可直接点下方按钮生成！）…',
+              })}
+              className="w-full rounded-2xl ft-card px-4 py-2.5 text-xs placeholder:text-[var(--ink-muted)] focus:outline-none"
+            />
+
             <button
               type="button"
-              disabled={!scratchBrief.trim() || isGenerating}
-              onClick={() => void handleSubmitBrief()}
+              disabled={isGenerating}
+              onClick={() => {
+                const gObj = GARMENT_TYPES.find((g) => g.id === category) ?? GARMENT_TYPES[0];
+                const fObj = ZERO_TYPING_FABRICS.find((f) => f.id === chipFabric) ?? ZERO_TYPING_FABRICS[0];
+                const dObj = ZERO_TYPING_DETAILS.find((d) => d.id === chipDetail) ?? ZERO_TYPING_DETAILS[0];
+                const tObj = ZERO_TYPING_TONES.find((tItem) => tItem.id === chipTone) ?? ZERO_TYPING_TONES[0];
+                const composed =
+                  scratchBrief.trim() ||
+                  pick(locale, {
+                    en: `${tObj.en} (${tObj.hex}) ${fObj.en} ${gObj.en} featuring ${dObj.en}`,
+                    es: `${gObj.es} en ${fObj.es} color ${tObj.es} (${tObj.hex}) con ${dObj.es}`,
+                    zh: `${tObj.zh}（${tObj.hex}）${fObj.zh}${gObj.zh}，采用${dObj.zh}设计`,
+                  });
+                void handleSubmitBrief(composed);
+              }}
               className="w-full py-3 rounded-full ft-btn-primary disabled:opacity-35 text-sm font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               {isGenerating ? (
@@ -580,9 +679,9 @@ export const NewDesignModal: React.FC<NewDesignModalProps> = ({
               )}
               <span>
                 {pick(locale, {
-                  en: 'Generate Design & Open Studio',
-                  es: 'Crear Diseño y Abrir Estudio',
-                  zh: '生成设计并进入工作台',
+                  en: 'Create Design, Cut-Sheet & .DXF →',
+                  es: 'Crear Diseño, Tabla XS–XL y .DXF →',
+                  zh: '一键生成设计、尺寸表与 1:1 纸样 →',
                 })}
               </span>
             </button>

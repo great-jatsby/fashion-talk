@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Building2,
@@ -28,10 +28,12 @@ import {
   exportCutSheetMarkdown,
   GradedSize,
 } from '../engine/cutSheetEngine';
+import { copyTextSafe, triggerBlobDownload } from '../engine/nativeShare';
 import {
   buildCombinedTechFlatSvg,
   buildGarmentPatternDxf,
 } from '../engine/dxfPatternExporter';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { formatHemBlockLabel } from '../engine/microBatchEngine';
 import { buildAgentSpecJson } from '../engine/shareCodec';
 import { FashionDesign, HemBlockCode, Locale } from '../types/fashion';
@@ -69,14 +71,7 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
     [design, targetMoq, locale],
   );
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 
@@ -84,8 +79,7 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
 
   const handleCopyMarkdown = async () => {
     const md = exportCutSheetMarkdown(design, sheet, locale);
-    try {
-      await navigator.clipboard.writeText(md);
+    if (await copyTextSafe(md)) {
       setCopiedKey('md');
       setTimeout(() => setCopiedKey(null), 1800);
       onNotify(
@@ -95,15 +89,14 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
           zh: '制版生产工艺单（Markdown）已复制，可直接发给打版师。',
         }),
       );
-    } catch {
+    } else {
       onNotify('Copy failed');
     }
   };
 
   const handleCopyJson = async () => {
     const json = buildAgentSpecJson(design);
-    try {
-      await navigator.clipboard.writeText(json);
+    if (await copyTextSafe(json)) {
       setCopiedKey('json');
       setTimeout(() => setCopiedKey(null), 1800);
       onNotify(
@@ -113,15 +106,14 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
           zh: '结构化服装 DNA JSON 已复制，可直接发给你的个人 AI。',
         }),
       );
-    } catch {
+    } else {
       onNotify('Copy failed');
     }
   };
 
   const handleCopyRfq = async (room: VerifiedSampleRoom) => {
     const rfq = buildSampleRoomRfqBrief(design, sheet, room, targetMoq, locale);
-    try {
-      await navigator.clipboard.writeText(rfq);
+    if (await copyTextSafe(rfq)) {
       setCopiedKey(room.id);
       setTimeout(() => setCopiedKey(null), 1800);
       onNotify(
@@ -131,7 +123,7 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
           zh: `已生成并复制发往「${room.cityZh}」的小单打版询价单（含 XS–XL 推码尺寸与单耗）！`,
         }),
       );
-    } catch {
+    } else {
       onNotify('Copy failed');
     }
   };
@@ -146,15 +138,7 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
       hemBlock: cadHemBlock,
       seamAllowanceCm: 1.5,
     });
-    const blob = new Blob([summary.dxfContent], { type: 'application/dxf;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = summary.fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(summary.dxfContent, 'application/dxf;charset=utf-8', summary.fileName);
     onNotify(
       pick(locale, {
         en: `Downloaded 1:1 cm CAD Pattern (${summary.fileName}) for CLO3D / Gerber / Illustrator!`,
@@ -166,16 +150,8 @@ export const CutSheetModal: React.FC<CutSheetModalProps> = ({
 
   const handleDownloadVectorSvg = () => {
     const svg = buildCombinedTechFlatSvg(design);
-    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
     const slugBase = (design.slug || design.issueCode).toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${slugBase}-tech-flats.svg`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(svg, 'image/svg+xml;charset=utf-8', `${slugBase}-tech-flats.svg`);
     onNotify(
       pick(locale, {
         en: 'Vector Front + Back Tech Flats (.SVG) downloaded!',

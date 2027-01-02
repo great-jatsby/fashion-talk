@@ -1,5 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { LivingStage } from './components/LivingStage';
 import { ActiveSubSpaceIndicator, MinimalHeader, PrimaryView } from './components/MinimalHeader';
 import { MobileBottomDock } from './components/MobileBottomDock';
 import {
@@ -8,38 +7,33 @@ import {
 } from './engine/viewTransition';
 import type { SupportModalFocus } from './components/SupportProjectModal';
 import { pick, t } from './data/i18n';
-import { getLocalizedTitle } from './data/lookLocalization';
-import { SEED_GALLERY } from './data/seedGallery';
 import {
-  deleteDesignInConvex,
   fetchAuthSession,
   fetchDesignBySlug,
   isConvexEnabled,
-  logoutSessionInConvex,
-  publishDesignToConvex,
   subscribeDesignersDirectory,
   subscribePublicShowcase,
-  toggleLikeInConvex,
-} from './engine/convexBridge';
+} from './engine/convexCore';
 import type { PhotoCreationPayload } from './components/NewDesignModal';
-import { DEFAULT_FIT_PROFILE, evaluateGarmentFit, FitEvaluationResult } from './engine/fitPhysics';
+import { DEFAULT_FIT_PROFILE } from './engine/fitDefaults';
+import type { FitEvaluationResult } from './engine/fitPhysics';
+import type { StudioCardPreviewDraft } from './engine/cardPreviewCodec';
 import {
-  buildShareUrl,
-  decodeDesignFromInput,
-  extractLookSlugFromInput,
-} from './engine/shareCodec';
-import {
-  decodeCardPreviewToken,
-  encodeCardPreviewToken,
-  StudioCardPreviewDraft,
-} from './engine/cardPreviewCodec';
+  BestieDuelSpec,
+  CapsuleSpec,
+  parseCapsuleSpecFromSearch,
+  parseDuelSpecFromSearch,
+  parseFitPassportFromSearch,
+  parseStoreFitSpecFromSearch,
+  StoreFitSpec,
+} from './engine/urlSpecCodecs';
 import {
   QuickstartTab,
   resolveDocumentTitle,
   resolveFaultTolerantRoute,
 } from './engine/routeResolver';
 import { schedulePostLcpIdlePrefetch } from './engine/instantPrefetch';
-import type { StoreFitSpec } from './engine/storeFitVerdictEngine';
+import { copyTextSafe } from './engine/nativeShare';
 import { safeSaveDesignsToLocalStorage } from './engine/clientStorageGuard';
 import {
   readSwrDesigners,
@@ -58,7 +52,10 @@ import {
   UserFitProfile,
 } from './types/fashion';
 
-// Code-split secondary views & heavy overlays so initial first-paint JS stays ultra-lean!
+// Code-split primary views & overlays so non-Explore routes (/embed/*, /@handle, /studios) boot ultra-lean!
+const LivingStage = lazy(() =>
+  import('./components/LivingStage').then((m) => ({ default: m.LivingStage })),
+);
 const AgentDrawer = lazy(() =>
   import('./components/AgentDrawer').then((m) => ({ default: m.AgentDrawer })),
 );
@@ -82,9 +79,6 @@ const DesignersDirectory = lazy(() =>
 );
 const EmbedFitWidgetView = lazy(() =>
   import('./components/EmbedFitWidgetView').then((m) => ({ default: m.EmbedFitWidgetView })),
-);
-const LookDetailDrawer = lazy(() =>
-  import('./components/LookDetailDrawer').then((m) => ({ default: m.LookDetailDrawer })),
 );
 const PosterModal = lazy(() =>
   import('./components/PosterModal').then((m) => ({ default: m.PosterModal })),
@@ -115,9 +109,41 @@ const StoreFitVerdictModal = lazy(() =>
     default: m.StoreFitVerdictModal,
   })),
 );
+const CapsuleWardrobeModal = lazy(() =>
+  import('./components/CapsuleWardrobeModal').then((m) => ({
+    default: m.CapsuleWardrobeModal,
+  })),
+);
+const BestieDuelModal = lazy(() =>
+  import('./components/BestieDuelModal').then((m) => ({
+    default: m.BestieDuelModal,
+  })),
+);
 const QuickLaunchModal = lazy(() =>
   import('./components/QuickLaunchModal').then((m) => ({ default: m.QuickLaunchModal })),
 );
+
+let cachedSeedGallery: FashionDesign[] | null = null;
+let seedGalleryPromise: Promise<FashionDesign[]> | null = null;
+function loadSeedGalleryAsync(): Promise<FashionDesign[]> {
+  if (cachedSeedGallery) return Promise.resolve(cachedSeedGallery);
+  if (!seedGalleryPromise) {
+    seedGalleryPromise = import('./data/seedGallery')
+      .then((m) => {
+        cachedSeedGallery = m.SEED_GALLERY;
+        return m.SEED_GALLERY;
+      })
+      .catch(() => {
+        seedGalleryPromise = null;
+        return [];
+      });
+  }
+  return seedGalleryPromise;
+}
+
+if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/embed/')) {
+  void loadSeedGalleryAsync();
+}
 
 const INITIAL_BYOK_CONFIG: BYOKConfig = {
   provider: 'local',
@@ -149,18 +175,6 @@ function loadStoredJson<T>(key: string, fallback: T): T {
   } catch {
     return fallback;
   }
-}
-
-function getNextIssueCode(designs: FashionDesign[]): string {
-  let maxNum = 100;
-  for (const d of designs) {
-    const match = /^FT-(\d+)$/i.exec(d.issueCode || '');
-    if (match) {
-      const n = Number(match[1]);
-      if (Number.isFinite(n) && n > maxNum) maxNum = n;
-    }
-  }
-  return `FT-${String(maxNum + 1).padStart(3, '0')}`;
 }
 
 function readSubdomainMeta(): string | null {
@@ -219,9 +233,20 @@ export function App() {
   const [incomingTwinFriendSpec, setIncomingTwinFriendSpec] = useState(
     initialRoute.kind === 'twin' ? initialRoute.friendSpec ?? null : null,
   );
-  const [storeFitOpen, setStoreFitOpen] = useState(initialRoute.kind === 'store-fit');
+  const [storeFitOpen, setStoreFitOpen] = useState(
+    initialRoute.kind === 'store-fit' || initialQueryParams.tool === 'fit-calc',
+  );
   const [incomingStoreFitSpec, setIncomingStoreFitSpec] = useState<StoreFitSpec | null>(
     initialRoute.kind === 'store-fit' ? initialRoute.spec ?? null : null,
+  );
+  const [incomingStoreFitRawText, setIncomingStoreFitRawText] = useState<string | null>(null);
+  const [capsuleOpen, setCapsuleOpen] = useState(initialRoute.kind === 'capsule');
+  const [incomingCapsuleSpec, setIncomingCapsuleSpec] = useState<CapsuleSpec | null>(
+    initialRoute.kind === 'capsule' ? initialRoute.spec ?? null : null,
+  );
+  const [duelOpen, setDuelOpen] = useState(initialRoute.kind === 'duel');
+  const [incomingDuelSpec, setIncomingDuelSpec] = useState<BestieDuelSpec | null>(
+    initialRoute.kind === 'duel' ? initialRoute.spec ?? null : null,
   );
   const [quickLaunchOpen, setQuickLaunchOpen] = useState(initialRoute.kind === 'quickstart');
   const [quickLaunchTab, setQuickLaunchTab] = useState<QuickstartTab>(
@@ -230,15 +255,15 @@ export function App() {
   const [quickLaunchLookSlug, setQuickLaunchLookSlug] = useState<string | undefined>(undefined);
   const [directoryTabIntent, setDirectoryTabIntent] = useState<'studios' | 'sample-rooms'>('studios');
   const [activeCardPreviewDraft, setActiveCardPreviewDraft] =
-    useState<StudioCardPreviewDraft | null>(() =>
-      initialRoute.kind === 'designer-card' && initialRoute.previewToken
-        ? decodeCardPreviewToken(initialRoute.previewToken)
-        : null,
-    );
+    useState<StudioCardPreviewDraft | null>(null);
+  const [isHydratingCardPreview, setIsHydratingCardPreview] = useState<boolean>(
+    () =>
+      initialRoute.kind === 'designer-card' &&
+      Boolean(initialRoute.plainCardSearch || initialRoute.previewToken),
+  );
   const [cardMarketingPreviewIntent, setCardMarketingPreviewIntent] = useState<boolean>(
     initialRoute.kind === 'designer-card' ? Boolean(initialRoute.marketingPreview) : false,
   );
-  const [cardStoreKitIntent, setCardStoreKitIntent] = useState(false);
   const [studioHookNonce, setStudioHookNonce] = useState<{
     nonce: number;
     mode: 'inspect' | 'compare' | 'fit' | 'dxf' | 'drag-card';
@@ -249,10 +274,29 @@ export function App() {
       : null,
   );
 
-  const [fitProfile, setFitProfile] = useState<UserFitProfile>(() => ({
+  const [hasSavedFitProfile, setHasSavedFitProfile] = useState<boolean>(() => {
+    try {
+      return typeof localStorage !== 'undefined' && Boolean(localStorage.getItem(STORAGE_KEYS.fitProfile));
+    } catch {
+      return false;
+    }
+  });
+  const [fitProfile, setFitProfileState] = useState<UserFitProfile>(() => ({
     ...DEFAULT_FIT_PROFILE,
     ...loadStoredJson<Partial<UserFitProfile>>(STORAGE_KEYS.fitProfile, {}),
   }));
+  const updateFitProfile = useCallback((next: UserFitProfile | ((prev: UserFitProfile) => UserFitProfile)) => {
+    setHasSavedFitProfile(true);
+    setFitProfileState((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      try {
+        localStorage.setItem(STORAGE_KEYS.fitProfile, JSON.stringify(resolved));
+      } catch {
+        // ignore
+      }
+      return resolved;
+    });
+  }, []);
   const [bespokeTarget, setBespokeTarget] = useState<{
     design: FashionDesign;
     fit: FitEvaluationResult;
@@ -277,6 +321,7 @@ export function App() {
   const [userDesigns, setUserDesigns] = useState<FashionDesign[]>(() =>
     loadStoredJson<FashionDesign[]>(STORAGE_KEYS.userDesigns, []),
   );
+  const [seedDesigns, setSeedDesigns] = useState<FashionDesign[]>(() => cachedSeedGallery ?? []);
   const [cloudDesigns, setCloudDesigns] = useState<FashionDesign[]>(() => readSwrFeed() ?? []);
   const [designers, setDesigners] = useState<DesignerDirectoryEntry[]>(() => readSwrDesigners() ?? []);
   const [likedIds, setLikedIds] = useState<Set<string>>(
@@ -298,9 +343,9 @@ export function App() {
   const [focusLookId, setFocusLookId] = useState<string | null>(() => {
     if (initialRoute.kind === 'look') {
       const localMatch =
-        SEED_GALLERY.find((d) => d.slug === initialRoute.slug) ??
+        (cachedSeedGallery ?? []).find((d) => d.slug === initialRoute.slug) ??
         cloudDesigns.find((d) => d.slug === initialRoute.slug);
-      if (localMatch) return localMatch.slug || localMatch.id;
+      return localMatch ? localMatch.slug || localMatch.id : initialRoute.slug;
     }
     return null;
   });
@@ -309,7 +354,6 @@ export function App() {
   const [isGenerating, setIsGenerating] = useState(false);
 
   // Unified Quiet-Luxury Overlays
-  const [inspectTarget, setInspectTarget] = useState<FashionDesign | null>(null);
   const [publishTarget, setPublishTarget] = useState<FashionDesign | null>(null);
   const [posterTarget, setPosterTarget] = useState<FashionDesign | null>(null);
   const [agentDrawerOpen, setAgentDrawerOpen] = useState(false);
@@ -322,9 +366,17 @@ export function App() {
     }, 3200);
   }, []);
 
-  // Sync <html lang> whenever user switches EN / ES / ZH
+  // Sync <html lang> whenever user switches EN / ES / ZH, and on-demand load CJK webfonts ONLY for 'zh'
   useEffect(() => {
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : locale === 'es' ? 'es' : 'en';
+    if (locale === 'zh' && !document.getElementById('ft-cjk-fonts')) {
+      const link = document.createElement('link');
+      link.id = 'ft-cjk-fonts';
+      link.rel = 'stylesheet';
+      link.href =
+        'https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;600&display=swap';
+      document.head.appendChild(link);
+    }
     try {
       localStorage.setItem(STORAGE_KEYS.locale, JSON.stringify(locale));
     } catch {
@@ -370,14 +422,6 @@ export function App() {
     }
   }, [likedIds]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.fitProfile, JSON.stringify(fitProfile));
-    } catch {
-      // ignore
-    }
-  }, [fitProfile]);
-
   const refreshAuthSession = useCallback(
     async (tokenOverride?: string | null) => {
       const tok = tokenOverride !== undefined ? tokenOverride : sessionToken;
@@ -413,6 +457,19 @@ export function App() {
     }
   }, [sessionToken, refreshAuthSession]);
 
+  // Hydrate parallel seed gallery chunk on mount (card preview tokens/plain URLs hydrate via `applyRoute` below)
+  useEffect(() => {
+    let active = true;
+    if (!embedSlug) {
+      void loadSeedGalleryAsync().then((rows) => {
+        if (active && rows.length > 0) setSeedDesigns(rows);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [embedSlug]);
+
   // Post-LCP speculative idle warmup so route tabs & modals open in <1.5ms (>100x faster than cold chunk fetch)
   useEffect(() => {
     return schedulePostLcpIdlePrefetch();
@@ -435,6 +492,8 @@ export function App() {
         studioIssueCode: isStudioModeActive ? studioLookSummary?.issueCode ?? null : null,
         fitPassportOpen,
         storeFitOpen,
+        capsuleOpen,
+        duelOpen,
       },
       locale,
     );
@@ -447,12 +506,52 @@ export function App() {
     studioLookSummary,
     fitPassportOpen,
     storeFitOpen,
+    capsuleOpen,
+    duelOpen,
     locale,
   ]);
 
-  // Live Convex subscriptions with instant SWR local cache persistence
+  // Live Convex subscriptions with instant SWR local cache persistence.
+  // Deferred until post-LCP idle (~1.1s) on anonymous Explore/tool first paint so the 73 KB Convex WebSocket
+  // SDK & TLS upgrade NEVER compete with hero images or seedGallery during LCP, while activating immediately
+  // whenever entering Studios, a Calling Card, or an authenticated Studio session.
+  const needsImmediateCloudSync =
+    view === 'designers' || view === 'designer-card' || Boolean(sessionToken);
+  const [cloudSyncActivated, setCloudSyncActivated] = useState<boolean>(needsImmediateCloudSync);
+
   useEffect(() => {
-    if (!isConvexEnabled()) return;
+    if (cloudSyncActivated) return;
+    if (needsImmediateCloudSync) {
+      setCloudSyncActivated(true);
+      return;
+    }
+    if (typeof window === 'undefined') return;
+    let idleId: number | null = null;
+    const ric = (
+      window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      }
+    ).requestIdleCallback;
+    const timer = window.setTimeout(() => {
+      if (typeof ric === 'function') {
+        idleId = ric(() => setCloudSyncActivated(true), { timeout: 900 });
+      } else {
+        setCloudSyncActivated(true);
+      }
+    }, 950);
+    return () => {
+      window.clearTimeout(timer);
+      const cic = (window as Window & { cancelIdleCallback?: (id: number) => void })
+        .cancelIdleCallback;
+      if (idleId !== null && typeof cic === 'function') {
+        cic(idleId);
+      }
+    };
+  }, [cloudSyncActivated, needsImmediateCloudSync]);
+
+  useEffect(() => {
+    if (!cloudSyncActivated || !isConvexEnabled()) return;
     const unsubLooks = subscribePublicShowcase('newest', (rows) => {
       setCloudDesigns(rows);
       writeSwrFeed(rows);
@@ -465,56 +564,109 @@ export function App() {
       unsubLooks();
       unsubDesigners();
     };
-  }, []);
+  }, [cloudSyncActivated]);
 
   // Fault-tolerant initial & browser Back/Forward deep-link handler
   useEffect(() => {
     const applyRoute = (route: ReturnType<typeof resolveFaultTolerantRoute>) => {
       if (route.kind === 'look') {
         const slug = route.slug;
-        const localSeed = SEED_GALLERY.find((d) => d.slug === slug);
-        if (localSeed) {
-          setFocusLookId(localSeed.slug || localSeed.id);
-          setView('stage');
-          setRouteRecoveryNotice(null);
-          return;
-        }
-        fetchDesignBySlug(slug).then((res) => {
-          if (res) {
-            setFocusLookId(res.design.slug || res.design.id);
-            setCloudDesigns((prev) =>
-              prev.some((d) => d.id === res.design.id) ? prev : [res.design, ...prev],
-            );
+        void loadSeedGalleryAsync().then((seeds) => {
+          if (seeds.length > 0) setSeedDesigns(seeds);
+          const localSeed = seeds.find((d) => d.slug === slug);
+          if (localSeed) {
+            setFocusLookId(localSeed.slug || localSeed.id);
             setView('stage');
             setRouteRecoveryNotice(null);
-          } else {
-            setFocusLookId(null);
-            setView('stage');
-            setRouteRecoveryNotice(
-              pick(locale, {
-                en: `Piece “${slug}” couldn’t be found or was unpublished — showing active studio pieces below.`,
-                es: `La prenda «${slug}» no se encontró — mostrando piezas disponibles abajo.`,
-                zh: `未找到作品「${slug}」（可能已更名或下架）——已为你展示当前精选作品。`,
-              }),
-            );
-            try {
-              window.history.replaceState({}, '', '/');
-            } catch {
-              // ignore
-            }
+            return;
           }
+          void fetchDesignBySlug(slug).then((res) => {
+            if (res) {
+              setFocusLookId(res.design.slug || res.design.id);
+              setCloudDesigns((prev) =>
+                prev.some((d) => d.id === res.design.id) ? prev : [res.design, ...prev],
+              );
+              setView('stage');
+              setRouteRecoveryNotice(null);
+            } else {
+              setFocusLookId(null);
+              setView('stage');
+              setRouteRecoveryNotice(
+                pick(locale, {
+                  en: `Piece “${slug}” couldn’t be found or was unpublished — showing active studio pieces below.`,
+                  es: `La prenda «${slug}» no se encontró — mostrando piezas disponibles abajo.`,
+                  zh: `未找到作品「${slug}」（可能已更名或下架）——已为你展示当前精选作品。`,
+                }),
+              );
+              try {
+                window.history.replaceState({}, '', '/');
+              } catch {
+                // ignore
+              }
+            }
+          });
         });
         return;
       }
 
       if (route.kind === 'designer-card') {
-        const decodedPreview = route.previewToken
-          ? decodeCardPreviewToken(route.previewToken)
-          : null;
-        setActiveCardPreviewDraft(decodedPreview);
         setCardMarketingPreviewIntent(Boolean(route.marketingPreview));
-        setSelectedDesignerHandle(decodedPreview?.handle || route.handle);
+        setSelectedDesignerHandle(route.handle);
         setView('designer-card');
+        if (route.plainCardSearch) {
+          setIsHydratingCardPreview(true);
+          const rawSearch = route.plainCardSearch;
+          const fallbackHandle = route.handle;
+          void import('./engine/aiUrlBridge')
+            .then(({ parsePlainCardUrlToDraft }) => {
+              const plainDraft = parsePlainCardUrlToDraft(rawSearch, locale, fallbackHandle);
+              setActiveCardPreviewDraft(plainDraft);
+              if (plainDraft?.handle) {
+                setSelectedDesignerHandle(plainDraft.handle);
+              }
+            })
+            .finally(() => {
+              setIsHydratingCardPreview(false);
+            });
+        } else if (route.previewToken) {
+          setIsHydratingCardPreview(true);
+          const rawTok = route.previewToken;
+          void import('./engine/cardPreviewCodec')
+            .then(({ decodeCardPreviewToken }) => {
+              const decodedPreview = decodeCardPreviewToken(rawTok);
+              setActiveCardPreviewDraft(decodedPreview);
+              if (decodedPreview?.handle) {
+                setSelectedDesignerHandle(decodedPreview.handle);
+              }
+            })
+            .finally(() => {
+              setIsHydratingCardPreview(false);
+            });
+        } else {
+          setIsHydratingCardPreview(false);
+          setActiveCardPreviewDraft(null);
+        }
+        return;
+      }
+      if (route.kind === 'ai-design') {
+        const rawSearch = route.search;
+        void import('./engine/aiUrlBridge').then(({ parsePlainDesignUrlToDesign }) => {
+          const built = parsePlainDesignUrlToDesign(rawSearch, locale);
+          if (built) {
+            setActiveDraft(built);
+            setUserDesigns((prev) =>
+              prev.some((d) => d.id === built.id) ? prev : [built, ...prev],
+            );
+            setView('stage');
+            showToast(
+              pick(locale, {
+                en: `Opened “${built.titleEn}” — ready for cut-sheet, .DXF & tweaks!`,
+                es: `Abierto «${built.titleEn}» — listo para tabla XS–XL y patrón .DXF.`,
+                zh: `已生成「${built.title}」——可直接查看尺寸表、导出 1:1 .DXF 纸样或微调`,
+              }),
+            );
+          }
+        });
         return;
       }
       if (route.kind === 'quickstart') {
@@ -552,6 +704,16 @@ export function App() {
         setStoreFitOpen(true);
         return;
       }
+      if (route.kind === 'capsule') {
+        setIncomingCapsuleSpec(route.spec ?? null);
+        setCapsuleOpen(true);
+        return;
+      }
+      if (route.kind === 'duel') {
+        setIncomingDuelSpec(route.spec ?? null);
+        setDuelOpen(true);
+        return;
+      }
       if (route.kind === 'explore') {
         setFocusLookId(null);
         setSelectedDesignerHandle(null);
@@ -560,29 +722,37 @@ export function App() {
       }
     };
 
-    if (initialRoute.kind === 'look') {
+    if (
+      initialRoute.kind === 'look' ||
+      initialRoute.kind === 'ai-design' ||
+      (initialRoute.kind === 'designer-card' &&
+        (initialRoute.previewToken || initialRoute.plainCardSearch))
+    ) {
       applyRoute(initialRoute);
     } else if (window.location.hash.startsWith('#look=')) {
-      const decoded = decodeDesignFromInput(window.location.hash);
-      if (decoded) {
-        setActiveDraft(decoded);
-        setUserDesigns((prev) => [decoded, ...prev]);
-        showToast(
-          pick(locale, {
-            en: `Loaded “${decoded.titleEn}” — ready to iterate!`,
-            es: `Cargado «${decoded.titleEn}» — listo para editar.`,
-            zh: `已载入分享作品「${decoded.title}」，可直接继续改款`,
-          }),
-        );
-      } else {
-        setRouteRecoveryNotice(
-          pick(locale, {
-            en: 'That shared design code was incomplete — showing active gallery pieces below.',
-            es: 'Ese código compartido estaba incompleto — mostrando la galería abajo.',
-            zh: '该分享编码不完整——已为你恢复至精选探索画册。',
-          }),
-        );
-      }
+      const rawHash = window.location.hash;
+      void import('./engine/shareCodec').then(({ decodeDesignFromInput }) => {
+        const decoded = decodeDesignFromInput(rawHash);
+        if (decoded) {
+          setActiveDraft(decoded);
+          setUserDesigns((prev) => [decoded, ...prev]);
+          showToast(
+            pick(locale, {
+              en: `Loaded “${decoded.titleEn}” — ready to iterate!`,
+              es: `Cargado «${decoded.titleEn}» — listo para editar.`,
+              zh: `已载入分享作品「${decoded.title}」，可直接继续改款`,
+            }),
+          );
+        } else {
+          setRouteRecoveryNotice(
+            pick(locale, {
+              en: 'That shared design code was incomplete — showing active gallery pieces below.',
+              es: 'Ese código compartido estaba incompleto — mostrando la galería abajo.',
+              zh: '该分享编码不完整——已为你恢复至精选探索画册。',
+            }),
+          );
+        }
+      });
     }
 
     // Post-Stripe Payment Link Return Notice (?checkout=patron_thanks | studio_pro_welcome | sponsor_received)
@@ -652,8 +822,8 @@ export function App() {
       return [...localOnlyPublished, ...cloudDesigns];
     }
     const publishedUser = userDesigns.filter((d) => d.published);
-    return [...publishedUser, ...SEED_GALLERY];
-  }, [cloudDesigns, userDesigns]);
+    return [...publishedUser, ...seedDesigns];
+  }, [cloudDesigns, userDesigns, seedDesigns]);
 
   const likedDesigns = useMemo(() => {
     return feedLooks.filter((d) => likedIds.has(d.slug || d.id));
@@ -677,7 +847,6 @@ export function App() {
       setActiveCardPreviewDraft(null);
       setCardMarketingPreviewIntent(openStoreKit);
       setSelectedDesignerHandle(clean);
-      setCardStoreKitIntent(openStoreKit);
       setView('designer-card');
     }, 'drill-in');
     try {
@@ -691,22 +860,20 @@ export function App() {
     (draft: StudioCardPreviewDraft, announceCopied = false) => {
       runAtelierViewTransition(() => {
         setActiveCardPreviewDraft(draft);
-        setCardMarketingPreviewIntent(true);
+        setCardMarketingPreviewIntent(false);
         setCardEditIntent(false);
-        setCardStoreKitIntent(false);
         setSelectedDesignerHandle(draft.handle);
         setView('designer-card');
       }, 'drill-in');
-      try {
-        const token = encodeCardPreviewToken(draft);
-        window.history.pushState(
-          {},
-          '',
-          `/preview/@${encodeURIComponent(draft.handle)}?c=${encodeURIComponent(token)}`,
-        );
-      } catch {
-        // ignore
-      }
+      void import('./engine/cardPreviewCodec').then(({ buildCompactCardShareUrl }) => {
+        try {
+          const nextUrl = buildCompactCardShareUrl(draft, window.location.origin, locale);
+          const parsed = new URL(nextUrl);
+          window.history.pushState({}, '', `${parsed.pathname}${parsed.search}`);
+        } catch {
+          // ignore
+        }
+      });
       window.scrollTo({ top: 0, behavior: 'smooth' });
       if (announceCopied) {
         showToast(
@@ -781,136 +948,44 @@ export function App() {
   };
 
   // Core Magic Loop: Talk directly to ANY outfit on the Living Stage!
+  // Heavy draft/photo/publish pipelines live in lazy `./engine/studioActions` off the critical index.js bundle.
   const handleSpeakEdit = useCallback(
     async (utterance: string, baseLook: FashionDesign, isFreshBlank = false) => {
       const nowDate = new Date().toISOString().slice(0, 10);
       const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-      let working: FashionDesign;
-      const nextCode = getNextIssueCode(userDesigns);
-      if (isFreshBlank) {
-        setSourceBeforeRemix(null);
-        const { createBlankDNA } = await import('./engine/fashionNlu');
-        working = {
-          id: `voice-${Date.now()}`,
-          issueCode: nextCode,
-          title: '正在编织灵感…',
-          titleEn: 'Weaving Vision…',
-          voiceQuote: utterance,
-          authorHandle: activeHandle,
-          backdropMood: 'paper',
-          dna: createBlankDNA(),
-          turns: [],
-          versions: [],
-          likes: 1,
-          remixes: 0,
-          createdAt: nowDate,
-          published: false,
-        };
-      } else if (!activeDraft) {
-        setSourceBeforeRemix(structuredClone(baseLook));
-        working = {
-          ...structuredClone(baseLook),
-          id: `remix-${Date.now()}`,
-          slug: undefined,
-          isCloudSynced: false,
-          issueCode: nextCode,
-          authorHandle: activeHandle,
-          remixedFrom: {
-            id: baseLook.id,
-            slug: baseLook.slug,
-            title: baseLook.title,
-            authorHandle: baseLook.authorHandle,
-          },
-          versions: [
-            {
-              version: 1,
-              label: 'Original',
-              title: baseLook.title,
-              titleEn: baseLook.titleEn,
-              whisperNote: baseLook.voiceQuote,
-              promptQuote: baseLook.voiceQuote,
-              dna: structuredClone(baseLook.dna),
-              createdAt: nowTime,
-            },
-          ],
-          createdAt: nowDate,
-          published: false,
-        };
-      } else {
-        working = activeDraft;
+      const { prepareInitialSpeakWorkingDraft, finalizeSpeakEditTurn } = await import(
+        './engine/studioActions'
+      );
+      const { working, optimistic, clonedSourceBeforeRemix } = prepareInitialSpeakWorkingDraft({
+        utterance,
+        baseLook,
+        isFreshBlank,
+        activeDraft,
+        userDesigns,
+        activeHandle,
+        nowDate,
+        nowTime,
+      });
+      if (clonedSourceBeforeRemix !== undefined) {
+        setSourceBeforeRemix(clonedSourceBeforeRemix);
       }
-
-      const userTurn = {
-        id: `u-${Date.now()}`,
-        role: 'user' as const,
-        text: utterance,
-        timestamp: nowTime,
-      };
-
-      const optimistic: FashionDesign = {
-        ...working,
-        voiceQuote: utterance,
-        turns: [...working.turns, userTurn],
-      };
-
       setActiveDraft(optimistic);
       setIsGenerating(true);
 
       try {
-        const { runFashionDirector } = await import('./engine/byokClient');
-        const result = await runFashionDirector(
+        const { finalized, nextVer, fallbackNotice } = await finalizeSpeakEditTurn({
           utterance,
-          isFreshBlank ? null : working.dna,
+          isFreshBlank,
+          working,
+          optimistic,
           config,
           locale,
-        );
-
-        const nextVer = optimistic.versions.length + 1;
-        const directorTurn = {
-          id: `d-${Date.now()}`,
-          role: 'director' as const,
-          text: result.directorReply,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          diffSummary: result.diffSummary,
-          engineUsed: result.engineUsed,
-        };
-
-        const finalized: FashionDesign = {
-          ...optimistic,
-          title: result.title,
-          titleEn: result.titleEn,
-          dna: result.dna,
-          customImageUrl:
-            result.generatedImageUrl ||
-            (optimistic.customImageUrl &&
-            (!optimistic.customImageUrl.startsWith('/looks/') ||
-              result.dna.category === optimistic.dna.category)
-              ? optimistic.customImageUrl
-              : undefined),
-          turns: [...optimistic.turns, directorTurn],
-          versions: [
-            ...optimistic.versions,
-            {
-              version: nextVer,
-              label: `v${nextVer}`,
-              title: result.title,
-              titleEn: result.titleEn,
-              whisperNote: result.directorReply,
-              promptQuote: utterance,
-              dna: result.dna,
-              createdAt: nowTime,
-            },
-          ],
-        };
-
+          nowTime,
+        });
         setActiveDraft(finalized);
         setActiveVersionNum(nextVer);
         upsertUserDesign(finalized);
-
-        if (result.fallbackNotice) {
-          showToast(result.fallbackNotice);
-        }
+        if (fallbackNotice) showToast(fallbackNotice);
       } finally {
         setIsGenerating(false);
       }
@@ -922,94 +997,20 @@ export function App() {
     async (payload: PhotoCreationPayload) => {
       setIsGenerating(true);
       try {
-        const [{ createBlankDNA }, { runFashionDirector }] = await Promise.all([
-          import('./engine/fashionNlu'),
-          import('./engine/byokClient'),
-        ]);
-        const nowIso = new Date().toISOString();
-        const prevIso = new Date(Date.now() - 1000).toISOString();
-        const baseDna = createBlankDNA();
-        baseDna.category = payload.category;
-        if (payload.extractedPalette.length >= 2) {
-          baseDna.palette = payload.extractedPalette;
-        }
-        const primaryColorName =
-          locale === 'zh'
-            ? baseDna.palette[0]?.name || '定制色'
-            : baseDna.palette[0]?.nameEn || 'Studio Tone';
-        const baseLook: FashionDesign = {
-          id: `photo-${Date.now()}`,
-          issueCode: getNextIssueCode([...userDesigns, ...feedLooks]),
-          title: `${primaryColorName} · 原图参考款`,
-          titleEn: `${baseDna.palette[0]?.nameEn || 'Studio'} Reference Piece`,
-          voiceQuote: payload.brief,
-          authorHandle: activeHandle,
-          backdropMood: 'paper',
-          customImageUrl: payload.photoDataUrl,
-          cutoutApplied: payload.cutoutApplied,
-          dna: baseDna,
-          turns: [],
-          versions: [
-            {
-              version: 1,
-              label: 'v1',
-              title: `${primaryColorName} · 原图参考款`,
-              titleEn: `${baseDna.palette[0]?.nameEn || 'Studio'} Reference Piece`,
-              whisperNote: 'Original uploaded photo & auto-extracted palette.',
-              promptQuote: 'Original uploaded reference photo',
-              dna: structuredClone(baseDna),
-              createdAt: prevIso,
-            },
-          ],
-          likes: 0,
-          remixes: 0,
-          createdAt: nowIso,
-        };
-
-        setSourceBeforeRemix(structuredClone(baseLook));
-
-        const result = await runFashionDirector(payload.brief, baseLook.dna, config, locale);
-        // Preserve the user's real extracted palette unless the brief explicitly changed the color
-        const finalDna = {
-          ...result.dna,
-          category: payload.category,
-          palette:
-            result.dna.palette[0]?.hex === baseDna.palette[0]?.hex
-              ? baseDna.palette
-              : result.dna.palette,
-        };
-
-        const finalized: FashionDesign = {
-          ...baseLook,
-          title: result.title,
-          titleEn: result.titleEn,
-          voiceQuote: payload.brief,
-          dna: finalDna,
-          versions: [
-            baseLook.versions[0],
-            {
-              version: 2,
-              label: 'v2',
-              title: result.title,
-              titleEn: result.titleEn,
-              whisperNote: result.directorReply,
-              promptQuote: payload.brief,
-              dna: finalDna,
-              createdAt: nowIso,
-            },
-          ],
-        };
-
+        const { runPhotoCreationPipeline } = await import('./engine/studioActions');
+        const { baseSnapshot, finalized, toastMsg } = await runPhotoCreationPipeline({
+          payload,
+          userDesigns,
+          feedLooks,
+          activeHandle,
+          config,
+          locale,
+        });
+        setSourceBeforeRemix(baseSnapshot);
         setActiveDraft(finalized);
         setActiveVersionNum(2);
         upsertUserDesign(finalized);
-        showToast(
-          pick(locale, {
-            en: 'Photo loaded & palette extracted — drag Before / After or keep iterating!',
-            es: 'Foto cargada y paleta extraída: compara Antes / Después o sigue editando.',
-            zh: '照片与真实色卡已载入——可点击「滑动对比」或继续改款！',
-          }),
-        );
+        showToast(toastMsg);
       } finally {
         setIsGenerating(false);
       }
@@ -1019,6 +1020,7 @@ export function App() {
 
   const handleQuickSignOut = useCallback(async () => {
     if (sessionToken) {
+      const { logoutSessionInConvex } = await import('./engine/convexBridge');
       await logoutSessionInConvex(sessionToken);
     }
     setSessionToken(null);
@@ -1091,61 +1093,29 @@ export function App() {
     backdropMood: BackdropMood;
   }): Promise<{ shareUrl: string; issueCode: string } | null> => {
     if (!publishTarget) return null;
-
     if (opts.authorHandle !== config.authorHandle) {
       setConfig((prev) => ({ ...prev, authorHandle: opts.authorHandle }));
     }
-
-    const baseUpdated: FashionDesign = {
-      ...publishTarget,
+    const { runPublishDesignPipeline } = await import('./engine/studioActions');
+    const { finalized, shareUrl, issueCode, toastMsg } = await runPublishDesignPipeline({
+      publishTarget,
       authorHandle: opts.authorHandle,
-      moodNote: opts.moodNote || undefined,
+      moodNote: opts.moodNote,
       backdropMood: opts.backdropMood,
-      published: true,
-    };
-
-    try {
-      const cloudRes = await publishDesignToConvex(baseUpdated, {
-        authorHandle: opts.authorHandle,
-        moodNote: opts.moodNote,
-        sessionToken,
-      });
-
-      const finalized: FashionDesign = cloudRes
-        ? {
-            ...baseUpdated,
-            slug: cloudRes.slug,
-            issueCode: cloudRes.issueCode,
-            isCloudSynced: true,
-          }
-        : baseUpdated;
-
-      setActiveDraft(finalized);
-      upsertUserDesign(finalized);
-      const shareUrl = buildShareUrl(finalized);
-      showToast(
-        pick(locale, {
-          en: `${finalized.issueCode} is now live on the Runway!`,
-          es: `${finalized.issueCode} ya está publicado en la Pasarela.`,
-          zh: `作品 ${finalized.issueCode} 已正式上线秀场！`,
-        }),
-      );
-      return { shareUrl, issueCode: finalized.issueCode };
-    } catch {
-      setActiveDraft(baseUpdated);
-      upsertUserDesign(baseUpdated);
-      return { shareUrl: buildShareUrl(baseUpdated), issueCode: baseUpdated.issueCode };
-    }
+      sessionToken,
+      locale,
+    });
+    setActiveDraft(finalized);
+    upsertUserDesign(finalized);
+    if (toastMsg) showToast(toastMsg);
+    return { shareUrl, issueCode };
   };
 
   const handleCopyShareLink = async (design: FashionDesign) => {
+    const { buildShareUrl } = await import('./engine/shareCodec');
     const url = buildShareUrl(design);
-    try {
-      await navigator.clipboard.writeText(url);
-      showToast(t(locale).linkCopied);
-    } catch {
-      showToast(t(locale).linkCopied);
-    }
+    await copyTextSafe(url);
+    showToast(t(locale).linkCopied);
   };
 
   const handleToggleLike = (design: FashionDesign) => {
@@ -1161,88 +1131,76 @@ export function App() {
     });
 
     if (design.slug && design.isCloudSynced) {
-      void toggleLikeInConvex(design.slug, nextLiked);
-      if (inspectTarget && inspectTarget.slug === design.slug) {
-        setInspectTarget({
-          ...inspectTarget,
-          likes: Math.max(0, inspectTarget.likes + (nextLiked ? 1 : -1)),
-        });
-      }
+      const slug = design.slug;
+      void import('./engine/convexBridge').then(({ toggleLikeInConvex }) =>
+        toggleLikeInConvex(slug, nextLiked),
+      );
     }
   };
 
   const handleOpenSlug = async (slug: string) => {
     const localMatch = feedLooks.find((d) => d.slug === slug);
     if (localMatch) {
-      setInspectTarget(localMatch);
+      openLookInStudio(localMatch, false);
       return;
     }
     const res = await fetchDesignBySlug(slug);
-    if (res) setInspectTarget(res.design);
+    if (res) {
+      setCloudDesigns((prev) =>
+        prev.some((d) => d.id === res.design.id) ? prev : [res.design, ...prev],
+      );
+      openLookInStudio(res.design, false);
+    }
   };
 
   const handleImportShareInput = (input: string): boolean => {
-    const slug = extractLookSlugFromInput(input);
-    if (slug) {
-      void handleOpenSlug(slug);
-      return true;
-    }
-    const decoded = decodeDesignFromInput(input);
-    if (!decoded) return false;
-    setActiveDraft(decoded);
-    setUserDesigns((prev) => [decoded, ...prev]);
-    setView('stage');
-    showToast(
-      pick(locale, {
-        en: `Imported “${decoded.titleEn}” — speak to remix!`,
-        es: `Importado «${decoded.titleEn}» — habla para reinterpretarlo.`,
-        zh: `已载入作品「${decoded.title}」，开口即可继续改款`,
-      }),
-    );
+    const trimmed = input.trim();
+    if (!trimmed) return false;
+    void import('./engine/shareCodec').then(({ extractLookSlugFromInput, decodeDesignFromInput }) => {
+      const slug = extractLookSlugFromInput(trimmed);
+      if (slug) {
+        void handleOpenSlug(slug);
+        return;
+      }
+      const decoded = decodeDesignFromInput(trimmed);
+      if (!decoded) return;
+      setActiveDraft(decoded);
+      setUserDesigns((prev) => [decoded, ...prev]);
+      setView('stage');
+      showToast(
+        pick(locale, {
+          en: `Imported “${decoded.titleEn}” — speak to remix!`,
+          es: `Importado «${decoded.titleEn}» — habla para reinterpretarlo.`,
+          zh: `已载入作品「${decoded.title}」，开口即可继续改款`,
+        }),
+      );
+    });
     return true;
   };
 
   const handleExportBackup = () => {
-    const payload = {
-      schema: 'fashion-talk/user-backup/v1',
-      exportedAt: new Date().toISOString(),
-      fitProfile,
-      likes: Array.from(likedIds),
-      userDesigns,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json;charset=utf-8',
+    void import('./engine/userBackup').then(({ triggerUserBackupDownload }) => {
+      triggerUserBackupDownload(fitProfile, likedIds, userDesigns);
+      showToast(
+        pick(locale, {
+          en: 'Backup exported — your saved pieces & iterations are safely downloaded.',
+          es: 'Backup exportado correctamente.',
+          zh: '数据备份已下载到本地（包含你的改款历史、收藏与身形档案）。',
+        }),
+      );
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `fashion-talk-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast(
-      pick(locale, {
-        en: 'Backup exported — your saved pieces & iterations are safely downloaded.',
-        es: 'Backup exportado correctamente.',
-        zh: '数据备份已下载到本地（包含你的改款历史、收藏与身形档案）。',
-      }),
-    );
   };
 
   const handleImportBackupFile = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || '{}')) as {
-          userDesigns?: FashionDesign[];
-          likes?: string[];
-          fitProfile?: Partial<UserFitProfile>;
-        };
+    void import('./engine/userBackup')
+      .then(({ readUserBackupFile }) => readUserBackupFile(file))
+      .then((parsed) => {
         if (Array.isArray(parsed.userDesigns)) {
           setUserDesigns((prev) => {
             const existingIds = new Set(prev.map((d) => d.id));
-            const fresh = parsed.userDesigns!.filter((d) => d?.id && d?.dna && !existingIds.has(d.id));
+            const fresh = parsed.userDesigns!.filter(
+              (d) => d?.id && d?.dna && !existingIds.has(d.id),
+            );
             return [...fresh, ...prev];
           });
         }
@@ -1250,7 +1208,7 @@ export function App() {
           setLikedIds((prev) => new Set([...Array.from(prev), ...parsed.likes!]));
         }
         if (parsed.fitProfile && typeof parsed.fitProfile.heightCm === 'number') {
-          setFitProfile((prev) => ({ ...prev, ...parsed.fitProfile }));
+          updateFitProfile((prev) => ({ ...prev, ...parsed.fitProfile }));
         }
         showToast(
           pick(locale, {
@@ -1259,7 +1217,8 @@ export function App() {
             zh: '本地数据备份已成功恢复！',
           }),
         );
-      } catch {
+      })
+      .catch(() => {
         showToast(
           pick(locale, {
             en: 'Could not read that backup file — make sure it is a valid Fashion Talk .json export.',
@@ -1267,9 +1226,7 @@ export function App() {
             zh: '无法解析该备份文件，请确认它是 Fashion Talk 导出的 .json 文件。',
           }),
         );
-      }
-    };
-    reader.readAsText(file);
+      });
   };
 
   if (embedSlug) {
@@ -1300,7 +1257,6 @@ export function App() {
         badge: `${prefix}@${selectedDesignerHandle}`,
         onExit: () => {
           setCardEditIntent(false);
-          setCardStoreKitIntent(false);
           setActiveCardPreviewDraft(null);
           setCardMarketingPreviewIntent(false);
           handleChangePrimaryView('designers');
@@ -1348,63 +1304,89 @@ export function App() {
 
       <main className="flex-1 ft-spatial-stage">
         {view === 'stage' && (
-          <LivingStage
-            feedLooks={feedLooks}
-            activeDraft={activeDraft}
-            activeVersionNum={activeVersionNum}
-            focusLookId={focusLookId}
-            resetExploreNonce={resetExploreNonce}
-            initialToolTab={initialQueryParams.tool === 'fit-calc' ? 'store-calc' : 'fit'}
-            sourceBeforeRemix={sourceBeforeRemix}
-            isGenerating={isGenerating}
-            config={config}
-            fitProfile={fitProfile}
-            likedIds={likedIds}
-            locale={locale}
-            backdrop={backdrop}
-            authorHandle={activeHandle}
-            routeRecoveryNotice={routeRecoveryNotice}
-            onDismissRouteRecovery={() => setRouteRecoveryNotice(null)}
-            onUpdateFitProfile={setFitProfile}
-            onSpeakEdit={handleSpeakEdit}
-            onCreateFromPhoto={handleCreateFromPhoto}
-            onSelectDraftVersion={handleSelectDraftVersion}
-            onExitDraftToFeed={() => {
-              setActiveDraft(null);
-              setActiveVersionNum(null);
-              setSourceBeforeRemix(null);
-            }}
-            onAttachImageToActive={handleAttachImageToActive}
-            onToggleLike={handleToggleLike}
-            onInspectDesign={(d) => setInspectTarget(d)}
-            onOpenPoster={(d) => setPosterTarget(d)}
-            onRequestPublish={(d) => setPublishTarget(d)}
-            onRequestBespoke={(d, fit) => setBespokeTarget({ design: d, fit })}
-            onCopyShareLink={handleCopyShareLink}
-            onOpenAgentDrawer={() => setAgentDrawerOpen(true)}
-            onOpenAiImportModal={() => setAiImportOpen(true)}
-            onOpenProtocolHub={() => handleChangePrimaryView('protocol')}
-            onOpenSupportModal={(focus = 'patron') => {
-              setSupportModalFocus(focus);
-              setSupportModalOpen(true);
-            }}
-            onOpenDemoModal={() => setDemoModalOpen(true)}
-            onOpenFitPassport={() => setFitPassportOpen(true)}
-            onOpenStoreFitVerdict={() => setStoreFitOpen(true)}
-            onOpenQuickLaunch={(tab = 'preview', lookSlug) => {
-              setQuickLaunchTab(tab);
-              setQuickLaunchLookSlug(lookSlug);
-              setQuickLaunchOpen(true);
-            }}
-            onOpenDesignerCard={openDesignerCard}
-            studioHookNonce={studioHookNonce}
-            externalCreateNonce={mobileCreateNonce}
-            onStudioActiveChange={(active, summary) => {
-              setIsStudioModeActive(active);
-              setStudioLookSummary(summary ?? null);
-            }}
-            onNotify={showToast}
-          />
+          <Suspense fallback={<div className="min-h-[60vh]" />}>
+            <LivingStage
+              feedLooks={feedLooks}
+              activeDraft={activeDraft}
+              activeVersionNum={activeVersionNum}
+              focusLookId={focusLookId}
+              resetExploreNonce={resetExploreNonce}
+              sourceBeforeRemix={sourceBeforeRemix}
+              isGenerating={isGenerating}
+              config={config}
+              fitProfile={fitProfile}
+              likedIds={likedIds}
+              locale={locale}
+              backdrop={backdrop}
+              authorHandle={activeHandle}
+              routeRecoveryNotice={routeRecoveryNotice}
+              onDismissRouteRecovery={() => setRouteRecoveryNotice(null)}
+              onUpdateFitProfile={updateFitProfile}
+              onSpeakEdit={handleSpeakEdit}
+              onCreateFromPhoto={handleCreateFromPhoto}
+              onSelectDraftVersion={handleSelectDraftVersion}
+              onExitDraftToFeed={() => {
+                setActiveDraft(null);
+                setActiveVersionNum(null);
+                setSourceBeforeRemix(null);
+              }}
+              onAttachImageToActive={handleAttachImageToActive}
+              onToggleLike={handleToggleLike}
+              onOpenPoster={(d) => setPosterTarget(d)}
+              onRequestPublish={(d) => setPublishTarget(d)}
+              onRequestBespoke={(d, fit) => setBespokeTarget({ design: d, fit })}
+              onCopyShareLink={handleCopyShareLink}
+              onOpenAgentDrawer={() => setAgentDrawerOpen(true)}
+              onOpenAiImportModal={() => setAiImportOpen(true)}
+              onOpenProtocolHub={() => handleChangePrimaryView('protocol')}
+              onOpenSupportModal={(focus = 'patron') => {
+                setSupportModalFocus(focus);
+                setSupportModalOpen(true);
+              }}
+              onOpenDemoModal={() => setDemoModalOpen(true)}
+              onOpenFitPassport={() => setFitPassportOpen(true)}
+              onOpenStoreFitVerdict={(specOverride, rawChartText) => {
+                if (specOverride) setIncomingStoreFitSpec(specOverride);
+                setIncomingStoreFitRawText(rawChartText ?? null);
+                setStoreFitOpen(true);
+              }}
+              onOpenCapsuleBuilder={() => setCapsuleOpen(true)}
+              onOpenBestieDuel={(specOverride) => {
+                if (specOverride) setIncomingDuelSpec(specOverride);
+                setDuelOpen(true);
+              }}
+              onOpenToolDeepLink={(tool, search) => {
+                if (tool === 'duel') {
+                  setIncomingDuelSpec(parseDuelSpecFromSearch(search));
+                  setDuelOpen(true);
+                } else if (tool === 'capsule') {
+                  setIncomingCapsuleSpec(parseCapsuleSpecFromSearch(search));
+                  setCapsuleOpen(true);
+                } else if (tool === 'twin') {
+                  setIncomingTwinFriendSpec(parseFitPassportFromSearch(search));
+                  setFitPassportOpen(true);
+                } else {
+                  setIncomingStoreFitSpec(parseStoreFitSpecFromSearch(search));
+                  setStoreFitOpen(true);
+                }
+              }}
+              onOpenQuickLaunch={(tab = 'preview', lookSlug) => {
+                setQuickLaunchTab(tab);
+                setQuickLaunchLookSlug(lookSlug);
+                setQuickLaunchOpen(true);
+              }}
+              onOpenDesignerCard={openDesignerCard}
+              onOpenPreviewCard={(draft) => openShareablePreviewCard(draft, false)}
+              onImportShareInput={handleImportShareInput}
+              studioHookNonce={studioHookNonce}
+              externalCreateNonce={mobileCreateNonce}
+              onStudioActiveChange={(active, summary) => {
+                setIsStudioModeActive(active);
+                setStudioLookSummary(summary ?? null);
+              }}
+              onNotify={showToast}
+            />
+          </Suspense>
         )}
 
         {view === 'protocol' && (
@@ -1449,7 +1431,7 @@ export function App() {
           </Suspense>
         )}
 
-        {view === 'designer-card' && selectedDesignerHandle && (
+        {view === 'designer-card' && selectedDesignerHandle && !isHydratingCardPreview && (
           <Suspense fallback={<div className="max-w-[1260px] mx-auto px-10 py-24 text-xs font-mono-tech text-[#858076]">Loading Studio Monograph…</div>}>
             <DesignerCardView
               handle={selectedDesignerHandle}
@@ -1458,12 +1440,10 @@ export function App() {
               sessionToken={sessionToken}
               fallbackLooks={feedLooks}
               initialEdit={cardEditIntent}
-              initialStoreKitOpen={cardStoreKitIntent}
+              initialStoreKitOpen={cardMarketingPreviewIntent}
               initialPreviewDraft={activeCardPreviewDraft}
-              initialMarketingPreviewOpen={cardMarketingPreviewIntent}
               onBack={() => {
                 setCardEditIntent(false);
-                setCardStoreKitIntent(false);
                 setActiveCardPreviewDraft(null);
                 setCardMarketingPreviewIntent(false);
                 handleChangePrimaryView('designers');
@@ -1471,11 +1451,12 @@ export function App() {
               onInspectLook={(look) => openLookInStudio(look, false)}
               onRemixLook={(look) => {
                 openLookInStudio(look, true);
+                const displayTitle = locale === 'zh' ? look.title : look.titleEn || look.title;
                 showToast(
                   pick(locale, {
-                    en: `Ready to iterate “${getLocalizedTitle(look, locale)}” — pick any color, fabric, or detail!`,
-                    es: `Listo para editar «${getLocalizedTitle(look, locale)}»: elige color, tejido o detalle.`,
-                    zh: `已进入「${getLocalizedTitle(look, locale)}」改款台——点选任意颜色、面料或版型即可迭代！`,
+                    en: `Ready to iterate “${displayTitle}” — pick any color, fabric, or detail!`,
+                    es: `Listo para editar «${displayTitle}»: elige color, tejido o detalle.`,
+                    zh: `已进入「${displayTitle}」改款台——点选任意颜色、面料或版型即可迭代！`,
                   }),
                 );
               }}
@@ -1487,12 +1468,14 @@ export function App() {
                 setSupportModalOpen(true);
               }}
               onOpenAuthModal={() => setAuthModalOpen(true)}
-              onRequestCustomOrder={(look) =>
-                setBespokeTarget({
-                  design: look,
-                  fit: evaluateGarmentFit(look, fitProfile, locale),
-                })
-              }
+              onRequestCustomOrder={(look) => {
+                void import('./engine/fitPhysics').then(({ evaluateGarmentFit }) => {
+                  setBespokeTarget({
+                    design: look,
+                    fit: evaluateGarmentFit(look, fitProfile, locale),
+                  });
+                });
+              }}
               onProfileUpdated={(updated) => {
                 setAuthSession((prev) => (prev ? { ...prev, user: updated } : prev));
                 setSelectedDesignerHandle(updated.handle);
@@ -1527,7 +1510,10 @@ export function App() {
               onDeleteDesign={(id) => {
                 const target = userDesigns.find((d) => d.id === id);
                 if (sessionToken && target?.isCloudSynced && target.slug) {
-                  void deleteDesignInConvex(sessionToken, target.slug);
+                  const slug = target.slug;
+                  void import('./engine/convexBridge').then(({ deleteDesignInConvex }) =>
+                    deleteDesignInConvex(sessionToken, slug),
+                  );
                 }
                 setUserDesigns((prev) => prev.filter((d) => d.id !== id));
                 showToast(
@@ -1579,7 +1565,7 @@ export function App() {
             unit={fitProfile.unit}
             onChangeLocale={(next) => setLocale(next)}
             onChangeBackdrop={(next) => setBackdrop(next)}
-            onChangeUnit={(nextUnit) => setFitProfile((prev) => ({ ...prev, unit: nextUnit }))}
+            onChangeUnit={(nextUnit) => updateFitProfile((prev) => ({ ...prev, unit: nextUnit }))}
             onClose={() => setPreferencesModalOpen(false)}
           />
         )}
@@ -1621,7 +1607,7 @@ export function App() {
               }
               if (!trench) return;
               if (scenario === 'petite-fit') {
-                setFitProfile((prev) => ({ ...prev, heightCm: 158 }));
+                updateFitProfile((prev) => ({ ...prev, heightCm: 158 }));
                 openLookInStudio(trench, false);
                 setStudioHookNonce({ nonce: Date.now(), mode: 'drag-card' });
                 return;
@@ -1668,14 +1654,16 @@ export function App() {
           <FitPassportModal
             open={fitPassportOpen}
             fitProfile={fitProfile}
+            hasSavedFitProfile={hasSavedFitProfile}
             catalogLooks={feedLooks}
             locale={locale}
             friendSpec={incomingTwinFriendSpec}
             defaultDisplayName={authSession?.user.displayName || ''}
-            onUpdateFitProfile={setFitProfile}
+            onUpdateFitProfile={updateFitProfile}
             onOpenLook={(look) => openLookInStudio(look, false)}
             onOpenStudioCard={(h) => openDesignerCard(h)}
             onCreateCallingCardFromTaste={(draft) => openShareablePreviewCard(draft, false)}
+            onOpenCapsuleBuilder={() => setCapsuleOpen(true)}
             onClose={() => {
               setFitPassportOpen(false);
               try {
@@ -1699,11 +1687,21 @@ export function App() {
             open={storeFitOpen}
             locale={locale}
             fitProfile={fitProfile}
-            onUpdateFitProfile={setFitProfile}
+            hasSavedFitProfile={hasSavedFitProfile}
+            onUpdateFitProfile={updateFitProfile}
             catalogLooks={feedLooks}
             initialSpec={incomingStoreFitSpec}
+            initialRawChartText={incomingStoreFitRawText}
             onInspectLook={(look) => openLookInStudio(look, false)}
+            onOpenStudioCard={(h) => {
+              setStoreFitOpen(false);
+              openDesignerCard(h);
+            }}
             onOpenFitPassport={() => setFitPassportOpen(true)}
+            onOpenBestieDuel={(spec) => {
+              setIncomingDuelSpec(spec);
+              setDuelOpen(true);
+            }}
             onNotify={showToast}
             onClose={() => {
               setStoreFitOpen(false);
@@ -1712,6 +1710,63 @@ export function App() {
                   window.location.pathname === '/fit' ||
                   window.location.pathname === '/fit-check' ||
                   window.location.pathname === '/will-it-fit'
+                ) {
+                  window.history.replaceState({}, '', '/');
+                }
+              } catch {
+                // ignore
+              }
+            }}
+          />
+        )}
+
+        {capsuleOpen && (
+          <CapsuleWardrobeModal
+            open={capsuleOpen}
+            locale={locale}
+            fitProfile={fitProfile}
+            hasSavedFitProfile={hasSavedFitProfile}
+            initialSpec={incomingCapsuleSpec}
+            catalogLooks={feedLooks}
+            defaultOwnerName={authSession?.user.displayName || ''}
+            onUpdateFitProfile={updateFitProfile}
+            onOpenLook={(look) => openLookInStudio(look, false)}
+            onOpenStudioCard={(h) => openDesignerCard(h)}
+            onNotify={showToast}
+            onClose={() => {
+              setCapsuleOpen(false);
+              try {
+                if (
+                  window.location.pathname === '/capsule' ||
+                  window.location.pathname === '/pack' ||
+                  window.location.pathname === '/wardrobe'
+                ) {
+                  window.history.replaceState({}, '', '/');
+                }
+              } catch {
+                // ignore
+              }
+            }}
+          />
+        )}
+
+        {duelOpen && (
+          <BestieDuelModal
+            open={duelOpen}
+            locale={locale}
+            fitProfile={fitProfile}
+            initialSpec={incomingDuelSpec}
+            catalogLooks={feedLooks}
+            onUpdateFitProfile={updateFitProfile}
+            onInspectLook={(look) => openLookInStudio(look, false)}
+            onNotify={showToast}
+            onClose={() => {
+              setDuelOpen(false);
+              try {
+                if (
+                  window.location.pathname === '/duel' ||
+                  window.location.pathname === '/vs' ||
+                  window.location.pathname === '/compare-height'
                 ) {
                   window.history.replaceState({}, '', '/');
                 }
@@ -1735,7 +1790,7 @@ export function App() {
               }
               if (!trench) return;
               if (action === 'petite-fit') {
-                setFitProfile((prev) => ({ ...prev, heightCm: 158 }));
+                updateFitProfile((prev) => ({ ...prev, heightCm: 158 }));
                 openLookInStudio(trench, false);
                 setStudioHookNonce({ nonce: Date.now(), mode: 'fit' });
                 return;
@@ -1820,31 +1875,6 @@ export function App() {
             onOpenMyCard={openDesignerCard}
             onOpenMcpHub={() => setAgentDrawerOpen(true)}
             onClose={() => setAuthModalOpen(false)}
-          />
-        )}
-
-        {inspectTarget && (
-          <LookDetailDrawer
-            design={inspectTarget}
-            liked={likedIds.has(inspectTarget.slug || inspectTarget.id)}
-            authorHandle={activeHandle}
-            locale={locale}
-            onClose={() => setInspectTarget(null)}
-            onRemix={(d) => {
-              setInspectTarget(null);
-              openLookInStudio(d, true);
-              showToast(
-                pick(locale, {
-                  en: `Ready to iterate “${getLocalizedTitle(d, locale)}” — pick any color, fabric, or detail!`,
-                  es: `Listo para editar «${getLocalizedTitle(d, locale)}»: elige color, tejido o detalle.`,
-                  zh: `已进入「${getLocalizedTitle(d, locale)}」改款台——点选任意颜色、面料或版型即可迭代！`,
-                }),
-              );
-            }}
-            onOpenPoster={(d) => setPosterTarget(d)}
-            onCopyShareLink={handleCopyShareLink}
-            onToggleLike={handleToggleLike}
-            onOpenSlug={(slug) => void handleOpenSlug(slug)}
           />
         )}
 
@@ -1949,6 +1979,7 @@ export function App() {
               let finalized = newLook;
               if (publishToCloud) {
                 try {
+                  const { publishDesignToConvex } = await import('./engine/convexBridge');
                   const cloudRes = await publishDesignToConvex(newLook, {
                     authorHandle: newLook.authorHandle,
                     sessionToken,

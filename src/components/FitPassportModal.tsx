@@ -17,8 +17,8 @@ import { ENV_CONFIG } from '../config/creator';
 import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import {
+  createCleanZeroTypingStudioDraft,
   derivePreviewHandle,
-  STUDIO_PREVIEW_PRESETS,
   StudioCardPreviewDraft,
 } from '../engine/cardPreviewCodec';
 import {
@@ -26,16 +26,19 @@ import {
   computeSilhouettePassport,
   FitPassportSpec,
   PassportAesthetic,
-  renderFitPassportPng,
+  resolveTwinUrlHydration,
 } from '../engine/fitPassportEngine';
 import { formatBuildLabel } from '../engine/fitPhysics';
+import { copyTextSafe, shareOrDownloadViralCardPng } from '../engine/nativeShare';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { BodyBuild, FashionDesign, Locale, UserFitProfile } from '../types/fashion';
 import { GarmentImage } from './GarmentImage';
 
 interface FitPassportModalProps {
   open: boolean;
   fitProfile: UserFitProfile;
+  hasSavedFitProfile?: boolean;
   catalogLooks: FashionDesign[];
   locale: Locale;
   friendSpec?: FitPassportSpec | null;
@@ -44,6 +47,7 @@ interface FitPassportModalProps {
   onOpenLook: (look: FashionDesign) => void;
   onOpenStudioCard: (handle: string) => void;
   onCreateCallingCardFromTaste: (draft: StudioCardPreviewDraft) => void;
+  onOpenCapsuleBuilder?: () => void;
   onClose: () => void;
 }
 
@@ -64,6 +68,7 @@ const AESTHETICS: Array<{
 export const FitPassportModal: React.FC<FitPassportModalProps> = ({
   open,
   fitProfile,
+  hasSavedFitProfile = false,
   catalogLooks,
   locale,
   friendSpec = null,
@@ -72,21 +77,33 @@ export const FitPassportModal: React.FC<FitPassportModalProps> = ({
   onOpenLook,
   onOpenStudioCard,
   onCreateCallingCardFromTaste,
+  onOpenCapsuleBuilder,
   onClose,
 }) => {
-  const [aesthetic, setAesthetic] = useState<PassportAesthetic>('eastern');
+  const hydration = useMemo(
+    () => resolveTwinUrlHydration(friendSpec, fitProfile, hasSavedFitProfile),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [friendSpec],
+  );
+  const [viewerHeightCm, setViewerHeightCm] = useState<number>(hydration.adoptedProfile.heightCm);
+  const [viewerBuild, setViewerBuild] = useState<BodyBuild>(hydration.adoptedProfile.build);
+  const [aesthetic, setAesthetic] = useState<PassportAesthetic>(hydration.adoptedAesthetic);
   const [displayName, setDisplayName] = useState<string>(defaultDisplayName);
   const [copiedLink, setCopiedLink] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+    const nextHydration = resolveTwinUrlHydration(friendSpec, fitProfile, hasSavedFitProfile);
+    setViewerHeightCm(nextHydration.adoptedProfile.heightCm);
+    setViewerBuild(nextHydration.adoptedProfile.build);
+    if (friendSpec) {
+      setAesthetic(nextHydration.adoptedAesthetic);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, friendSpec]);
+
+  useEscapeKey(open, onClose);
 
   const origin =
     typeof window !== 'undefined' && window.location.origin.startsWith('http')
@@ -95,12 +112,12 @@ export const FitPassportModal: React.FC<FitPassportModalProps> = ({
 
   const mySpec: FitPassportSpec = useMemo(
     () => ({
-      heightCm: fitProfile.heightCm,
-      build: fitProfile.build,
+      heightCm: viewerHeightCm,
+      build: viewerBuild,
       aesthetic,
       displayName: displayName.trim() || undefined,
     }),
-    [fitProfile.heightCm, fitProfile.build, aesthetic, displayName],
+    [viewerHeightCm, viewerBuild, aesthetic, displayName],
   );
 
   const passport = useMemo(
@@ -108,23 +125,23 @@ export const FitPassportModal: React.FC<FitPassportModalProps> = ({
     [mySpec, catalogLooks, locale, origin],
   );
 
+  const activeDuelTarget = hydration.duelFriendSpec;
   const duel = useMemo(
     () =>
-      friendSpec
-        ? computeFriendTwinDuel(mySpec, friendSpec, catalogLooks, locale)
+      activeDuelTarget &&
+      (activeDuelTarget.heightCm !== viewerHeightCm ||
+        Boolean(activeDuelTarget.displayName?.trim()))
+        ? computeFriendTwinDuel(mySpec, activeDuelTarget, catalogLooks, locale)
         : null,
-    [friendSpec, mySpec, catalogLooks, locale],
+    [activeDuelTarget, viewerHeightCm, mySpec, catalogLooks, locale],
   );
 
   if (!open) return null;
 
   const handleCopyTwinLink = async () => {
-    try {
-      await navigator.clipboard.writeText(passport.shareUrl);
+    if (await copyTextSafe(passport.shareUrl)) {
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
-      // ignore
     }
   };
 
@@ -152,14 +169,16 @@ export const FitPassportModal: React.FC<FitPassportModalProps> = ({
     if (exportingPng) return;
     setExportingPng(true);
     try {
+      const { renderFitPassportPng } = await import('../engine/viralCardRenderer');
       const dataUrl = await renderFitPassportPng(passport, locale);
       if (!dataUrl) return;
-      const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = `fashion-talk-passport-${passport.heightCm}cm.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      await shareOrDownloadViralCardPng({
+        pngDataUrl: dataUrl,
+        filename: `fashion-talk-passport-${passport.heightCm}cm.png`,
+        title: `${passport.code} · Silhouette Passport`,
+        text: `${passport.heightFormatted} · ${passport.archetypeTitle}`,
+        shareUrl: passport.shareUrl,
+      });
     } finally {
       setExportingPng(false);
     }
@@ -169,12 +188,22 @@ export const FitPassportModal: React.FC<FitPassportModalProps> = ({
     const cleanName = displayName.trim() || 'Atelier Twin';
     const handle = derivePreviewHandle(cleanName, `studio_${passport.heightCm}`);
     const topSlug = passport.topMatches[0]?.design.slug || 'ft-001-rain-night-trench';
-    onCreateCallingCardFromTaste({
-      ...STUDIO_PREVIEW_PRESETS[0].draft,
-      handle,
+    const craftId =
+      aesthetic === 'eastern'
+        ? 'eastern-atelier'
+        : aesthetic === 'linen'
+          ? 'linen-slow'
+          : 'tailoring';
+    const cleanDraft = createCleanZeroTypingStudioDraft({
       displayName: cleanName,
-      specialty: `${passport.archetypeTitle} · ${passport.idealGsmRange[0]}–${passport.idealGsmRange[1]}gsm`,
+      craftId,
+      locale,
       featuredLookSlug: topSlug,
+    });
+    onCreateCallingCardFromTaste({
+      ...cleanDraft,
+      handle,
+      specialty: `${passport.archetypeTitle} · ${passport.idealGsmRange[0]}–${passport.idealGsmRange[1]}gsm`,
     });
   };
 
@@ -272,12 +301,14 @@ export const FitPassportModal: React.FC<FitPassportModalProps> = ({
               </div>
               <input
                 type="range"
-                min={148}
-                max={200}
-                value={fitProfile.heightCm}
-                onChange={(e) =>
-                  onUpdateFitProfile({ ...fitProfile, heightCm: Number(e.target.value) })
-                }
+                min={145}
+                max={205}
+                value={viewerHeightCm}
+                onChange={(e) => {
+                  const nextH = Number(e.target.value);
+                  setViewerHeightCm(nextH);
+                  onUpdateFitProfile({ ...fitProfile, heightCm: nextH, build: viewerBuild });
+                }}
                 aria-label="Height in cm"
                 className="atelier-slider"
               />
@@ -303,9 +334,12 @@ export const FitPassportModal: React.FC<FitPassportModalProps> = ({
               <button
                 key={b}
                 type="button"
-                onClick={() => onUpdateFitProfile({ ...fitProfile, build: b })}
+                onClick={() => {
+                  setViewerBuild(b);
+                  onUpdateFitProfile({ ...fitProfile, heightCm: viewerHeightCm, build: b });
+                }}
                 className={`px-3 py-1 rounded-full text-xs cursor-pointer ${
-                  fitProfile.build === b
+                  viewerBuild === b
                     ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] font-semibold'
                     : 'ft-pill'
                 }`}
@@ -438,7 +472,27 @@ export const FitPassportModal: React.FC<FitPassportModalProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            {onOpenCapsuleBuilder && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenCapsuleBuilder();
+                }}
+                className="font-medium text-[var(--signal-sage)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>
+                  {pick(locale, {
+                    en: '3-Piece City Capsule →',
+                    es: 'Cápsula 3 Piezas →',
+                    zh: '生成我的三件套胶囊 →',
+                  })}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -447,7 +501,6 @@ export const FitPassportModal: React.FC<FitPassportModalProps> = ({
               }}
               className="ft-secondary hover:text-[var(--ink)] inline-flex items-center gap-1 cursor-pointer"
             >
-              <Sparkles className="w-3 h-3 text-[var(--signal-sage)]" />
               <span>@{passport.topStudioHandle}</span>
             </button>
 

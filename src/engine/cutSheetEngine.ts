@@ -209,14 +209,26 @@ export function buildProductionCutSheetUncached(
     },
   ];
 
+  const effectiveFabrics =
+    dna.fabrics.length > 0
+      ? dna.fabrics
+      : [
+          {
+            name: '建筑感斜纹主面料',
+            nameEn: 'Architectural Woven Shell',
+            weightGsm: 220,
+            percentage: 100,
+          },
+        ];
+
   const bom: BomLineItem[] = [
-    ...dna.fabrics.map((f, idx) => ({
+    ...effectiveFabrics.map((f, idx) => ({
       code: idx === 0 ? 'FAB-01' : `FAB-0${idx + 1}`,
       component:
         idx === 0
           ? pick(locale, { en: 'Primary Shell Fabric', es: 'Tejido Principal', zh: '主面料（大身）' })
           : pick(locale, { en: 'Contrast / Panel Fabric', es: 'Tejido de Contraste', zh: '拼接/辅面料' }),
-      spec: `${locale === 'zh' ? f.name : f.nameEn} · ${f.weightGsm} gsm (${f.percentage}%)`,
+      spec: `${locale === 'zh' ? f.name || f.nameEn : f.nameEn || f.name} · ${f.weightGsm} gsm (${f.percentage}%)`,
       quantity:
         idx === 0
           ? `${estimatedShellMeters} m (145cm bolt)`
@@ -235,10 +247,22 @@ export function buildProductionCutSheetUncached(
     ...dna.details.slice(0, 4).map((d) => detailToBom(d, locale)),
   ];
 
-  const primaryFab = dna.fabrics[0];
+  const primaryFab = effectiveFabrics[0];
+  const hasChineseNotes =
+    dna.constructionNotes.length > 0 &&
+    dna.constructionNotes.some((note) => /[\u4e00-\u9fff]/.test(note));
+
   const localizedBaseSteps =
     locale === 'zh'
-      ? dna.constructionNotes
+      ? hasChineseNotes
+        ? dna.constructionNotes
+        : [
+            `主面料（${primaryFab.name || primaryFab.nameEn} · ${primaryFab.weightGsm} gsm）严格沿直丝缕排料裁剪，粘合衬定型前对齐顺毛方向。`,
+            `沿肩缝与领圈受力部位加贴 6mm 轻量有纺防拉扯牵条，稳定廓形立体骨位。`,
+            ...(dna.details.length > 0
+              ? [`合侧缝前先行完成核心工艺细节定位与打枣加固。`]
+              : []),
+          ]
       : [
           pick(locale, {
             en: `Cut ${primaryFab?.nameEn || 'primary shell'} (${primaryFab?.weightGsm ?? 220} gsm) strictly on straight grain; match directional nap before fusing.`,

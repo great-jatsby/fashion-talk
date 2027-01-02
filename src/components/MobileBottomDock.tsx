@@ -1,7 +1,8 @@
 import React from 'react';
-import { Compass, FolderHeart, IdCard, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { pick } from '../data/i18n';
 import { Locale } from '../types/fashion';
+import { CoatHangerIcon, LookbookGridIcon, WovenLabelIcon } from './AtelierIcons';
 import type { PrimaryView } from './MinimalHeader';
 
 interface MobileBottomDockProps {
@@ -16,9 +17,10 @@ interface MobileBottomDockProps {
 }
 
 /**
- * Ergonomic Thumb-Zone Floating Bottom Dock (`sm:hidden`, < 640px only):
- * Frees the top mobile masthead to showcase the luxury FASHION TALK wordmark & Support/Pro pill
- * while keeping Explore, + Create, Studios, and Saved effortlessly within 1-thumb reach.
+ * Ergonomic Thumb-Zone Floating Bottom Dock (`md:hidden`, < 768px):
+ * Synchronized 1:1 with `MinimalHeader`'s `hidden md:flex` desktop tab bar so viewports
+ * between 640px and 767px never attempt to cram desktop tabs into a narrow bar.
+ * Uses bespoke 1.5px-stroke fashion atelier vector icons (Lookbook, Woven Label, Coat Hanger).
  */
 export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
   view,
@@ -37,7 +39,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
   return (
     <nav
       aria-label="Mobile navigation dock"
-      className="sm:hidden ft-mobile-dock-layer fixed inset-x-3 bottom-2.5 z-40 rounded-2xl floating-island px-2 py-1.5 flex items-center justify-around gap-1"
+      className="md:hidden ft-mobile-dock-layer fixed inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[420px] bottom-2.5 z-40 rounded-2xl floating-island px-2 py-1.5 flex items-center justify-around gap-1"
       style={{ marginBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       <button
@@ -53,7 +55,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
         {exploreActive && (
           <span className="absolute top-1 right-2 w-1.5 h-1.5 rounded-full bg-[#E06D58]" />
         )}
-        <Compass className="w-4 h-4" />
+        <LookbookGridIcon className="w-4 h-4" />
         <span>
           {view === 'stage' && isInStudio
             ? pick(locale, { en: 'Atelier', es: 'Taller', zh: '改款台' })
@@ -83,7 +85,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
         {studiosActive && (
           <span className="absolute top-1 right-2 w-1.5 h-1.5 rounded-full bg-[#E06D58]" />
         )}
-        <IdCard className="w-4 h-4" />
+        <WovenLabelIcon className="w-4 h-4" />
         <span>{pick(locale, { en: 'Studios', es: 'Estudios', zh: '工作室' })}</span>
       </button>
 
@@ -101,7 +103,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
           <span className="absolute top-1 right-2 w-1.5 h-1.5 rounded-full bg-[#E06D58]" />
         )}
         <div className="relative">
-          <FolderHeart className="w-4 h-4" />
+          <CoatHangerIcon className="w-4 h-4" />
           {myCount > 0 && (
             <span className="absolute -top-1 -right-2.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[var(--signal-vermilion)] text-white text-[9px] font-mono-tech flex items-center justify-center leading-none">
               {myCount > 9 ? '9+' : myCount}

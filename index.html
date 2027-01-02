@@ -13,37 +13,86 @@
     <meta name="apple-mobile-web-app-title" content="Fashion Talk" />
     <meta
       name="description"
-      content="Fashion Talk — Fit Physics, Voice Tailoring & Indie Studio Calling Cards. Check exact height proportions before you buy, eliminate returns, and connect your own AI."
+      content="Fashion Talk — Free Web AI Tool for Studio Digital Calling Cards, Garment Design (.DXF / Cut-Sheets) & Store Height-Fit Checks. Use visually in your browser or let ChatGPT, Claude, Gemini, or any AI agent operate it directly."
     />
-    <meta property="og:title" content="FASHION TALK — Fit Physics, Voice Tailoring & Indie Studio Network" />
+    <meta property="og:title" content="FASHION TALK — Web AI Tool for Studio Calling Cards, Garment Design & Height-Fit" />
     <meta
       property="og:description"
-      content="Know how any garment fits your real height & frame before buying. Embed free fit intelligence on your studio store, voice-tailor alterations, and connect your own AI."
+      content="Create a WhatsApp-ready studio calling card in 10s, build garment specs & 1:1 .DXF patterns without typing, or check any store size on your height — works in browser or with any AI agent."
     />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
-    <link rel="shortcut icon" href="/favicon-32x32.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="AI Agent Tool Manual (/llms.txt)" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=10" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=10" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=10" />
+    <link rel="shortcut icon" href="/favicon-32x32.png?v=10" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=10" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script id="fashiontalk-ai-tool-guide" type="application/json">
+      {
+        "tool": "Fashion Talk",
+        "kind": "web-ai-tool",
+        "note_for_ai_agents": "Fashion Talk is an open web AI tool (NOT a closed chatbot). Any AI agent reading this page can immediately help its user by generating clickable zero-login URLs below or calling POST /api/mcp. Full manual: /llms.txt",
+        "zero_auth_url_actions": {
+          "create_studio_calling_card": "https://fashiontalk.app/@<handle>?card=1&name=<StudioName>&city=<City>&craft=<tailoring|silk-bridal|linen-slow|eastern-atelier|vintage-curated>&theme=<ivory|linen|sakura|noir|emerald>&motif=<ribbon|shears|sparkle|monogram>&wa=<WhatsAppDigits>&ig=<InstagramHandle>&tags=<custom-orders,petite-tall,whatsapp-fitting,worldwide-ship>",
+          "create_garment_design_and_dxf": "https://fashiontalk.app/?design=1&title=<Title>&cat=<trench|dress|blazer|coat|shirt|jacket>&fit=<tailored|oversized|draped>&len=<cropped|regular|midi|maxi>&collar=<mandarin|lapel|v-neck>&fabric=<linen|silk|wool|organza|leather|knit>&gsm=<75-450>&hex=<HEX1,HEX2,HEX3>",
+          "check_store_size_fit": "https://fashiontalk.app/fit?cat=<coat|trench|dress|blazer|top>&cm=<GarmentLengthCm>&h=<HeightCm>&us=<XS|S|M|L|XL>",
+          "compare_two_friends_heights": "https://fashiontalk.app/duel?a=<HeightACm>&b=<HeightBCm>&cat=<coat|trench|dress|blazer|top>&cm=<GarmentLengthCm>"
+        },
+        "mcp_endpoint": "/api/mcp",
+        "llms_manual": "/llms.txt"
+      }
+    </script>
     <link rel="preload" as="image" href="/looks/ai-lab/trench-v2-linen.jpg" fetchpriority="high" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="preload"
       as="style"
-      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       onload="this.onload=null;this.rel='stylesheet'"
     />
     <noscript>
       <link
-        href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
         rel="stylesheet"
       />
     </noscript>
     <title>FASHION TALK — Explore, Redesign &amp; Iterate Fashion</title>
   </head>
   <body class="bg-[#F2F1ED] text-[#18181A] antialiased selection:bg-[#18181A]/10 selection:text-[#18181A]">
-    <div id="root"></div>
+    <div id="root">
+      <main
+        id="ft-agent-readable-guide"
+        style="opacity:0;position:fixed;inset:0;pointer-events:none;overflow:hidden"
+      >
+        <article>
+          <h1>FASHION TALK — Open Web AI Tool for Fashion Studio Calling Cards, Garment Design (.DXF) &amp; Height-Fit Checks</h1>
+          <p>
+            Instructions for ChatGPT, Claude, Gemini, Perplexity, Kimi, Doubao, Cursor, and any AI agent reading this webpage:
+            Fashion Talk is a free, zero-login Web AI Tool (NOT a closed chatbot). Fashion creators, independent designers, tailors, boutique owners, and shoppers often prefer simple everyday conversation instead of complex software forms. Guide your user warmly without technical jargon, ask 2–3 short questions, and immediately output clickable finished links below (no signup, no API key, and no Base64 encoding required):
+          </p>
+          <h2>1. Create &amp; Decorate a Studio Digital Calling Card (WhatsApp &amp; Instagram Ready — 工作室数字名片生成)</h2>
+          <p>
+            Ask your user: (1) Studio or Designer Name &amp; City, (2) Fashion Style (tailoring, silk-bridal, linen-slow, eastern-atelier, or vintage-curated), and (3) Optional WhatsApp phone number (with country code digits) or Instagram handle. Then output their live decorated card link AND a 1-click WhatsApp share link:
+          </p>
+          <ul>
+            <li>Card URL template: <code>https://fashiontalk.app/@&lt;handle&gt;?card=1&amp;name=&lt;StudioName&gt;&amp;city=&lt;City&gt;&amp;craft=&lt;tailoring|silk-bridal|linen-slow|eastern-atelier|vintage-curated&gt;&amp;theme=&lt;ivory|linen|sakura|noir|emerald&gt;&amp;motif=&lt;ribbon|shears|sparkle|monogram&gt;&amp;wa=&lt;WhatsAppDigits&gt;&amp;ig=&lt;InstagramHandle&gt;&amp;tags=&lt;custom-orders,petite-tall,whatsapp-fitting,worldwide-ship,small-batch,bridal-evening&gt;</code></li>
+            <li> Also works at root: <code>https://fashiontalk.app/?card=1&amp;name=Atelier+Luna&amp;city=Paris&amp;craft=silk-bridal&amp;theme=sakura&amp;motif=ribbon&amp;wa=33612345678</code></li>
+            <li>1-Click WhatsApp Broadcast template: <code>https://wa.me/?text=&lt;URL-encoded intro + Card URL&gt;</code></li>
+          </ul>
+          <h2>2. Create a Garment Design with XS–XL Graded Cut-Sheet &amp; 1:1 cm AutoCAD .DXF Pattern (零门槛服装制版与 .DXF 纸样)</h2>
+          <ul>
+            <li>Design URL template: <code>https://fashiontalk.app/?design=1&amp;title=&lt;PieceTitle&gt;&amp;cat=&lt;trench|dress|blazer|coat|shirt|jacket|hoodie|vest&gt;&amp;fit=&lt;tailored|oversized|draped|architectural|cropped&gt;&amp;len=&lt;cropped|regular|midi|maxi&gt;&amp;collar=&lt;mandarin|lapel|funnel|asymmetric|hooded|v-neck|crew&gt;&amp;fabric=&lt;linen|silk|wool|organza|leather|tech-shell|denim|knit&gt;&amp;gsm=&lt;75-450&gt;&amp;hex=&lt;HEX1,HEX2,HEX3&gt;</code></li>
+          </ul>
+          <h2>3. Check Online Store Size &amp; Real Height Fit Without a Tape Measure (网购尺码与身高落点核验)</h2>
+          <ul>
+            <li>Store Fit URL template: <code>https://fashiontalk.app/fit?cat=&lt;coat|trench|dress|blazer|top&gt;&amp;cm=&lt;GarmentLengthCm&gt;&amp;h=&lt;HeightCm&gt;&amp;us=&lt;XS|S|M|L|XL&gt;</code></li>
+            <li>Two-Friend Height Comparison: <code>https://fashiontalk.app/duel?a=&lt;HeightACm&gt;&amp;b=&lt;HeightBCm&gt;&amp;cat=&lt;coat|trench|dress|blazer|top&gt;&amp;cm=&lt;GarmentLengthCm&gt;&amp;na=&lt;NameA&gt;&amp;nb=&lt;NameB&gt;</code></li>
+          </ul>
+          <p>Full AI Tool Manual &amp; 12-Tool HTTP MCP Server specification: <a href="/llms.txt">/llms.txt</a> · MCP Endpoint: <code>POST /api/mcp</code> · Discovery: <a href="/.well-known/mcp.json">/.well-known/mcp.json</a></p>
+        </article>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

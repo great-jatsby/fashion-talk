@@ -17,6 +17,7 @@ import { pick } from '../data/i18n';
 import { getLocalizedTitle } from '../data/lookLocalization';
 import { removeGarmentBackgroundClientSide } from '../engine/garmentCutout';
 import { optimizeStudioPhotoFile } from '../engine/imageOptimizer';
+import { copyTextSafe } from '../engine/nativeShare';
 import {
   buildVirtualTryOnPromptPack,
   computeTryOnOverlayGeometry,
@@ -26,6 +27,7 @@ import {
   saveCustomVtonConfig,
 } from '../engine/virtualTryOnBridge';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { BYOKConfig, FashionDesign, Locale } from '../types/fashion';
 import { GarmentIllustration } from './GarmentIllustration';
 
@@ -85,11 +87,10 @@ export const VirtualTryOnModal: React.FC<VirtualTryOnModalProps> = ({
     setHeightCm(userHeightCm);
   }, [userHeightCm]);
 
+  useEscapeKey(open, onClose);
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
     const onPaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -116,13 +117,11 @@ export const VirtualTryOnModal: React.FC<VirtualTryOnModalProps> = ({
         }
       }
     };
-    window.addEventListener('keydown', onKey);
     window.addEventListener('paste', onPaste);
     return () => {
-      window.removeEventListener('keydown', onKey);
       window.removeEventListener('paste', onPaste);
     };
-  }, [open, tier, locale, onClose, onNotify]);
+  }, [open, tier, locale, onNotify]);
 
   const geom = useMemo(
     () =>
@@ -509,7 +508,8 @@ export const VirtualTryOnModal: React.FC<VirtualTryOnModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard.writeText(promptPack).then(() => {
+                      void copyTextSafe(promptPack).then((ok) => {
+                        if (!ok) return;
                         setCopiedPrompt(true);
                         setTimeout(() => setCopiedPrompt(false), 1800);
                         onNotify(

@@ -125,7 +125,7 @@ function getContrastInk(hex: string): string {
   return lum > 0.58 ? '#1B1A18' : '#F4F0E6';
 }
 
-export function getBackdropThemeColors(mood: BackdropMood = 'paper') {
+function getBackdropThemeColors(mood: BackdropMood = 'paper') {
   if (mood === 'midnight') {
     return {
       bgClass: 'bg-[#111110] atelier-grid-dark',

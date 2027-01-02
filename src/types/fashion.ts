@@ -164,7 +164,9 @@ export interface InspirationComment {
   createdAt: number;
 }
 
-export type CallingCardTheme = 'ivory' | 'noir' | 'linen';
+export type CallingCardTheme = 'ivory' | 'noir' | 'linen' | 'sakura' | 'emerald';
+
+export type CallingCardMotif = 'ribbon' | 'shears' | 'sparkle' | 'monogram';
 
 export interface DesignerProfile {
   id: string;
@@ -179,6 +181,9 @@ export interface DesignerProfile {
   avatarHex: string;
   avatarImageUrl?: string;
   cardTheme?: CallingCardTheme;
+  cardMotif?: CallingCardMotif;
+  offerings?: string[];
+  whatsapp?: string;
   website?: string;
   instagram?: string;
   tiktok?: string;

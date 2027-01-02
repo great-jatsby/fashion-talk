@@ -1,8 +1,18 @@
 import { pick } from '../data/i18n';
 import { Locale } from '../types/fashion';
-import { decodeCardPreviewToken } from './cardPreviewCodec';
-import { FitPassportSpec, parseFitPassportFromSearch } from './fitPassportEngine';
-import { parseStoreFitSpecFromSearch, StoreFitSpec } from './storeFitVerdictEngine';
+import {
+  BestieDuelSpec,
+  CapsuleSpec,
+  FitPassportSpec,
+  hasPlainDesignQueryInSearch,
+  parseCapsuleSpecFromSearch,
+  parseDuelSpecFromSearch,
+  parseFitPassportFromSearch,
+  parseStoreFitSpecFromSearch,
+  peekCardPreviewHandle,
+  peekPlainCardHandleFromSearch,
+  StoreFitSpec,
+} from './urlSpecCodecs';
 
 export type QuickstartTab = 'preview' | 'use' | 'deploy';
 
@@ -15,11 +25,15 @@ export type ResolvedAppRoute =
   | { kind: 'demo' }
   | { kind: 'twin'; friendSpec?: FitPassportSpec }
   | { kind: 'store-fit'; spec?: StoreFitSpec }
+  | { kind: 'capsule'; spec?: CapsuleSpec }
+  | { kind: 'duel'; spec?: BestieDuelSpec }
   | { kind: 'quickstart'; tab: QuickstartTab }
+  | { kind: 'ai-design'; search: string }
   | {
       kind: 'designer-card';
       handle: string;
       previewToken?: string;
+      plainCardSearch?: string;
       marketingPreview?: boolean;
     }
   | { kind: 'look'; slug: string }
@@ -57,14 +71,51 @@ export function resolveFaultTolerantRoute(
   const cleanPath = decodedPath.trim().replace(/\/+$/, '') || '/';
   const lower = cleanPath.toLowerCase();
 
-  // Query param fallbacks (?view=designers, ?studio=lin_atelier, ?look=ft-001..., ?c=<previewToken> or ?card=<previewToken>)
+  // Query param fallbacks (?view=designers, ?studio=lin_atelier, ?look=ft-001..., ?c=<previewToken> or plain AI ?card=1&name=...)
   const sp = new URLSearchParams(search || '');
-  const qPreviewToken = (sp.get('c') || sp.get('card'))?.trim() || undefined;
+  const rawCardParam = sp.get('card')?.trim();
+  const isPlainCardFlag =
+    rawCardParam === '1' || rawCardParam === 'new' || rawCardParam === 'true';
+  const qPreviewToken =
+    sp.get('c')?.trim() || (!isPlainCardFlag ? rawCardParam : undefined) || undefined;
   const qMarketingFlag =
     Boolean(qPreviewToken) ||
+    isPlainCardFlag ||
     sp.get('preview') === '1' ||
     sp.get('marketing') === '1' ||
     sp.get('kit') === 'marketing';
+
+  // Universal Plain-URL AI Tool Calling Card Builder (/@handle?card=1&..., /?card=1&name=..., or /card/new?name=...)
+  if (lower === '/card/new' || isPlainCardFlag) {
+    const pathHandleMatch = cleanPath.match(
+      /^\/(?:preview\/@?|card-preview\/@?|@|studio\/@?|designer\/@?|atelier\/@?|cards?\/@?)([a-zA-Z0-9_.-]{2,32})$/i,
+    );
+    const pathHandleHint =
+      pathHandleMatch && lower !== '/card/new' ? pathHandleMatch[1] : undefined;
+    const normalizedSearch =
+      lower === '/card/new' && !isPlainCardFlag
+        ? `${search ? `${search}&` : '?'}card=1`
+        : search;
+    const plainHandle =
+      peekPlainCardHandleFromSearch(normalizedSearch, pathHandleHint) || 'my_atelier';
+    return {
+      kind: 'designer-card',
+      handle: plainHandle,
+      plainCardSearch: normalizedSearch,
+      marketingPreview: false,
+    };
+  }
+
+  // Universal Plain-URL AI Tool Garment Design Builder (/?design=1&title=... or /design/new?title=...)
+  if (lower === '/design/new' || hasPlainDesignQueryInSearch(search)) {
+    return {
+      kind: 'ai-design',
+      search:
+        lower === '/design/new' && !hasPlainDesignQueryInSearch(search)
+          ? `${search ? `${search}&` : '?'}design=1`
+          : search,
+    };
+  }
 
   // Shareable Calling Card Preview routes: /preview/@:handle?c=..., /preview/:handle, /card-preview?c=...
   const previewCardMatch = cleanPath.match(/^\/(?:preview|card-preview)\/@?([a-zA-Z0-9_.-]{2,32})$/i);
@@ -85,15 +136,92 @@ export function resolveFaultTolerantRoute(
   }
 
   if ((lower === '/preview' || lower === '/card-preview') && qPreviewToken) {
-    const decoded = decodeCardPreviewToken(qPreviewToken);
-    if (decoded) {
+    const peekedHandle = peekCardPreviewHandle(qPreviewToken);
+    if (peekedHandle) {
       return {
         kind: 'designer-card',
-        handle: decoded.handle,
+        handle: peekedHandle,
         previewToken: qPreviewToken,
         marketingPreview: true,
       };
     }
+  }
+
+  // Explicit first-class tool & embed pathnames take strict precedence over root `?studio=` / `?look=` fallbacks (`Bug B73` / `C58`)
+  if (lower === '/demo' || lower === '/tour' || lower === '/video') {
+    return { kind: 'demo' };
+  }
+  if (lower === '/twin' || lower === '/passport' || lower === '/fit-id' || lower === '/fit-passport') {
+    return { kind: 'twin', friendSpec: parseFitPassportFromSearch(search) ?? undefined };
+  }
+  if (lower === '/fit' || lower === '/fit-check' || lower === '/will-it-fit') {
+    return { kind: 'store-fit', spec: parseStoreFitSpecFromSearch(search) ?? undefined };
+  }
+  if (lower === '/capsule' || lower === '/pack' || lower === '/wardrobe') {
+    return { kind: 'capsule', spec: parseCapsuleSpecFromSearch(search) ?? undefined };
+  }
+  if (lower === '/duel' || lower === '/vs' || lower === '/compare-height') {
+    return { kind: 'duel', spec: parseDuelSpecFromSearch(search) ?? undefined };
+  }
+
+  const embedMatch = cleanPath.match(/^\/embed\/(?:look\/)?([a-zA-Z0-9_-]{2,90})$/i);
+  if (embedMatch) {
+    return { kind: 'embed', slug: embedMatch[1].toLowerCase() };
+  }
+
+  if (lower === '/' || lower === '/explore' || lower === '/gallery' || lower === '/home') {
+    const qView = sp.get('view')?.toLowerCase();
+    if (qView === 'twin' || qView === 'passport' || sp.get('twin') === '1') {
+      return { kind: 'twin', friendSpec: parseFitPassportFromSearch(search) ?? undefined };
+    }
+    if (qView === 'fit' || qView === 'fit-check' || sp.get('fit') === '1') {
+      return { kind: 'store-fit', spec: parseStoreFitSpecFromSearch(search) ?? undefined };
+    }
+    if (qView === 'capsule' || qView === 'pack' || sp.get('capsule') === '1') {
+      return { kind: 'capsule', spec: parseCapsuleSpecFromSearch(search) ?? undefined };
+    }
+    if (qView === 'duel' || qView === 'vs' || sp.get('duel') === '1') {
+      return { kind: 'duel', spec: parseDuelSpecFromSearch(search) ?? undefined };
+    }
+    if (qPreviewToken) {
+      const peekedHandle = peekCardPreviewHandle(qPreviewToken);
+      if (peekedHandle) {
+        return {
+          kind: 'designer-card',
+          handle: peekedHandle,
+          previewToken: qPreviewToken,
+          marketingPreview: true,
+        };
+      }
+    }
+    const qLookRoot = sp.get('look')?.trim();
+    if (qLookRoot && /^[a-zA-Z0-9_-]{2,80}$/.test(qLookRoot)) {
+      return { kind: 'look', slug: qLookRoot.toLowerCase() };
+    }
+    const qStudioRoot = (sp.get('studio') || sp.get('designer') || sp.get('handle'))?.trim();
+    if (qStudioRoot) {
+      const h = qStudioRoot.toLowerCase().replace(/^@+/, '').replace(/[^a-z0-9_-]+/g, '');
+      if (h.length >= 2) {
+        return {
+          kind: 'designer-card',
+          handle: h.slice(0, 24),
+          previewToken: qPreviewToken,
+          marketingPreview: qMarketingFlag || undefined,
+        };
+      }
+    }
+    if (qView === 'designers' || qView === 'studios') return { kind: 'studios' };
+    if (qView === 'closet' || qView === 'saved') return { kind: 'saved' };
+    if (qView === 'protocol' || qView === 'mcp') return { kind: 'protocol' };
+    if (qView === 'support' || qView === 'donate') return { kind: 'support' };
+    if (qView === 'demo' || qView === 'tour' || qView === 'video') return { kind: 'demo' };
+    if (qView === 'start' || qView === 'quickstart' || qView === 'preview' || qView === 'deploy') {
+      return {
+        kind: 'quickstart',
+        tab: qView === 'deploy' ? 'deploy' : qView === 'start' ? 'use' : 'preview',
+      };
+    }
+    return { kind: 'explore' };
   }
 
   const qLook = sp.get('look')?.trim();
@@ -111,39 +239,6 @@ export function resolveFaultTolerantRoute(
         marketingPreview: qMarketingFlag || undefined,
       };
     }
-  }
-
-  if (lower === '/' || lower === '/explore' || lower === '/gallery' || lower === '/home') {
-    if (qPreviewToken) {
-      const decoded = decodeCardPreviewToken(qPreviewToken);
-      if (decoded) {
-        return {
-          kind: 'designer-card',
-          handle: decoded.handle,
-          previewToken: qPreviewToken,
-          marketingPreview: true,
-        };
-      }
-    }
-    const qView = sp.get('view')?.toLowerCase();
-    if (qView === 'designers' || qView === 'studios') return { kind: 'studios' };
-    if (qView === 'closet' || qView === 'saved') return { kind: 'saved' };
-    if (qView === 'protocol' || qView === 'mcp') return { kind: 'protocol' };
-    if (qView === 'support' || qView === 'donate') return { kind: 'support' };
-    if (qView === 'demo' || qView === 'tour' || qView === 'video') return { kind: 'demo' };
-    if (qView === 'twin' || qView === 'passport' || sp.get('twin') === '1') {
-      return { kind: 'twin', friendSpec: parseFitPassportFromSearch(search) ?? undefined };
-    }
-    if (qView === 'fit' || qView === 'fit-check' || sp.get('fit') === '1') {
-      return { kind: 'store-fit', spec: parseStoreFitSpecFromSearch(search) ?? undefined };
-    }
-    if (qView === 'start' || qView === 'quickstart' || qView === 'preview' || qView === 'deploy') {
-      return {
-        kind: 'quickstart',
-        tab: qView === 'deploy' ? 'deploy' : qView === 'start' ? 'use' : 'preview',
-      };
-    }
-    return { kind: 'explore' };
   }
 
   if (
@@ -166,16 +261,6 @@ export function resolveFaultTolerantRoute(
     return { kind: 'quickstart', tab };
   }
 
-  if (lower === '/demo' || lower === '/tour' || lower === '/video') {
-    return { kind: 'demo' };
-  }
-  if (lower === '/twin' || lower === '/passport' || lower === '/fit-id' || lower === '/fit-passport') {
-    return { kind: 'twin', friendSpec: parseFitPassportFromSearch(search) ?? undefined };
-  }
-  if (lower === '/fit' || lower === '/fit-check' || lower === '/will-it-fit') {
-    return { kind: 'store-fit', spec: parseStoreFitSpecFromSearch(search) ?? undefined };
-  }
-
   if (lower === '/studios' || lower === '/designers' || lower === '/ateliers') {
     return { kind: 'studios' };
   }
@@ -187,12 +272,6 @@ export function resolveFaultTolerantRoute(
   }
   if (lower === '/support' || lower === '/donate' || lower === '/patron') {
     return { kind: 'support' };
-  }
-
-  // Embed route: /embed/look/:slug or /embed/:slug
-  const embedMatch = cleanPath.match(/^\/embed\/(?:look\/)?([a-zA-Z0-9_-]{2,90})$/i);
-  if (embedMatch) {
-    return { kind: 'embed', slug: embedMatch[1].toLowerCase() };
   }
 
   // Designer Calling Card aliases (forward- & backward-compatible):
@@ -278,9 +357,25 @@ export function resolveDocumentTitle(
     studioIssueCode?: string | null;
     fitPassportOpen?: boolean;
     storeFitOpen?: boolean;
+    capsuleOpen?: boolean;
+    duelOpen?: boolean;
   },
   locale: Locale = 'en',
 ): string {
+  if (state.duelOpen) {
+    return pick(locale, {
+      en: 'Bestie Height Duel (/duel) · FASHION TALK',
+      es: 'Duelo de Estatura con Amigas (/duel) · FASHION TALK',
+      zh: '闺蜜同款身高差落点PK (/duel) · FASHION TALK',
+    });
+  }
+  if (state.capsuleOpen) {
+    return pick(locale, {
+      en: 'Height × City 3-Piece Capsule (/capsule) · FASHION TALK',
+      es: 'Cápsula 3 Piezas Altura × Clima (/capsule) · FASHION TALK',
+      zh: '身高 × 城市三件套胶囊衣橱 (/capsule) · FASHION TALK',
+    });
+  }
   if (state.storeFitOpen) {
     return pick(locale, {
       en: 'Any-Store Fit Verdict (/fit) · FASHION TALK',

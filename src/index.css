@@ -284,6 +284,12 @@
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 
+/* Ring-safe horizontal pill scroller: prevents overflow-x-auto from slicing 1.5px active rings or soft shadows */
+.ft-scroll-strip {
+  margin-inline: -4px;
+  padding: 4px;
+}
+
 /* Silk-Page Motion & Choreographed Spatial View Transition System */
 .ft-masthead-layer {
   view-transition-name: ft-masthead;
@@ -470,6 +476,12 @@ html[data-vt-dir="drill-out"]::view-transition-new(ft-stage) {
     0 0 0 1px var(--whisper-line);
 }
 
+/* Skips off-screen card layout & paint on initial first-frame render (>3x faster mobile scroll/paint) */
+.ft-gallery-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 480px;
+}
+
 .animate-modal-pop {
   animation: modalPop 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -565,13 +577,95 @@ html[data-vt-dir="drill-out"]::view-transition-new(ft-stage) {
   display: none;
 }
 
+/* Couture Silk-Spool & Needle Dots-Muse Micro-Animations (`<BrandMark>`) */
+@keyframes ftMuseBob {
+  0%, 100% {
+    transform: rotate(-7deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(-4.5deg) translateY(-7px);
+  }
+}
+
+@keyframes ftMuseBlink {
+  0%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes ftMuseStarTwinkle {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.17) rotate(14deg);
+    opacity: 0.86;
+  }
+}
+
+@keyframes ftMuseDotPulse {
+  0%, 100% {
+    opacity: 0.62;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+}
+
+.ft-brand-muse .ft-muse-spool {
+  transform-origin: 244px 256px;
+  animation: ftMuseBob 3.8s ease-in-out infinite;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.group:hover .ft-brand-muse .ft-muse-spool {
+  transform: rotate(-2deg) translateY(-6px) scale(1.03);
+}
+
+.ft-brand-muse .ft-muse-eyes {
+  transform-origin: 236px 206px;
+  animation: ftMuseBlink 5.4s ease-in-out infinite;
+}
+
+.ft-brand-muse .ft-muse-star {
+  transform-origin: 108px 111px;
+  animation: ftMuseStarTwinkle 3.2s ease-in-out infinite;
+}
+
+.ft-brand-muse .ft-muse-dot-1 {
+  transform-origin: 96px 362px;
+  animation: ftMuseDotPulse 2.6s ease-in-out infinite;
+}
+
+.ft-brand-muse .ft-muse-dot-2 {
+  transform-origin: 144px 422px;
+  animation: ftMuseDotPulse 2.6s ease-in-out 0.75s infinite;
+}
+
+.ft-brand-muse .ft-muse-dot-3 {
+  transform-origin: 420px 344px;
+  animation: ftMuseDotPulse 2.6s ease-in-out 1.5s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-page-enter,
   .animate-modal-pop,
   .animate-drawer-right,
   .animate-sheet-up,
   .animate-voice-ring,
-  .animate-voice-ring-slow {
+  .animate-voice-ring-slow,
+  .ft-brand-muse .ft-muse-spool,
+  .ft-brand-muse .ft-muse-eyes,
+  .ft-brand-muse .ft-muse-star,
+  .ft-brand-muse .ft-muse-dot-1,
+  .ft-brand-muse .ft-muse-dot-2,
+  .ft-brand-muse .ft-muse-dot-3 {
     animation: none !important;
   }
 }

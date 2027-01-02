@@ -26,6 +26,8 @@ import {
   resolveMicroBatchForDesign,
 } from '../engine/microBatchEngine';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
+import { copyTextSafe } from '../engine/nativeShare';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import {
   BodyBuild,
   FashionDesign,
@@ -78,22 +80,16 @@ export const MicroBatchModal: React.FC<MicroBatchModalProps> = ({
 
   const designSlug = design.slug || design.id;
 
+  useEscapeKey(open, onClose);
+
   useEffect(() => {
     if (!open) return;
     setReservedDone(false);
-    const unsub = subscribeMicroBatchForDesign(designSlug, (state) => {
+    return subscribeMicroBatchForDesign(designSlug, (state) => {
       setLiveDrop(state.drop);
       setLivePledges(state.pledges);
     });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      unsub();
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [open, designSlug, onClose]);
+  }, [open, designSlug]);
 
   const combinedPledges = useMemo(() => {
     if (livePledges.length > 0) return livePledges;
@@ -175,8 +171,7 @@ export const MicroBatchModal: React.FC<MicroBatchModalProps> = ({
   };
 
   const handleCopyCutOrder = async () => {
-    try {
-      await navigator.clipboard.writeText(resolved.factoryCutManifestText);
+    if (await copyTextSafe(resolved.factoryCutManifestText)) {
       setCopiedManifest(true);
       window.setTimeout(() => setCopiedManifest(false), 1800);
       onNotify(
@@ -186,8 +181,6 @@ export const MicroBatchModal: React.FC<MicroBatchModalProps> = ({
           zh: '零库存样衣房排料裁剪总单（含各身高衣长分档与总米数）已复制！',
         }),
       );
-    } catch {
-      // ignore
     }
   };
 

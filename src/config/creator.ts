@@ -1,8 +1,7 @@
-import { sanitizeStripePaymentLinkForEnv } from '../../convex/billingRules';
-
 /**
  * Environment & Public-Good Creator Configuration
  * Strictly separates staging (staging.fashiontalk.app) and production (fashiontalk.app).
+ * Zero external module imports so critical first-paint `index.js` stays ultra-lean.
  */
 export type AppEnvironment = 'development' | 'staging' | 'production';
 
@@ -102,25 +101,6 @@ export const CREATOR_CONFIG = {
   ] as CreatorLink[],
 };
 
-export const SUPPORT_CONFIG = {
-  // Environment-isolated Stripe Payment Links (`test_...` ONLY on staging; Live ONLY on production; zero cross-fallback)
-  patronDonationUrl: sanitizeStripePaymentLinkForEnv(
-    import.meta.env.VITE_PATRON_DONATION_URL,
-    ENV_CONFIG.appEnv,
-  ),
-  studioProCheckoutUrl: sanitizeStripePaymentLinkForEnv(
-    import.meta.env.VITE_STUDIO_PRO_CHECKOUT_URL,
-    ENV_CONFIG.appEnv,
-  ),
-  sponsorInquiryUrl: sanitizeStripePaymentLinkForEnv(
-    import.meta.env.VITE_ISSUE_SPONSOR_URL,
-    ENV_CONFIG.appEnv,
-  ),
-  // Intentionally disabled when empty: short-lived authenticated Billing Portal sessions are minted by Convex!
-  stripeBillingPortalUrl: '',
-  githubRepoUrl: 'https://github.com/great-jatsby/fashion-talk',
-};
-
 /**
  * V2.5 Object Storage (Cloudflare R2) & Zero-Initial-Bandwidth Media Delivery Config:
  * - Never store marketing/demo MP4s in Convex DB file storage (protects the 1 GB free bandwidth quota).
@@ -136,29 +116,3 @@ export const MEDIA_CONFIG = {
     (import.meta.env.VITE_DEMO_VIDEO_URL || '').trim().startsWith('http'),
   ),
 };
-
-/**
- * Safely appends `client_reference_id` (@handle) and `prefilled_email` onto live
- * `buy.stripe.com` Payment Links so Convex's Stripe webhook upgrades the exact studio automatically!
- */
-export function decorateStripeCheckoutUrl(
-  baseUrl: string,
-  opts?: { referenceId?: string | null; handle?: string | null; email?: string | null },
-): string {
-  if (!baseUrl || !opts) return baseUrl;
-  try {
-    const parsed = new URL(baseUrl);
-    if (!parsed.hostname.endsWith('stripe.com')) return baseUrl;
-    const explicitRef = (opts.referenceId || '').trim();
-    const cleanHandle = (opts.handle || '').replace(/^@+/, '').trim().toLowerCase();
-    if (explicitRef) {
-      parsed.searchParams.set('client_reference_id', explicitRef);
-    } else if (cleanHandle) {
-      parsed.searchParams.set('client_reference_id', cleanHandle);
-    }
-    if (opts.email?.trim()) parsed.searchParams.set('prefilled_email', opts.email.trim());
-    return parsed.toString();
-  } catch {
-    return baseUrl;
-  }
-}

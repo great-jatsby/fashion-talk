@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, CheckCircle2, Code2, Wand2, X } from 'lucide-react';
 import { pick } from '../data/i18n';
 import { AI_DEMO_PACKETS, parseAiPacketToDesign } from '../engine/aiPacketParser';
 import { buildProductionCutSheet } from '../engine/cutSheetEngine';
 import { resolveArtDirectionVisual } from '../engine/visualDirector';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { FashionDesign, Locale } from '../types/fashion';
 import { GarmentIllustration } from './GarmentIllustration';
 
@@ -46,14 +47,7 @@ export const AiImportModal: React.FC<AiImportModalProps> = ({
     [parsed],
   );
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 

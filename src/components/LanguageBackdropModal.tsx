@@ -1,7 +1,8 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Globe, Moon, Palette, Ruler, Sun, X } from 'lucide-react';
 import { pick } from '../data/i18n';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { Locale, StudioBackdrop } from '../types/fashion';
 
 interface LanguageBackdropModalProps {
@@ -102,14 +103,7 @@ export const LanguageBackdropModal: React.FC<LanguageBackdropModalProps> = ({
   onChangeUnit,
   onClose,
 }) => {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 

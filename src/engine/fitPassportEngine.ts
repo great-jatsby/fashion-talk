@@ -1,16 +1,20 @@
 import { pick } from '../data/i18n';
-import { getLocalizedTitle } from '../data/lookLocalization';
 import { BodyBuild, FashionDesign, Locale, UserFitProfile } from '../types/fashion';
 import { cmToFeetInches, evaluateGarmentFit } from './fitPhysics';
+import {
+  buildFitPassportShareUrl,
+  FitPassportSpec,
+  parseFitPassportFromSearch,
+  PassportAesthetic,
+  sanitizeFitPassportSpec,
+} from './urlSpecCodecs';
 
-export type PassportAesthetic = 'eastern' | 'tailoring' | 'architectural' | 'linen';
-
-export interface FitPassportSpec {
-  heightCm: number;
-  build: BodyBuild;
-  aesthetic: PassportAesthetic;
-  displayName?: string;
-}
+export {
+  buildFitPassportShareUrl,
+  parseFitPassportFromSearch,
+  sanitizeFitPassportSpec,
+};
+export type { FitPassportSpec, PassportAesthetic };
 
 export interface PassportMatchedLook {
   design: FashionDesign;
@@ -49,58 +53,55 @@ export interface FriendTwinDuelResult {
   summaryLine: string;
 }
 
-const VALID_BUILDS = new Set<BodyBuild>(['petite', 'balanced', 'broad', 'curvy', 'tall']);
-const VALID_AESTHETICS = new Set<PassportAesthetic>([
-  'eastern',
-  'tailoring',
-  'architectural',
-  'linen',
-]);
-
-export function sanitizeFitPassportSpec(raw: Partial<FitPassportSpec>): FitPassportSpec {
-  const numericHeight = Number.isFinite(raw.heightCm) ? Math.round(Number(raw.heightCm)) : 165;
-  const heightCm = Math.min(200, Math.max(148, numericHeight));
-  const build: BodyBuild =
-    raw.build && VALID_BUILDS.has(raw.build) ? raw.build : heightCm <= 160 ? 'petite' : 'balanced';
-  const aesthetic: PassportAesthetic =
-    raw.aesthetic && VALID_AESTHETICS.has(raw.aesthetic) ? raw.aesthetic : 'eastern';
-  const cleanName = (raw.displayName || '')
-    .trim()
-    .replace(/[\r\n<>]+/g, '')
-    .slice(0, 20);
-  return {
-    heightCm,
-    build,
-    aesthetic,
-    displayName: cleanName || undefined,
-  };
-}
-
-export function buildFitPassportShareUrl(spec: FitPassportSpec, origin: string): string {
-  const clean = sanitizeFitPassportSpec(spec);
-  const base = (origin || 'https://fashiontalk.app').replace(/\/+$/, '');
-  const sp = new URLSearchParams();
-  sp.set('h', String(clean.heightCm));
-  sp.set('b', clean.build);
-  sp.set('a', clean.aesthetic);
-  if (clean.displayName) {
-    sp.set('n', clean.displayName);
+/**
+ * Pure Hydration & Duel Resolution Invariant (Bug B22 & B27 Fix):
+ * - When a visitor opens `/twin?h=158&b=petite&a=eastern` WITHOUT `n=<FriendName>` AND has NOT
+ *   explicitly saved their own fit profile yet, adopt the URL spec directly so the modal badge
+ *   displays `FT-158P-NE` (zero confusing "You 168cm vs 158cm" phantom self-duel!).
+ * - When `n=<FriendName>` IS present (e.g. `n=Sora`) OR the visitor ALREADY has a distinct saved
+ *   height profile, activate Friend Proportion Duel (`mode: 'duel'`).
+ */
+export function resolveTwinUrlHydration(
+  incomingSpec: FitPassportSpec | null | undefined,
+  savedProfile: UserFitProfile,
+  hasSavedFitProfile: boolean,
+): {
+  mode: 'self' | 'duel';
+  adoptedProfile: UserFitProfile;
+  adoptedAesthetic: PassportAesthetic;
+  duelFriendSpec: FitPassportSpec | null;
+} {
+  if (!incomingSpec) {
+    return {
+      mode: 'self',
+      adoptedProfile: savedProfile,
+      adoptedAesthetic: 'eastern',
+      duelFriendSpec: null,
+    };
   }
-  return `${base}/twin?${sp.toString()}`;
-}
+  const hasExplicitFriendName = Boolean(incomingSpec.displayName?.trim());
+  const heightDiffersFromSaved =
+    hasSavedFitProfile && savedProfile.heightCm !== incomingSpec.heightCm;
 
-export function parseFitPassportFromSearch(search: string): FitPassportSpec | null {
-  const sp = new URLSearchParams(search || '');
-  const rawH = sp.get('h');
-  if (!rawH) return null;
-  const parsedH = Number(rawH);
-  if (!Number.isFinite(parsedH)) return null;
-  return sanitizeFitPassportSpec({
-    heightCm: parsedH,
-    build: (sp.get('b') as BodyBuild | null) ?? undefined,
-    aesthetic: (sp.get('a') as PassportAesthetic | null) ?? undefined,
-    displayName: sp.get('n') ?? undefined,
-  });
+  if (hasExplicitFriendName || heightDiffersFromSaved) {
+    return {
+      mode: 'duel',
+      adoptedProfile: savedProfile,
+      adoptedAesthetic: incomingSpec.aesthetic,
+      duelFriendSpec: incomingSpec,
+    };
+  }
+
+  return {
+    mode: 'self',
+    adoptedProfile: {
+      ...savedProfile,
+      heightCm: incomingSpec.heightCm,
+      build: incomingSpec.build,
+    },
+    adoptedAesthetic: incomingSpec.aesthetic,
+    duelFriendSpec: null,
+  };
 }
 
 function scoreAestheticAffinity(design: FashionDesign, aesthetic: PassportAesthetic): number {
@@ -304,114 +305,4 @@ export function computeFriendTwinDuel(
     sharedBestLook,
     summaryLine,
   };
-}
-
-export async function renderFitPassportPng(
-  passport: SilhouettePassport,
-  locale: Locale,
-): Promise<string> {
-  const W = 1080;
-  const H = 1350;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
-
-  // Warm museum stone card
-  ctx.fillStyle = '#F2F1ED';
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.fillStyle = '#FAF9F7';
-  ctx.beginPath();
-  ctx.roundRect(48, 48, W - 96, H - 96, 36);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(24,24,26,0.1)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // Top header stamp
-  ctx.fillStyle = '#A64636';
-  ctx.font = '600 22px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText(`FASHION TALK · SILHOUETTE PASSPORT · ${passport.code}`, 104, 132);
-
-  // Archetype headline
-  ctx.fillStyle = '#18181A';
-  ctx.font = '600 62px Georgia, "Noto Serif SC", serif';
-  const headline = passport.displayName
-    ? `${passport.displayName} · ${passport.heightCm} cm`
-    : passport.heightFormatted;
-  ctx.fillText(headline, 104, 224);
-
-  ctx.fillStyle = '#55534E';
-  ctx.font = '500 34px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-  ctx.fillText(passport.archetypeTitle, 104, 282);
-
-  // 3 Golden Number Cards
-  const boxes = [
-    {
-      label: pick(locale, { en: 'CROPPED JACKET', es: 'CHAQUETA CORTA', zh: '短夹克黄金衣长' }),
-      val: `${passport.croppedSweetCm[0]}–${passport.croppedSweetCm[1]} cm`,
-      accent: '#18181A',
-    },
-    {
-      label: pick(locale, { en: 'GOLDEN MIDI COAT', es: 'ABRIGO MIDI IDEAL', zh: '中长风衣显高甜区' }),
-      val: `${passport.midiSweetCm[0]}–${passport.midiSweetCm[1]} cm`,
-      accent: '#2D5944',
-    },
-    {
-      label: pick(locale, { en: 'NO-DRAG MAXI CEILING', es: 'LÍMITE MAXI SEGURO', zh: '不拖地极限安全上限' }),
-      val: `≤ ${passport.maxiSafeCeilingCm} cm`,
-      accent: '#A64636',
-    },
-  ];
-
-  boxes.forEach((b, idx) => {
-    const y = 348 + idx * 176;
-    ctx.fillStyle = '#EFECE5';
-    ctx.beginPath();
-    ctx.roundRect(104, y, W - 208, 148, 24);
-    ctx.fill();
-
-    ctx.fillStyle = '#6E6960';
-    ctx.font = '600 21px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(b.label, 144, y + 54);
-
-    ctx.fillStyle = b.accent;
-    ctx.font = '700 48px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(b.val, 144, y + 114);
-  });
-
-  // Top matched pieces
-  ctx.fillStyle = '#6E6960';
-  ctx.font = '600 21px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText(
-    pick(locale, {
-      en: `IDEAL FABRIC WEIGHT: ${passport.idealGsmRange[0]}–${passport.idealGsmRange[1]} GSM · TOP MATCHES`,
-      es: `GRAMAJE IDEAL: ${passport.idealGsmRange[0]}–${passport.idealGsmRange[1]} GSM · TOP MATCHES`,
-      zh: `推荐不压身克重：${passport.idealGsmRange[0]}–${passport.idealGsmRange[1]} GSM · 高匹配版型`,
-    }),
-    104,
-    936,
-  );
-
-  passport.topMatches.slice(0, 2).forEach((m, idx) => {
-    const y = 972 + idx * 82;
-    const title = getLocalizedTitle(m.design, locale).slice(0, 32);
-    ctx.fillStyle = '#18181A';
-    ctx.font = '500 30px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-    ctx.fillText(`• ${title}  (${m.recommendedSize} · ${m.fitScore}% Fit)`, 104, y + 36);
-  });
-
-  // Footer CTA pill
-  ctx.fillStyle = '#18181A';
-  ctx.beginPath();
-  ctx.roundRect(104, 1172, W - 208, 86, 43);
-  ctx.fill();
-
-  ctx.fillStyle = '#FAF9F7';
-  ctx.font = '600 25px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText('Test & compare your height → fashiontalk.app/twin', 148, 1224);
-
-  return canvas.toDataURL('image/png');
 }

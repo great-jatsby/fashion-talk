@@ -20,11 +20,19 @@ export interface DxfPatternSummary {
 }
 
 function asciiClean(input: string): string {
-  return input.replace(/[^\x20-\x7E]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return (input || '').replace(/[^\x20-\x7E]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function escapeXmlText(input: string): string {
+  return asciiClean(input)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function fmt(n: number): string {
-  return Number(n.toFixed(2)).toString();
+  return Number.isFinite(n) ? Number(n.toFixed(2)).toString() : '0';
 }
 
 function dxfClosedPolyline(
@@ -127,7 +135,10 @@ export function buildGarmentPatternDxf(
 ): DxfPatternSummary {
   const size = options.size;
   const hemBlock: HemBlockCode = options.hemBlock ?? 'standard_0cm';
-  const sa = options.seamAllowanceCm ?? 1.5;
+  const rawSa = Number(options.seamAllowanceCm);
+  const sa = Number.isFinite(rawSa)
+    ? Math.min(6, Math.max(0, Number(rawSa.toFixed(2))))
+    : 1.5;
   const sheet = buildProductionCutSheet(design, 'en');
 
   const getMeas = (code: string, fallback: number): number => {
@@ -256,8 +267,10 @@ export function buildGarmentPatternDxf(
   );
   pieceNames.push('COLLAR_BAND');
 
+  const hasSleevePiece = design.dna.sleeves !== 'sleeveless';
+  const maxPieceHeight = hasSleevePiece ? Math.max(bodyLen, sleeveLen) : bodyLen;
   const boundingWidthCm = Number((cx + neckHalf * 2 + sa * 2).toFixed(1));
-  const boundingHeightCm = Number((Math.max(bodyLen, sleeveLen) + sa * 2).toFixed(1));
+  const boundingHeightCm = Number((maxPieceHeight + sa * 2).toFixed(1));
 
   const dxfHeader = [
     '0',
@@ -340,7 +353,11 @@ export function buildGarmentPatternDxf(
     '',
   ].join('\n');
 
-  const slugBase = (design.slug || design.issueCode).toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+  const slugBase =
+    (design.slug || design.issueCode || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'pattern-block';
   const fileName = `${slugBase}-${size.toLowerCase()}-${hemBlock.replace(/[^a-z0-9]+/g, '')}.dxf`;
 
   return {
@@ -377,12 +394,13 @@ export function buildCombinedTechFlatSvg(design: FashionDesign): string {
       .replace(/^[\s\S]*?<svg[^>]*>/i, '')
       .replace(/<\/svg>\s*$/i, '');
 
-  const title = asciiClean(design.titleEn || design.title || design.issueCode);
+  const title = escapeXmlText(design.titleEn || design.title || design.issueCode || 'GARMENT');
+  const safeCode = escapeXmlText(design.issueCode || 'FT');
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 720" width="1040" height="720">`,
     `  <rect width="1040" height="720" fill="#FAF9F6"/>`,
-    `  <text x="44" y="42" font-family="sans-serif" font-size="16" font-weight="700" fill="#141416">FASHION TALK VECTOR TECH FLATS · ${title} (${design.issueCode})</text>`,
+    `  <text x="44" y="42" font-family="sans-serif" font-size="16" font-weight="700" fill="#141416">FASHION TALK VECTOR TECH FLATS · ${title} (${safeCode})</text>`,
     `  <g transform="translate(30, 62) scale(0.92)">${unwrap(frontSvg)}</g>`,
     `  <g transform="translate(530, 62) scale(0.92)">${unwrap(backSvg)}</g>`,
     `</svg>`,

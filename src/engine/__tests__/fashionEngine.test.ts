@@ -12,11 +12,9 @@ import {
   validatePortalConfigurationForEnv,
   verifyBoundStudioProSubscriptionOnStripe,
 } from '../../../convex/billingRules';
-import {
-  AI_SHOWCASE_CASES,
-  buildAiCreationAndMarketingPlaybook,
-} from '../../data/aiShowcaseCases';
-import { CREATOR_CONFIG, decorateStripeCheckoutUrl, MEDIA_CONFIG } from '../../config/creator';
+import { AI_SHOWCASE_CASES } from '../../data/aiShowcaseCases';
+import { buildAiCreationAndMarketingPlaybook } from '../aiPlaybookBuilder';
+import { CREATOR_CONFIG, MEDIA_CONFIG } from '../../config/creator';
 import { buildGarmentSvgMarkup } from '../../components/GarmentIllustration';
 import {
   EDITORIAL_ISSUES,
@@ -34,7 +32,8 @@ import {
   matchSampleRoomsForGarment,
 } from '../../data/sampleRooms';
 import { SEED_GALLERY } from '../../data/seedGallery';
-import { AI_DEMO_PACKETS, computeGarmentDiff, parseAiPacketToDesign } from '../aiPacketParser';
+import { AI_DEMO_PACKETS, parseAiPacketToDesign } from '../aiPacketParser';
+import { computeGarmentDiff } from '../garmentDiff';
 import {
   buildStudioBioCopy,
   buildStudioShopifyScriptTag,
@@ -75,7 +74,6 @@ import {
 } from '../virtualTryOnBridge';
 import {
   buildChineseImagePromptFromDNA,
-  COUTURE_MUSE_DICE,
   parseVoiceDesign,
 } from '../fashionNlu';
 import {
@@ -207,7 +205,6 @@ describe('Visual Director & Zero-Backend Share Codecs', () => {
     const sample = SEED_GALLERY[1]; // Glazed Crimson Dress
     const zhPrompt = buildChineseImagePromptFromDNA(sample.dna, sample.voiceQuote);
     expect(zhPrompt).toContain('高定时尚杂志');
-    expect(COUTURE_MUSE_DICE.zh.length).toBeGreaterThanOrEqual(6);
 
     const refined = parseVoiceDesign('改成短款比例', sample.dna, 'zh');
     expect(refined.title).not.toContain('墨青');
@@ -560,7 +557,13 @@ describe('Visual Director & Zero-Backend Share Codecs', () => {
     expect(embed).toContain('<iframe');
     expect(embed).toContain('https://fashiontalk.app/embed/look/ft-001-rain-night-trench');
 
-    expect(Object.keys(CALLING_CARD_THEMES)).toEqual(['ivory', 'noir', 'linen']);
+    expect(Object.keys(CALLING_CARD_THEMES)).toEqual([
+      'ivory',
+      'linen',
+      'sakura',
+      'noir',
+      'emerald',
+    ]);
   });
 
   it('normalizes fault-tolerant routes, sanitizes external URLs, adapts museum stage mats, and builds AI critique prompts', () => {
@@ -611,24 +614,16 @@ describe('Visual Director & Zero-Backend Share Codecs', () => {
     expect(critique.aiRenderPrompts.jimengDoubaoZh.length).toBeGreaterThan(20);
   });
 
-  it('resolves /demo deep links and decorates Stripe Payment Links safely with @handle and email', () => {
+  it('resolves /demo deep links and sanitizes Stripe Payment Links by environment orthogonality', () => {
     expect(resolveFaultTolerantRoute('/demo')).toEqual({ kind: 'demo' });
     expect(resolveFaultTolerantRoute('/', '?view=demo')).toEqual({ kind: 'demo' });
 
-    const stripeUrl = decorateStripeCheckoutUrl('https://buy.stripe.com/test_studio_pro_123', {
-      handle: '@Mira_Studio',
-      email: 'mira@atelier.jp',
-    });
-    expect(stripeUrl).toBe(
-      'https://buy.stripe.com/test_studio_pro_123?client_reference_id=mira_studio&prefilled_email=mira%40atelier.jp',
-    );
-
-    // Non-Stripe fallback URLs (e.g. GitHub Sponsors or X) remain untouched
-    const githubUrl = decorateStripeCheckoutUrl('https://github.com/sponsors/great-jatsby', {
-      handle: '@mira_studio',
-      email: 'mira@atelier.jp',
-    });
-    expect(githubUrl).toBe('https://github.com/sponsors/great-jatsby');
+    expect(
+      sanitizeStripePaymentLinkForEnv('https://buy.stripe.com/test_studio_pro_123', 'staging'),
+    ).toBe('https://buy.stripe.com/test_studio_pro_123');
+    expect(
+      sanitizeStripePaymentLinkForEnv('https://buy.stripe.com/test_studio_pro_123', 'production'),
+    ).toBe('');
   });
 
   it('filters V2.0 Editorial Issue Drops, removes perimeter backgrounds in 2D Cutout, and recommends Climate GSM capsules', () => {
@@ -1245,7 +1240,7 @@ describe('Visual Director & Zero-Backend Share Codecs', () => {
       'https://staging.fashiontalk.app',
       'zh',
     );
-    expect(dmKit.fitUrl).toBe('https://staging.fashiontalk.app/embed/look/ft-006-moonlight-linen-shirt');
+    expect(dmKit.fitUrl).toContain('https://staging.fashiontalk.app/fit?cat=top&cm=60&studio=cloud_loom');
     expect(dmKit.dmMessage).toContain('云织工坊 Cloud Loom');
 
     const launchPost = buildStudioMarketingLaunchPost(profile, previewUrl, 'en');

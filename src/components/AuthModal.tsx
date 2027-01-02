@@ -24,6 +24,7 @@ import {
   verifyOtpInConvex,
 } from '../engine/convexBridge';
 import { AuthSessionState, Locale } from '../types/fashion';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 interface AuthModalProps {
   open: boolean;
@@ -86,15 +87,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
+  useEscapeKey(open, onClose);
+
   useEffect(() => {
     if (!open) return;
     setErrorMsg(null);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open]);
 
   useEffect(() => {
     if (cooldown <= 0) return;

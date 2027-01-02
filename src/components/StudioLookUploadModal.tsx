@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
@@ -18,6 +18,7 @@ import { pick } from '../data/i18n';
 import { parseVoiceDesign } from '../engine/fashionNlu';
 import { removeGarmentBackgroundClientSide } from '../engine/garmentCutout';
 import { OptimizedStudioPhoto, optimizeStudioPhotoFile } from '../engine/imageOptimizer';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import {
   ColorSwatch,
   FashionDesign,
@@ -81,20 +82,14 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
 
   const [optimizing, setOptimizing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [dragSlot, setDragSlot] = useState<'front' | 'back' | 'detail' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fileRef = useRef<HTMLInputElement | null>(null);
   const backFileRef = useRef<HTMLInputElement | null>(null);
   const detailFileRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useEscapeKey(open, onClose);
 
   if (!open) return null;
 
@@ -159,24 +154,17 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanTitle = title.trim();
     const cleanNote = voiceNote.trim();
-    if (!cleanTitle) {
-      setError(
-        pick(locale, {
-          en: 'Please enter a piece title.',
-          es: 'Introduce un título para la prenda.',
-          zh: '请输入作品名称。',
-        }),
-      );
-      return;
-    }
+    const briefSeed = cleanNote || `${title.trim() || 'Atelier'} ${category} ${length}`;
+    const parsed = parseVoiceDesign(briefSeed, null, locale);
+    const cleanTitle =
+      title.trim() ||
+      (locale === 'zh' ? parsed.title : parsed.titleEn) ||
+      `Studio ${category.charAt(0).toUpperCase() + category.slice(1)}`;
 
     setSubmitting(true);
     setError(null);
     try {
-      const briefSeed = cleanNote || `${cleanTitle} ${category} ${length}`;
-      const parsed = parseVoiceDesign(briefSeed, null, locale);
       const dna = {
         ...parsed.dna,
         category,
@@ -324,7 +312,25 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="w-full aspect-[3/4] rounded-2xl ft-card overflow-hidden flex flex-col items-center justify-center gap-2.5 p-3 text-center cursor-pointer"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (dragSlot !== 'front') setDragSlot('front');
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  if (dragSlot === 'front') setDragSlot(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragSlot(null);
+                  const f = e.dataTransfer?.files?.[0];
+                  if (f && f.type.startsWith('image/')) void handleFileChange(f, 'front');
+                }}
+                className={`w-full aspect-[3/4] rounded-2xl ft-card overflow-hidden flex flex-col items-center justify-center gap-2.5 p-3 text-center cursor-pointer transition-shadow ${
+                  dragSlot === 'front' ? 'ring-2 ring-[var(--signal-vermilion)]' : ''
+                }`}
               >
                 {optimizing ? (
                   <Loader2 className="w-6 h-6 animate-spin text-[var(--signal-vermilion)]" />
@@ -358,7 +364,25 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
                 <button
                   type="button"
                   onClick={() => backFileRef.current?.click()}
-                  className="p-2 rounded-xl ft-card flex items-center gap-2 text-left text-[11px] cursor-pointer"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragSlot !== 'back') setDragSlot('back');
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    if (dragSlot === 'back') setDragSlot(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragSlot(null);
+                    const f = e.dataTransfer?.files?.[0];
+                    if (f && f.type.startsWith('image/')) void handleFileChange(f, 'back');
+                  }}
+                  className={`p-2 rounded-xl ft-card flex items-center gap-2 text-left text-[11px] cursor-pointer ${
+                    dragSlot === 'back' ? 'ring-2 ring-[var(--signal-vermilion)]' : ''
+                  }`}
                 >
                   {backPhoto ? (
                     <img
@@ -381,7 +405,25 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
                 <button
                   type="button"
                   onClick={() => detailFileRef.current?.click()}
-                  className="p-2 rounded-xl ft-card flex items-center gap-2 text-left text-[11px] cursor-pointer"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragSlot !== 'detail') setDragSlot('detail');
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    if (dragSlot === 'detail') setDragSlot(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragSlot(null);
+                    const f = e.dataTransfer?.files?.[0];
+                    if (f && f.type.startsWith('image/')) void handleFileChange(f, 'detail');
+                  }}
+                  className={`p-2 rounded-xl ft-card flex items-center gap-2 text-left text-[11px] cursor-pointer ${
+                    dragSlot === 'detail' ? 'ring-2 ring-[var(--signal-vermilion)]' : ''
+                  }`}
                 >
                   {detailPhoto ? (
                     <img
@@ -452,76 +494,15 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
               )}
             </div>
 
-            <div className="sm:col-span-7 space-y-3.5">
-              <div>
-                <label className="block font-mono-tech text-[10px] uppercase ft-muted mb-1">
-                  {pick(locale, { en: 'PIECE TITLE', es: 'TÍTULO DE PRENDA', zh: '作品名称' })}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={pick(locale, {
-                    en: 'e.g. Kyoto Rain-Washed Linen Trench',
-                    es: 'ej. Gabardina de Lino Lavado',
-                    zh: '如：京都雨洗亚麻解构风衣',
-                  })}
-                  className="w-full px-4 py-2.5 rounded-2xl ft-card text-sm focus:outline-none focus:ring-2 focus:ring-[var(--pill-active-ring)]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-mono-tech text-[10px] uppercase ft-muted mb-1">
-                  {pick(locale, {
-                    en: 'DESIGNER VOICE NOTE / BEHIND THE SEAM',
-                    es: 'NOTA DE VOZ / HISTORIA',
-                    zh: '设计师灵感与工艺手记',
-                  })}
-                </label>
-                <textarea
-                  rows={2}
-                  value={voiceNote}
-                  onChange={(e) => setVoiceNote(e.target.value)}
-                  placeholder={pick(locale, {
-                    en: 'Describe the drape, movement, or craft story behind this silhouette…',
-                    es: 'Describe la caída, el tejido o la inspiración…',
-                    zh: '写下这件衣服的面料垂感、剪裁初衷或适合的穿着场景…',
-                  })}
-                  className="w-full px-4 py-2.5 rounded-2xl ft-card text-xs focus:outline-none focus:ring-2 focus:ring-[var(--pill-active-ring)]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-mono-tech text-[10px] uppercase ft-muted mb-1 inline-flex items-center gap-1">
-                  <Link2 className="w-3 h-3" />
-                  <span>
-                    {pick(locale, {
-                      en: 'OR IMAGE URL (OPTIONAL)',
-                      es: 'O URL DE IMAGEN (OPCIONAL)',
-                      zh: '或粘贴外部图片 URL（可选）',
-                    })}
-                  </span>
-                </label>
-                <input
-                  type="url"
-                  value={imageUrlInput}
-                  onChange={(e) => {
-                    setImageUrlInput(e.target.value);
-                    if (e.target.value.trim()) {
-                      setOptimized(null);
-                      setCutoutUrl(null);
-                    }
-                  }}
-                  placeholder="https://cdn.yourstudio.com/look-01.jpg"
-                  className="w-full px-4 py-2 rounded-2xl ft-card text-xs focus:outline-none"
-                />
-              </div>
-
-              {/* Category & Length Pills */}
-              <div className="space-y-2">
+            <div className="sm:col-span-7 space-y-4">
+              {/* Zero-Typing First: Tap Category & Length -> Ready to Publish Immediately! */}
+              <div className="space-y-2.5">
                 <span className="block font-mono-tech text-[10px] uppercase ft-muted">
-                  {pick(locale, { en: 'SILHOUETTE & LENGTH', es: 'SILUETA Y LARGO', zh: '品类与衣长' })}
+                  {pick(locale, {
+                    en: '2 · TAP PIECE TYPE & LENGTH (ZERO TYPING NEEDED)',
+                    es: '2 · ELIGE TIPO Y LARGO (SIN ESCRIBIR)',
+                    zh: '2 · 点选衣服品类与长度（无需打字即可直接发布）',
+                  })}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {CATEGORIES.map((c) => (
@@ -529,8 +510,8 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
                       key={c.id}
                       type="button"
                       onClick={() => setCategory(c.id)}
-                      className={`px-3 py-1 rounded-full text-[11px] cursor-pointer ${
-                        category === c.id ? 'ft-pill-active' : 'ft-pill'
+                      className={`px-3 py-1.5 rounded-full text-[11.5px] cursor-pointer ${
+                        category === c.id ? 'ft-btn-primary font-medium' : 'ft-pill'
                       }`}
                     >
                       {pick(locale, { en: c.en, es: c.es, zh: c.zh })}
@@ -544,7 +525,7 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
                       type="button"
                       onClick={() => setLength(l.id)}
                       className={`px-3 py-1 rounded-full text-[11px] cursor-pointer ${
-                        length === l.id ? 'ft-pill-active' : 'ft-pill'
+                        length === l.id ? 'ft-pill-active font-medium' : 'ft-pill'
                       }`}
                     >
                       {pick(locale, { en: l.en, es: l.es, zh: l.zh })}
@@ -553,51 +534,103 @@ export const StudioLookUploadModal: React.FC<StudioLookUploadModalProps> = ({
                 </div>
               </div>
 
-              {/* Editorial Issue Submission Tag */}
-              <div className="space-y-1.5">
-                <span className="block font-mono-tech text-[10px] uppercase ft-muted">
+              {/* Calm Collapsible Optional Details (Zero Form Intimidation!) */}
+              <details className="rounded-2xl ft-wash p-3.5 space-y-3 text-xs">
+                <summary className="font-medium cursor-pointer select-none ft-secondary hover:text-[var(--ink)]">
                   {pick(locale, {
-                    en: 'SUBMIT TO EDITORIAL ISSUE DROP (OPTIONAL)',
-                    es: 'ENVIAR A EDICIÓN EDITORIAL (OPCIONAL)',
-                    zh: '投稿至当期策展特辑（可选）',
+                    en: 'Optional: Custom Piece Name, Story Note, Image URL & Fabric GSM',
+                    es: 'Opcional: Nombre, Nota de Historia, URL y Gramaje GSM',
+                    zh: '选填：自定义作品名称、灵感手记、外链图片与面料克重',
                   })}
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {EDITORIAL_ISSUES.map((iss) => (
-                    <button
-                      key={iss.id}
-                      type="button"
-                      onClick={() =>
-                        setEditorialIssue((cur) => (cur === iss.id ? '' : iss.id))
-                      }
-                      className={`px-2.5 py-1 rounded-full text-[10.5px] cursor-pointer ${
-                        editorialIssue === iss.id ? 'ft-pill-active' : 'ft-pill'
-                      }`}
-                    >
-                      {pick(locale, { en: iss.badgeEn, es: iss.badgeEs, zh: iss.badgeZh })}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                </summary>
 
-              {/* Fabric Weight GSM */}
-              <div className="space-y-1.5 pt-1">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="ft-secondary">
-                    {pick(locale, { en: 'Fabric Weight', es: 'Peso del Tejido', zh: '面料克重' })}
-                  </span>
-                  <span className="font-mono-tech font-medium">{weightGsm} gsm</span>
+                <div className="space-y-3 pt-2">
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder={pick(locale, {
+                      en: 'Piece title (auto-named if left blank)…',
+                      es: 'Nombre de la prenda (opcional)…',
+                      zh: '作品名称（留空会自动根据色卡与品类命名）…',
+                    })}
+                    className="w-full px-3.5 py-2 rounded-xl ft-card text-xs focus:outline-none"
+                  />
+
+                  <textarea
+                    rows={2}
+                    value={voiceNote}
+                    onChange={(e) => setVoiceNote(e.target.value)}
+                    placeholder={pick(locale, {
+                      en: 'Optional craft or fit story…',
+                      es: 'Historia breve o nota de ajuste…',
+                      zh: '选填一句话面料或剪裁亮点…',
+                    })}
+                    className="w-full px-3.5 py-2 rounded-xl ft-card text-xs focus:outline-none"
+                  />
+
+                  <div>
+                    <label className="block font-mono-tech text-[10px] uppercase ft-muted mb-1 inline-flex items-center gap-1">
+                      <Link2 className="w-3 h-3" />
+                      <span>
+                        {pick(locale, {
+                          en: 'OR IMAGE URL (OPTIONAL)',
+                          es: 'O URL DE IMAGEN (OPCIONAL)',
+                          zh: '或粘贴外部图片 URL（可选）',
+                        })}
+                      </span>
+                    </label>
+                    <input
+                      type="url"
+                      value={imageUrlInput}
+                      onChange={(e) => {
+                        setImageUrlInput(e.target.value);
+                        if (e.target.value.trim()) {
+                          setOptimized(null);
+                          setCutoutUrl(null);
+                        }
+                      }}
+                      placeholder="https://cdn.yourstudio.com/look-01.jpg"
+                      className="w-full px-3.5 py-2 rounded-xl ft-card text-xs focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {EDITORIAL_ISSUES.map((iss) => (
+                      <button
+                        key={iss.id}
+                        type="button"
+                        onClick={() =>
+                          setEditorialIssue((cur) => (cur === iss.id ? '' : iss.id))
+                        }
+                        className={`px-2.5 py-1 rounded-full text-[10.5px] cursor-pointer ${
+                          editorialIssue === iss.id ? 'ft-pill-active' : 'ft-card'
+                        }`}
+                      >
+                        {pick(locale, { en: iss.badgeEn, es: iss.badgeEs, zh: iss.badgeZh })}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="ft-secondary">
+                        {pick(locale, { en: 'Fabric Weight', es: 'Peso del Tejido', zh: '面料克重' })}
+                      </span>
+                      <span className="font-mono-tech font-medium">{weightGsm} gsm</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={60}
+                      max={560}
+                      step={10}
+                      value={weightGsm}
+                      onChange={(e) => setWeightGsm(Number(e.target.value))}
+                      className="atelier-slider"
+                    />
+                  </div>
                 </div>
-                <input
-                  type="range"
-                  min={60}
-                  max={560}
-                  step={10}
-                  value={weightGsm}
-                  onChange={(e) => setWeightGsm(Number(e.target.value))}
-                  className="atelier-slider"
-                />
-              </div>
+              </details>
             </div>
           </div>
 

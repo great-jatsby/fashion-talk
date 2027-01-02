@@ -2,14 +2,14 @@
   "id": "/",
   "name": "FASHION TALK — Explore, Redesign & Iterate Fashion",
   "short_name": "Fashion Talk",
-  "description": "See every design detail, redesign fabric or proportions in one click, track your iterations, and connect with independent studios.",
+  "description": "See every design detail, check real height & chest proportions before buying, redesign in one click, and connect independent studios.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait-primary",
-  "background_color": "#FCFBFA",
-  "theme_color": "#FCFBFA",
+  "background_color": "#F2F1ED",
+  "theme_color": "#F2F1ED",
   "categories": ["fashion", "shopping", "lifestyle", "design"],
   "icons": [
     {
@@ -40,17 +40,24 @@
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "Indie Studios",
-      "short_name": "Studios",
-      "description": "Browse independent fashion studio calling cards",
-      "url": "/?view=designers&source=pwa-studios",
+      "name": "Check Any Store Size",
+      "short_name": "Fit Check",
+      "description": "Paste any store size chart to check height & bust fit",
+      "url": "/fit?source=pwa-calc",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "Check Any Store Size",
-      "short_name": "Fit Check",
-      "description": "Check any store garment length against your real height",
-      "url": "/?tool=fit-calc&source=pwa-calc",
+      "name": "Bestie Height Duel",
+      "short_name": "Height Duel",
+      "description": "Compare how the same garment lands on two heights",
+      "url": "/duel?source=pwa-duel",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Indie Studios",
+      "short_name": "Studios",
+      "description": "Browse independent fashion studio calling cards",
+      "url": "/studios?source=pwa-studios",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     }
   ]
