@@ -41,6 +41,7 @@ import {
   buildRackItemFitCheckUrl,
   buildRackItemWhatsAppOrderUrl,
   buildStudioBioCopy,
+  buildStudioLineSheetPostCopy,
   buildStudioVCard,
   buildWhatsAppDirectChatUrl,
   buildWhatsAppShareCardUrl,
@@ -112,6 +113,7 @@ import {
   Locale,
   StudioBespokeInquiry,
   StudioFitRoiSummary,
+  UserFitProfile,
 } from '../types/fashion';
 
 interface DesignerCardViewProps {
@@ -120,6 +122,9 @@ interface DesignerCardViewProps {
   authSession: AuthSessionState | null;
   sessionToken: string | null;
   fallbackLooks: FashionDesign[];
+  fitProfile?: UserFitProfile;
+  hasSavedFitProfile?: boolean;
+  onUpdateFitProfile?: (next: UserFitProfile) => void;
   initialEdit?: boolean;
   initialStoreKitOpen?: boolean;
   initialPreviewDraft?: StudioCardPreviewDraft | null;
@@ -164,6 +169,9 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   authSession,
   sessionToken,
   fallbackLooks,
+  fitProfile,
+  hasSavedFitProfile = false,
+  onUpdateFitProfile,
   initialEdit = false,
   initialStoreKitOpen = false,
   initialPreviewDraft = null,
@@ -217,8 +225,12 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
   const [buyerFitCat, setBuyerFitCat] = useState<BuyerFitQuickCategory>('coat');
   const [buyerFitCm, setBuyerFitCm] = useState<number>(118);
   const [buyerFitMultiSize, setBuyerFitMultiSize] = useState<boolean>(true);
-  const [visitorHeightCm, setVisitorHeightCm] = useState<number | null>(null);
-  const [visitorUsualSize, setVisitorUsualSize] = useState<BuyerUsualSize | null>(null);
+  const [visitorHeightCm, setVisitorHeightCm] = useState<number | null>(() =>
+    hasSavedFitProfile && fitProfile ? fitProfile.heightCm : null,
+  );
+  const [visitorUsualSize, setVisitorUsualSize] = useState<BuyerUsualSize | null>(
+    () => fitProfile?.usualSize ?? null,
+  );
 
   // Owner inline editor & 1-click quick link rename state
   const [editing, setEditing] = useState(false);
@@ -713,8 +725,19 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
     },
   );
   const whatsappDisplay = formatWhatsAppDisplay(editing ? formWhatsapp : profile.whatsapp);
-  const whatsappShareCardUrl = buildWhatsAppShareCardUrl(profile, directCardUrl, locale);
   const activeRackItems = livePreviewDraft?.rackItems ?? [];
+  const whatsappShareCardUrl = buildWhatsAppShareCardUrl(
+    profile,
+    directCardUrl,
+    locale,
+    activeRackItems,
+  );
+  const dropMenuPostCopy = buildStudioLineSheetPostCopy(
+    profile,
+    directCardUrl,
+    locale,
+    activeRackItems,
+  );
   const aiPromoBrief = buildAiPromoteMyCardBrief(
     profile,
     directCardUrl,
@@ -1409,7 +1432,17 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                     <button
                       key={h}
                       type="button"
-                      onClick={() => setVisitorHeightCm((cur) => (cur === h ? null : h))}
+                      onClick={() => {
+                        const nextH = visitorHeightCm === h ? null : h;
+                        setVisitorHeightCm(nextH);
+                        if (nextH !== null && fitProfile && onUpdateFitProfile) {
+                          onUpdateFitProfile({
+                            ...fitProfile,
+                            heightCm: nextH,
+                            build: nextH <= 160 ? 'petite' : nextH >= 178 ? 'tall' : fitProfile.build,
+                          });
+                        }
+                      }}
                       className="px-2 py-0.5 rounded-full font-mono-tech text-[10.5px] cursor-pointer transition-opacity"
                       style={{
                         backgroundColor: active
@@ -1437,7 +1470,16 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                     <button
                       key={sz}
                       type="button"
-                      onClick={() => setVisitorUsualSize((cur) => (cur === sz ? null : sz))}
+                      onClick={() => {
+                        const nextSz = visitorUsualSize === sz ? null : sz;
+                        setVisitorUsualSize(nextSz);
+                        if (fitProfile && onUpdateFitProfile) {
+                          onUpdateFitProfile({
+                            ...fitProfile,
+                            usualSize: nextSz ?? undefined,
+                          });
+                        }
+                      }}
                       className="px-2 py-0.5 rounded-full font-mono-tech text-[10.5px] cursor-pointer transition-opacity"
                       style={{
                         backgroundColor: active
@@ -2793,19 +2835,37 @@ export const DesignerCardView: React.FC<DesignerCardViewProps> = ({
                 })}
               </h2>
             </div>
-            <span className="text-xs ft-muted">
-              {visitorHeightCm
-                ? pick(locale, {
-                    en: `Calibrated for your ${visitorHeightCm}cm selection`,
-                    es: `Calibrado para tu altura (${visitorHeightCm}cm)`,
-                    zh: `已按你点选的 ${visitorHeightCm}cm 身高实时换算落点`,
-                  })
-                : pick(locale, {
-                    en: 'Tap your height on the card above to preview every piece live',
-                    es: 'Toca tu estatura arriba para ver cómo cae cada pieza',
-                    zh: '点击上方名片中的身高标签，实时预览每件衣服的上身落点',
-                  })}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs ft-muted">
+                {visitorHeightCm
+                  ? pick(locale, {
+                      en: `Calibrated for your ${visitorHeightCm}cm selection`,
+                      es: `Calibrado para tu altura (${visitorHeightCm}cm)`,
+                      zh: `已按你点选的 ${visitorHeightCm}cm 身高实时换算落点`,
+                    })
+                  : pick(locale, {
+                      en: 'Tap your height on the card above to preview every piece live',
+                      es: 'Toca tu estatura arriba para ver cómo cae cada pieza',
+                      zh: '点击上方名片中的身高标签，实时预览每件衣服的上身落点',
+                    })}
+              </span>
+              <button
+                type="button"
+                onClick={() => void copyWithFeedback('drop-menu', dropMenuPostCopy)}
+                className="px-3 py-1 rounded-full ft-pill text-[11px] font-semibold text-[var(--signal-vermilion)] inline-flex items-center gap-1 cursor-pointer"
+              >
+                {copiedId === 'drop-menu' ? (
+                  <Check className="w-3 h-3 text-[var(--signal-sage)]" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+                <span>
+                  {copiedId === 'drop-menu'
+                    ? pick(locale, { en: 'Drop Menu Copied ✓', es: 'Menú Copiado ✓', zh: '上新报价单已复制 ✓' })
+                    : pick(locale, { en: 'Copy Drop Menu Post', es: 'Copiar Menú Drop', zh: '复制上新报价文案' })}
+                </span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

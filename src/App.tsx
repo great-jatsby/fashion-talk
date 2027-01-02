@@ -1439,6 +1439,9 @@ export function App() {
               authSession={authSession}
               sessionToken={sessionToken}
               fallbackLooks={feedLooks}
+              fitProfile={fitProfile}
+              hasSavedFitProfile={hasSavedFitProfile}
+              onUpdateFitProfile={updateFitProfile}
               initialEdit={cardEditIntent}
               initialStoreKitOpen={cardMarketingPreviewIntent}
               initialPreviewDraft={activeCardPreviewDraft}

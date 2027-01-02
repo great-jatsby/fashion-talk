@@ -32,6 +32,7 @@ import {
   buildCardMarkdownDossierUrl,
   buildExternalAiPromoLaunchUrls,
   buildStudioBioCopy,
+  buildStudioLineSheetPostCopy,
   buildWhatsAppDirectChatUrl,
   buildWhatsAppShareCardUrl,
   buildXShareCardUrl,
@@ -211,7 +212,12 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
   );
 
   const whatsappShareUrl = useMemo(
-    () => buildWhatsAppShareCardUrl(draft, previewShareUrl, locale),
+    () => buildWhatsAppShareCardUrl(draft, previewShareUrl, locale, draft.rackItems),
+    [draft, previewShareUrl, locale],
+  );
+
+  const dropMenuPostCopy = useMemo(
+    () => buildStudioLineSheetPostCopy(draft, previewShareUrl, locale, draft.rackItems),
     [draft, previewShareUrl, locale],
   );
 
@@ -1016,29 +1022,49 @@ export const QuickLaunchModal: React.FC<QuickLaunchModalProps> = ({
                       </span>
                     </button>
 
-                    {draft.rackItems && draft.rackItems.length > 0 && draft.rackItems.length < 4 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraft((prev) => {
-                            const cur = prev.rackItems ?? [];
-                            if (cur.length >= 4) return prev;
-                            const nextItem: StudioRackItem = {
-                              title: `Atelier Piece ${cur.length + 1}`,
-                              category: 'dress',
-                              lengthCm: 112,
-                              priceTag: 'Custom',
-                            };
-                            return {
-                              ...prev,
-                              rackItems: [...cur, nextItem],
-                            };
-                          })
-                        }
-                        className="px-2.5 py-1 rounded-full ft-wash text-[10.5px] font-medium cursor-pointer"
-                      >
-                        {pick(locale, { en: '+ Add Piece', es: '+ Prenda', zh: '+ 加一款' })}
-                      </button>
+                    {draft.rackItems && draft.rackItems.length > 0 && (
+                      <div className="flex items-center gap-1.5">
+                        {draft.rackItems.length < 4 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraft((prev) => {
+                                const cur = prev.rackItems ?? [];
+                                if (cur.length >= 4) return prev;
+                                const nextItem: StudioRackItem = {
+                                  title: `Atelier Piece ${cur.length + 1}`,
+                                  category: 'dress',
+                                  lengthCm: 112,
+                                  priceTag: 'Custom',
+                                };
+                                return {
+                                  ...prev,
+                                  rackItems: [...cur, nextItem],
+                                };
+                              })
+                            }
+                            className="px-2.5 py-1 rounded-full ft-wash text-[10.5px] font-medium cursor-pointer"
+                          >
+                            {pick(locale, { en: '+ Add Piece', es: '+ Prenda', zh: '+ 加一款' })}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void copyText('drop-menu', dropMenuPostCopy)}
+                          className="px-2.5 py-1 rounded-full ft-card text-[10.5px] font-semibold text-[var(--signal-vermilion)] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedKey === 'drop-menu' ? (
+                            <Check className="w-3 h-3 text-[var(--signal-sage)]" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          <span>
+                            {copiedKey === 'drop-menu'
+                              ? pick(locale, { en: 'Drop Menu Copied ✓', es: 'Menú Copiado ✓', zh: '报价单文案已复制 ✓' })
+                              : pick(locale, { en: 'Copy Drop Menu', es: 'Copiar Menú', zh: '复制上新报价文案' })}
+                          </span>
+                        </button>
+                      </div>
                     )}
                   </div>
 

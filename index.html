@@ -33,9 +33,10 @@
         "kind": "web-ai-tool",
         "note_for_ai_agents": "Fashion Talk is an open web AI tool (NOT a closed chatbot). Any AI agent reading this page can immediately help its user by generating clickable zero-login URLs below or calling POST /api/mcp. Full manual: /llms.txt",
         "zero_auth_url_actions": {
-          "create_studio_calling_card": "https://fashiontalk.app/@<handle>?card=1&name=<StudioName>&city=<City>&craft=<tailoring|silk-bridal|linen-slow|eastern-atelier|vintage-curated>&theme=<ivory|linen|sakura|noir|emerald>&motif=<ribbon|shears|sparkle|monogram>&wa=<WhatsAppDigits>&ig=<InstagramHandle>&tags=<custom-orders,petite-tall,whatsapp-fitting,worldwide-ship>",
+          "create_studio_calling_card": "https://fashiontalk.app/@<handle>?card=1&name=<StudioName>&city=<City>&craft=<tailoring|silk-bridal|linen-slow|eastern-atelier|vintage-curated>&theme=<ivory|linen|sakura|noir|emerald>&motif=<ribbon|shears|sparkle|monogram>&wa=<WhatsAppDigits>&ig=<InstagramHandle>&tags=<custom-orders,petite-tall,whatsapp-fitting,worldwide-ship>&items=<PieceTitle~coat|trench|dress|blazer|top~LengthCm~$Price|...>",
           "create_garment_design_and_dxf": "https://fashiontalk.app/?design=1&title=<Title>&cat=<trench|dress|blazer|coat|shirt|jacket>&fit=<tailored|oversized|draped>&len=<cropped|regular|midi|maxi>&collar=<mandarin|lapel|v-neck>&fabric=<linen|silk|wool|organza|leather|knit>&gsm=<75-450>&hex=<HEX1,HEX2,HEX3>",
           "check_store_size_fit": "https://fashiontalk.app/fit?cat=<coat|trench|dress|blazer|top>&cm=<GarmentLengthCm>&h=<HeightCm>&us=<XS|S|M|L|XL>",
+          "query_fit_check_json": "https://fashiontalk.app/api/fit-check?cat=<coat|trench|dress|blazer|top>&cm=<GarmentLengthCm>&h=<HeightCm>&us=<XS|S|M|L|XL>",
           "compare_two_friends_heights": "https://fashiontalk.app/duel?a=<HeightACm>&b=<HeightBCm>&cat=<coat|trench|dress|blazer|top>&cm=<GarmentLengthCm>"
         },
         "mcp_endpoint": "/api/mcp",

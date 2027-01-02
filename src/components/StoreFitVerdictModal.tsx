@@ -143,7 +143,9 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
   );
   const [garmentHipCm, setGarmentHipCm] = useState<number | undefined>(initialSpec?.garmentHipCm);
   const [viewerHipCm, setViewerHipCm] = useState<number | undefined>(initialSpec?.viewerHipCm);
-  const [usualSize, setUsualSize] = useState<UsualSizeTier | undefined>(initialSpec?.usualSize);
+  const [usualSize, setUsualSize] = useState<UsualSizeTier | undefined>(
+    () => initialSpec?.usualSize ?? fitProfile.usualSize,
+  );
   const [hasStretch, setHasStretch] = useState<boolean>(initialSpec?.hasStretch ?? false);
   const [pasteText, setPasteText] = useState(
     () =>
@@ -178,7 +180,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
       setViewerWaistCm(initialSpec.viewerWaistCm);
       setGarmentHipCm(initialSpec.garmentHipCm);
       setViewerHipCm(initialSpec.viewerHipCm);
-      setUsualSize(initialSpec.usualSize);
+      setUsualSize(initialSpec.usualSize ?? fitProfile.usualSize);
       setHasStretch(initialSpec.hasStretch);
       const resolved = resolveStoreFitInitialViewer(
         initialSpec,
@@ -191,6 +193,7 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
     } else {
       setViewerHeightCm(fitProfile.heightCm);
       setViewerBuild(fitProfile.build);
+      setUsualSize(fitProfile.usualSize);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialSpec, initialRawChartText]);
@@ -804,7 +807,16 @@ export const StoreFitVerdictModal: React.FC<StoreFitVerdictModalProps> = ({
                     <button
                       key={tier}
                       type="button"
-                      onClick={() => setUsualSize((cur) => (cur === tier ? undefined : tier))}
+                      onClick={() => {
+                        const nextTier = usualSize === tier ? undefined : tier;
+                        setUsualSize(nextTier);
+                        onUpdateFitProfile({
+                          ...fitProfile,
+                          heightCm: viewerHeightCm,
+                          build: viewerBuild,
+                          usualSize: nextTier,
+                        });
+                      }}
                       className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono-tech cursor-pointer ${
                         active
                           ? 'ft-btn-primary font-semibold'

@@ -11,6 +11,20 @@
  *    specialty, city, highlights, WhatsApp inquiry link, and multi-platform promotional campaign instructions!
  */
 
+import { GLOBAL_SIZE_ROSETTA_TABLE, GlobalSizeRegionRow } from './internationalSizeRosetta';
+import {
+  CompactMultiSizeEntry,
+  decodeCompactSizeMatrix,
+  encodeCompactSizeMatrix,
+  STORE_CATEGORY_DEFAULT_LENGTH,
+  StoreFitCategory,
+} from './urlSpecCodecs';
+import {
+  estimateContoursFromUsualSize,
+  normalizeAnySizeTokenToTier,
+  UsualSizeTier,
+} from './usualSizeRosetta';
+
 export interface EdgeStudioRackItem {
   title: string;
   category: 'coat' | 'trench' | 'dress' | 'blazer' | 'top';
@@ -522,4 +536,252 @@ export function buildToolAgentSemanticHtml(input: EdgeToolDossierInput): string 
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+export interface ResolvedEdgeFitParams {
+  category: StoreFitCategory;
+  garmentLengthCm: number;
+  viewerHeightCm: number;
+  modelHeightCm: number;
+  usualSize?: UsualSizeTier;
+  sizeMatrix?: CompactMultiSizeEntry[];
+}
+
+/**
+ * Pure Edge `/fit`, `/api/og/fit.svg` & `/api/fit-check` Parameter Resolver (`Bug B84` / `C69` fix):
+ * Guarantees 1-for-1 length resolution parity with `parseStoreFitSpecFromSearch`:
+ * 1. Explicit `cm` (or `len`) query parameter clamped to `[36, 155]`
+ * 2. Middle row of `sizes=` multi-size matrix when `cm` is omitted (so `/fit?cat=top&sizes=XS:52,S:56,M:60`
+ *    never falsely renders a floor-length `120cm TOP` on WhatsApp/X OG cards!)
+ * 3. Category default (`STORE_CATEGORY_DEFAULT_LENGTH[category]`: `top -> 58`, `blazer -> 72`, `trench -> 114`, `dress -> 118`, `coat -> 120`).
+ */
+export function resolveEdgeFitParams(
+  sp: URLSearchParams,
+  defaultViewerHeightCm = 162,
+): ResolvedEdgeFitParams {
+  const rawCat = (sp.get('cat') || 'coat').trim().toLowerCase();
+  const category: StoreFitCategory =
+    rawCat === 'trench' || rawCat === 'dress' || rawCat === 'blazer' || rawCat === 'top'
+      ? rawCat
+      : 'coat';
+  const sizeMatrix = decodeCompactSizeMatrix(sp.get('sizes'));
+  const rawCmStr = (sp.get('cm') ?? sp.get('len') ?? '').trim();
+  const parsedExplicitCm = rawCmStr ? Number(rawCmStr) : NaN;
+  const fallbackCm =
+    sizeMatrix && sizeMatrix.length >= 2
+      ? sizeMatrix[Math.floor(sizeMatrix.length / 2)].garmentLengthCm
+      : STORE_CATEGORY_DEFAULT_LENGTH[category];
+  const garmentLengthCm = Number.isFinite(parsedExplicitCm)
+    ? Math.min(155, Math.max(36, Math.round(parsedExplicitCm)))
+    : fallbackCm;
+
+  const rawHStr = (sp.get('h') ?? '').trim();
+  const parsedH = rawHStr ? Number(rawHStr) : NaN;
+  const viewerHeightCm = Number.isFinite(parsedH)
+    ? Math.min(205, Math.max(145, Math.round(parsedH)))
+    : defaultViewerHeightCm;
+
+  const rawMStr = (sp.get('m') ?? '').trim();
+  const parsedM = rawMStr ? Number(rawMStr) : NaN;
+  const modelHeightCm = Number.isFinite(parsedM)
+    ? Math.min(195, Math.max(155, Math.round(parsedM)))
+    : 178;
+
+  const rawUs = (sp.get('us') ?? sp.get('size') ?? '').trim();
+  const usualSize = rawUs ? normalizeAnySizeTokenToTier(rawUs) ?? undefined : undefined;
+
+  return {
+    category,
+    garmentLengthCm,
+    viewerHeightCm,
+    modelHeightCm,
+    ...(usualSize ? { usualSize } : {}),
+    ...(sizeMatrix ? { sizeMatrix } : {}),
+  };
+}
+
+export interface EdgeFitCheckJsonResult {
+  schema: 'fashion-talk/edge-fit-check/v1';
+  platformTokenCostUsd: 0;
+  input: {
+    category: StoreFitCategory;
+    garmentLengthCm: number;
+    viewerHeightCm: number;
+    modelHeightCm: number;
+    usualSize: UsualSizeTier | null;
+  };
+  verdict: {
+    decision: 'buy' | 'tailor' | 'skip';
+    headline: string;
+    proportionZone: string;
+    floorClearanceCm: number;
+    dropVsModelCm: number;
+    goldenTargetCm: number;
+    suggestedHemTrimCm: number;
+  };
+  sevenRegionSizeEquivalence: GlobalSizeRegionRow;
+  multiSizeRanking?: Array<{
+    sizeLabel: string;
+    garmentLengthCm: number;
+    garmentBustCm?: number;
+    floorClearanceCm: number;
+    decision: 'buy' | 'tailor' | 'skip';
+    bindsBust: boolean;
+    score: number;
+    recommended: boolean;
+  }>;
+  links: {
+    interactiveFitUrl: string;
+    heightDuelUrl: string;
+    ogCardSvgUrl: string;
+    markdownDossierUrl: string;
+  };
+}
+
+function evaluateSingleEdgeRow(
+  category: StoreFitCategory,
+  cm: number,
+  viewerHeightCm: number,
+  modelHeightCm: number,
+) {
+  const buyerSpan = viewerHeightCm * 0.815;
+  const modelSpan = modelHeightCm * 0.815;
+  const ratio = cm / buyerSpan;
+  const floorClearanceCm = Math.round(buyerSpan - cm);
+  const dropVsModelCm = Math.round((ratio - cm / modelSpan) * buyerSpan);
+  const goldenRatio =
+    category === 'blazer' ? 0.51 : category === 'top' ? 0.42 : 0.74;
+  const goldenTargetCm = Math.round(buyerSpan * goldenRatio);
+  const decision: 'buy' | 'tailor' | 'skip' =
+    ratio >= 0.96 ? 'skip' : ratio >= 0.88 || dropVsModelCm >= 9 ? 'tailor' : 'buy';
+  const suggestedHemTrimCm =
+    decision === 'buy' ? 0 : Math.max(4, cm - goldenTargetCm);
+  const proportionZone =
+    ratio >= 0.96
+      ? 'Floor-Sweeping (Drags in flats)'
+      : ratio >= 0.87
+        ? 'Ankle-Grazing Long'
+        : ratio >= 0.72
+          ? 'Golden Mid-Calf Midi'
+          : ratio >= 0.6
+            ? 'At the Knee'
+            : 'Hip / Cropped Proportion';
+  const headline =
+    decision === 'skip'
+      ? 'SKIP / HEELS REQUIRED'
+      : decision === 'tailor'
+        ? `TAILOR -${suggestedHemTrimCm}CM`
+        : 'BUY · CLEAN FIT';
+  return {
+    decision,
+    headline,
+    proportionZone,
+    floorClearanceCm,
+    dropVsModelCm,
+    goldenTargetCm,
+    suggestedHemTrimCm,
+  };
+}
+
+/**
+ * Stateless `<0.1ms` Edge JSON Fit & 7-Region Size Evaluator (`GET /api/fit-check`).
+ * Allows any external AI agent (ChatGPT, Claude, Gemini, Perplexity, Kimi, Doubao, Siri Shortcuts)
+ * to verify garment proportions and multi-size tables via a plain CORS-open `GET` URL at `$0` Convex & `$0` AI cost.
+ */
+export function evaluateEdgeFitCheckJson(
+  url: URL,
+  siteUrl: string,
+): EdgeFitCheckJsonResult {
+  const cleanSite = siteUrl.replace(/\/+$/, '');
+  const resolved = resolveEdgeFitParams(url.searchParams, 165);
+  const effectiveTier: UsualSizeTier = resolved.usualSize ?? 'S';
+  const refBodyBustCm = estimateContoursFromUsualSize(
+    effectiveTier,
+    resolved.viewerHeightCm <= 160 ? 'petite' : 'balanced',
+  ).bustCm;
+  const minEaseCm =
+    resolved.category === 'coat' ||
+    resolved.category === 'trench' ||
+    resolved.category === 'blazer'
+      ? 8
+      : 4;
+
+  let activeLengthCm = resolved.garmentLengthCm;
+  let multiSizeRanking: EdgeFitCheckJsonResult['multiSizeRanking'];
+
+  if (resolved.sizeMatrix && resolved.sizeMatrix.length >= 2) {
+    const scored = resolved.sizeMatrix.map((row) => {
+      const ev = evaluateSingleEdgeRow(
+        resolved.category,
+        row.garmentLengthCm,
+        resolved.viewerHeightCm,
+        resolved.modelHeightCm,
+      );
+      const bindsBust =
+        row.garmentBustCm !== undefined && row.garmentBustCm < refBodyBustCm + minEaseCm;
+      const lenPenalty = Math.abs(row.garmentLengthCm - ev.goldenTargetCm) * 1.4;
+      const dragPenalty = ev.decision === 'skip' ? 45 : ev.decision === 'tailor' ? 14 : 0;
+      const bindPenalty = bindsBust
+        ? 55 + Math.max(0, refBodyBustCm + minEaseCm - (row.garmentBustCm ?? 0)) * 3
+        : 0;
+      const score = Math.max(5, Math.min(99, Math.round(98 - lenPenalty - dragPenalty - bindPenalty)));
+      return {
+        sizeLabel: row.sizeLabel,
+        garmentLengthCm: row.garmentLengthCm,
+        ...(row.garmentBustCm !== undefined ? { garmentBustCm: row.garmentBustCm } : {}),
+        floorClearanceCm: ev.floorClearanceCm,
+        decision: bindsBust && ev.decision === 'buy' ? ('skip' as const) : ev.decision,
+        bindsBust,
+        score,
+        recommended: false,
+      };
+    });
+    let bestIdx = 0;
+    for (let i = 1; i < scored.length; i++) {
+      if (scored[i].score > scored[bestIdx].score) bestIdx = i;
+    }
+    scored[bestIdx].recommended = true;
+    activeLengthCm = scored[bestIdx].garmentLengthCm;
+    multiSizeRanking = scored;
+  }
+
+  const verdict = evaluateSingleEdgeRow(
+    resolved.category,
+    activeLengthCm,
+    resolved.viewerHeightCm,
+    resolved.modelHeightCm,
+  );
+
+  const fitSp = new URLSearchParams();
+  fitSp.set('cat', resolved.category);
+  fitSp.set('cm', String(activeLengthCm));
+  fitSp.set('h', String(resolved.viewerHeightCm));
+  fitSp.set('m', String(resolved.modelHeightCm));
+  if (resolved.usualSize) fitSp.set('us', resolved.usualSize);
+  if (resolved.sizeMatrix && resolved.sizeMatrix.length >= 2) {
+    fitSp.set('sizes', encodeCompactSizeMatrix(resolved.sizeMatrix));
+  }
+  const queryStr = fitSp.toString();
+  const companionHeight = resolved.viewerHeightCm <= 165 ? 175 : 158;
+
+  return {
+    schema: 'fashion-talk/edge-fit-check/v1',
+    platformTokenCostUsd: 0,
+    input: {
+      category: resolved.category,
+      garmentLengthCm: activeLengthCm,
+      viewerHeightCm: resolved.viewerHeightCm,
+      modelHeightCm: resolved.modelHeightCm,
+      usualSize: resolved.usualSize ?? null,
+    },
+    verdict,
+    sevenRegionSizeEquivalence: GLOBAL_SIZE_ROSETTA_TABLE[effectiveTier],
+    ...(multiSizeRanking ? { multiSizeRanking } : {}),
+    links: {
+      interactiveFitUrl: `${cleanSite}/fit?${queryStr}`,
+      heightDuelUrl: `${cleanSite}/duel?a=${resolved.viewerHeightCm}&b=${companionHeight}&cat=${resolved.category}&cm=${activeLengthCm}`,
+      ogCardSvgUrl: `${cleanSite}/api/og/fit.svg?${queryStr}`,
+      markdownDossierUrl: `${cleanSite}/fit?${queryStr}&format=md`,
+    },
+  };
 }

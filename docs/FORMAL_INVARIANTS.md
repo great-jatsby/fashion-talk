@@ -487,3 +487,28 @@ Before proving universal invariants over arbitrary inputs $\Sigma^*$, formal bou
 ### Invariant I-71 — Synchronous Zero-Flash Card Hydration & Trilingual React UI Render Totality (`Bug B82` / `C67`)
 - **Statement**: `DesignerCardView` initializes `profile`, `looks`, `activeTheme`, and `loading = false` synchronously on mount whenever `initialPreviewDraft` is provided (`Bug B82` / `C67` zero-spinner first paint). Across every locale $\ell \in \{\text{en}, \text{es}, \text{zh}\}$, static React rendering (`renderToStaticMarkup`) of `LivingStage`, `DesignerCardView` (hydrated with a zero-signup `StudioRackItem[]` line-sheet), and `StoreFitVerdictModal` (hydrated with a studio-branded `sizeMatrix` and `usualSize`) terminates without throwing and emits complete HTML containing the 7-region size equivalence strip, all line-sheet pieces/prices, `/fit` links, and E.164 WhatsApp inquiry anchors.
 - **Proof**: Executed on every test run across all 3 locales in `I-71`. $\blacksquare$
+
+### Invariant I-72 — Cloudflare `wrangler.jsonc` Edge Route Coverage, Zero-CPU Static Media Non-Interception & 5-Way Open-Source MCP / Secret Hygiene (`Bugs B83, B85` / `C68, C70`)
+- **Statement**:
+  1. Let $\mathcal{G}$ be the set of `assets.run_worker_first` route globs in `wrangler.jsonc`. Every dynamic SSR / OG / Markdown / JSON route handled by `worker/index.ts` (including `/duel`, `/vs`, `/compare-height`, `/fit`, `/twin`, `/capsule`, `/card/new`, `/look/:slug`, `/@:handle`, `/preview/@:handle`, `/embed/*`, `/api/*`) matches at least one glob in $\mathcal{G}$ (`Bug B83` / `C68`), whereas high-bandwidth static media paths (`/looks/*.jpg`, `/looks/thumbs/*.jpg`, `/demo/*.mp4`, `/assets/*.js`) match **zero** globs in $\mathcal{G}$ (preserving `$0` zero-Worker-CPU CDN serving).
+  2. Across `convex/http.ts`, `worker/index.ts` (`/.well-known/mcp.json`), `public/llms.txt`, `docs/MCP_AND_EMBED_SPEC.md`, and `docs/mcp-registry-submission.json`, the sets of `fashiontalk_*` MCP tool names are **100% identical** (`12` tools, `Bug B85` / `C70`), all standard OSS governance files (`LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`) exist, and zero live API secrets or local machine paths exist in tracked configuration files.
+- **Proof**: Enforced statically on every CI test run by parsing `wrangler.jsonc`, all 5 MCP specifications, `.gitignore`, and tracked `.env*` files in `I-72`. $\blacksquare$
+
+### Invariant I-73 — Client-vs-Edge `/fit` Multi-Size & Category Length Parity (`Bug B84` / `C69`) & Stateless Edge `GET /api/fit-check` Bust-Ease Dominance
+- **Statement**:
+  1. For any `StoreFitCategory` $c$, optional explicit length $L$, and optional multi-size matrix $M$ ($|M| \ge 2$), `resolveEdgeFitParams(sp).garmentLengthCm` equals `parseStoreFitSpecFromSearch(sp).garmentLengthCm` whenever `cm` or `sizes` is present, and equals `STORE_CATEGORY_DEFAULT_LENGTH[c]` when both are omitted (`Bug B84` / `C69` — never hardcoding `120 cm` on `/fit?cat=top&sizes=...`).
+  2. `evaluateEdgeFitCheckJson(url, siteUrl)` executes deterministically at `$0` token cost (`platformTokenCostUsd === 0`), returns valid 7-region size equivalences, and marks tight multi-size rows ($\text{bust} < \text{refBust} + \text{minEase}$) with `bindsBust === true` so non-binding rows strictly dominate `recommended === true`.
+- **Proof**: Verified across 120-run client-vs-Edge `fast-check` parameter round-trips and 100-run multi-size ranking suites in `I-73`. $\blacksquare$
+
+### Invariant I-74 — Pit-to-Pit Flat-Lay (`½ Chest`) Unit Equivalence (`in × 2.54 == cm`), Monotonic Size Mapping & Outerwear Ease Dominance
+- **Statement**: For any flat-lay half-chest width $x_{\text{in}} \in [14, 29]\text{ in}$, body build $b$, and locale $\ell$:
+  1. **Unit Equivalence**: $|\text{convertFlatLayHalfChest}(x_{\text{in}}, \text{'in'}, e, b, \ell).\text{fullGarmentChestCm} - \text{convertFlatLayHalfChest}(2.54\,x_{\text{in}}, \text{'cm'}, e, b, \ell).\text{fullGarmentChestCm}| \le 1$.
+  2. **Monotonicity**: $x_1 \le x_2 \implies \text{fullChest}(x_1) \le \text{fullChest}(x_2) \land \text{tierIdx}(x_1) \le \text{tierIdx}(x_2)$.
+  3. **Outerwear Layering Dominance**: Because $\text{comfortEase}(\text{'outer'}) = 12 > \text{comfortEase}(\text{'top'}) = 6$, $\text{tierIdx}(\text{'outer'}) \le \text{tierIdx}(\text{'top'})$ for every $(x, b)$.
+- **Proof**: Verified across 140-run generative `fast-check` assertions in `I-74`. $\blacksquare$
+
+### Invariant I-75 — WhatsApp VIP Line-Sheet Drop Menu Broadcast Conservation & Cross-View `UserFitProfile.usualSize` Memory Continuity (`Bug B86` / `C71`)
+- **Statement**:
+  1. For any studio profile $P$, card URL $U$, locale $\ell$, and sanitized line-sheet $R$ ($1 \le |R| \le 4$), `buildWhatsAppShareCardUrl(P, U, \ell, undefined)` reduces identically to `buildWhatsAppShareCardUrl(P, U, \ell)`, while `buildWhatsAppShareCardUrl(P, U, \ell, R)` URL-encodes `buildStudioLineSheetPostCopy(P, U, \ell, R)` preserving every piece's `title`, `${lengthCm}cm`, `priceTag`, and $U$ verbatim.
+  2. When `fitProfile.usualSize` is set (`hasSavedFitProfile = true`), `LivingStage`, `StoreFitVerdictModal` (when `initialSpec.usualSize` is absent), and `DesignerCardView` all hydrate with the user's saved `(heightCm, usualSize)` on initial render (`Bug B86` / `C71`).
+- **Proof**: Verified across 100-run generative Drop Menu round-trips and trilingual `renderToStaticMarkup` cross-view hydration assertions in `I-75`. $\blacksquare$
